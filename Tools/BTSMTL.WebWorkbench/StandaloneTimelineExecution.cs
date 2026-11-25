@@ -118,7 +118,7 @@ sealed class StandaloneTimelineExecution : ITimelineRuntimeDependencyResolver, I
             foreach (var observation in observations)
                 observation.Time = time;
             var step = OrchestrationTimelineStep<OrchestrationTime>.FromClockInterval(tick,
-                previous, time, OrchestrationTime.One, false, m_SourceId);
+                previous, time, OrchestrationTime.One, paused: position == 0, m_SourceId);
             var stop = new OrchestrationStopContext((uint)OrchestrationStopCause.None, OrchestrationStopMode.Request, tick, -1, -1);
             ReadOnlySpan<OrchestrationStopContext> stops = System.Runtime.InteropServices.MemoryMarshal.CreateReadOnlySpan(ref stop, 1);
             if (execution.AdvanceLogic(candidate, playback, in step, stops) == OrchestrationOperationResult.Failure)

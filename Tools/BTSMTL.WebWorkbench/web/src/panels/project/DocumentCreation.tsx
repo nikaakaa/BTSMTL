@@ -19,7 +19,11 @@ export function DocumentCreation({ kind, skill, elements, onDone }: {
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState('');
   const [failure, setFailure] = useState<{ text: string; entryId: number | null } | null>(null);
-  if (kind === 'document') return <DocumentCreationForm onCancel={onDone} onCreated={(_, timeline) => { onDone(); openPanel(timeline === null ? 'inspector' : 'timeline'); }} />;  const title = name.trim();
+  if (kind === 'document') return <DocumentCreationForm onCancel={onDone} onCreated={(target, timeline) => {
+    onDone();
+    openPanel(timeline !== null || target.kind === 'timeline' ? 'timeline' : target.kind === 'graph' ? 'graph' : 'inspector');
+  }} />;
+  const title = name.trim();
   const ready = title.length > 0 && !busy && skill !== null && elements !== null;
   const submit = async () => {
     if (!ready) return;

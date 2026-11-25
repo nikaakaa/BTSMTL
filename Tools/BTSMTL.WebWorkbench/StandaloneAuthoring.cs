@@ -17,11 +17,11 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
     static readonly Type[] s_TimelineTypes = [typeof(TimelineData), typeof(TreeTrack), typeof(TreeClip), typeof(TimelineMarker)];
     internal const string TimelineBody = "TimelineBody";
     internal const string TimelineTrigger = "TimelineTrigger";
-    static readonly (AuthoringDocumentKind Kind, string Label, Type Type)[] s_DocumentTypes =
+    static readonly (AuthoringDocumentKind Kind, string Label, Type Type, bool CanCreate)[] s_DocumentTypes =
     [
-        (AuthoringDocumentKind.Graph, "图文档", typeof(BtsmtlGraphDocument)),
-        (AuthoringDocumentKind.Timeline, "Timeline", typeof(TimelineData)),
-        (AuthoringDocumentKind.Variables, "变量声明", typeof(BtsmtlGraphVariableDeclarations))
+        (AuthoringDocumentKind.Graph, "图文档", typeof(BtsmtlGraphDocument), true),
+        (AuthoringDocumentKind.Timeline, "Timeline", typeof(TimelineData), true),
+        (AuthoringDocumentKind.Variables, "变量声明", typeof(BtsmtlGraphVariableDeclarations), false)
     ];
 
     public StandaloneAuthoring(string workspace) => Documents = new(workspace, this);
@@ -44,6 +44,60 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         document.Kind == AuthoringDocumentKind.Timeline ? document.Identity : null;
 
     public JToken? StorageShape(Type authoringType) => null;
+
+    public Task<AuthoringQueryResult> CreationOptions() => Task.FromResult(new AuthoringQueryResult(new JObject
+    {
+        ["stage"] = "creation-catalog",
+        ["availability"] = Available(),
+        ["types"] = new JArray(s_DocumentTypes.Where(type => type.CanCreate).Select(type =>
+        {
+            var roles = StorageRoles(type.Type);
+            return new JObject
+            {
+                ["type"] = type.Kind.Id, ["displayName"] = type.Label, ["rootType"] = type.Type.FullName,
+                ["roles"] = JObject.FromObject(roles), ["reference"] = false,
+                ["configuration"] = new JObject { [roles["displayName"]] = "" }
+            };
+        }))
+    }));
+
+    public Task<AuthoringQueryResult> Create(AuthoringDocumentCreationRequest input)
+    {
+        var type = s_DocumentTypes.FirstOrDefault(type => type.CanCreate && type.Kind.Id == input.Type);
+        if (type.Kind is null)
+            throw new ArgumentException($"独立工作区没有文档创建类型「{input.Type}」。");
+        var request = AuthoringJsonText.Parse(input.Parameters.GetRawText());
+        string? name = ((string?)request["configuration"]?[StorageRoles(type.Type)["displayName"]])?.Trim();
+        if (string.IsNullOrEmpty(name))
+            throw new ArgumentException("请输入作者文档名称。");
+
+        string identity;
+        JObject root;
+        JToken? variables = null;
+        if (type.Kind == AuthoringDocumentKind.Graph)
+        {
+            var graph = CreateGraph(name, ["start"]);
+            identity = graph.Identity;
+            root = graph.Value;
+            root["layout"] = graph.Layout;
+            variables = graph.Variables;
+        }
+        else
+        {
+            TimelineData timeline = TimelineData.CreateDefault(name);
+            identity = timeline.AuthoringId;
+            root = TimelineJson.Write(timeline, FieldWriter());
+        }
+
+        return Task.FromResult(new AuthoringQueryResult(new JObject
+        {
+            ["stage"] = "draft", ["rootFile"] = type.Kind.RootFile, ["documentPath"] = $"{type.Kind.Directory}/{identity}",
+            ["identity"] = identity, ["name"] = name, ["availability"] = Available(), ["variables"] = variables,
+            ["files"] = new JArray(new JObject { ["path"] = type.Kind.RootFile, ["content"] = AuthoringJsonText.Text(root) })
+        }));
+    }
+
+    static JObject Available() => new() { ["available"] = true, ["reason"] = null };
 
     public AuthoringDocumentWrite[] PrepareSave(string workspace, AuthoringDocumentWrite[] writes,
         IReadOnlyList<AuthoringDocumentSnapshot> documents, AuthoringDocumentEditingView request) => writes.Select(write =>
@@ -119,14 +173,12 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         var clip = new TreeClip();
         var timeline = TimelineData.CreateDefault(null);
         var marker = new TimelineMarker();
-        var serializer = new Newtonsoft.Json.JsonSerializer();
-        serializer.Converters.Add(new StringEnumConverter());
-        JToken Field(object? value, Type _) => value is null ? JValue.CreateNull() : JToken.FromObject(value, serializer);
+        var fieldValue = FieldWriter();
         JObject Element(object instance, string? kind) => new()
         {
             ["kind"] = kind, ["clrType"] = instance.GetType().FullName, ["shape"] = null,
             ["value"] = new JObject(TimelineJson.StoredFields(instance.GetType())
-                .Select(field => new JProperty(field.Key, Field(field.Value.GetValue(instance), field.Value.FieldType))))
+                .Select(field => new JProperty(field.Key, fieldValue(field.Value.GetValue(instance), field.Value.FieldType))))
         };
         JObject typedTrack = Element(track, track.ContractKind);
         typedTrack["value"]![TimelineJson.ContractKindMember] = track.ContractKind;
@@ -134,14 +186,14 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         typedClip["value"]![TimelineJson.ContractKindMember] = clip.ContractKind;
         return new JObject
         {
-            ["availability"] = new JObject { ["available"] = true, ["reason"] = null },
+            ["availability"] = Available(),
             ["graphs"] = new JArray(GraphTemplate(TimelineBody, ["Root", "OnEnable", "OnDisable", "OnDestroy"]),
                 GraphTemplate(TimelineTrigger, ["OnEnable"])),
             ["anchors"] = new JObject(), ["flowOutputs"] = new JArray(),
             ["state"] = null, ["transition"] = null, ["blackboard"] = null,
             ["referenceNodes"] = new JArray(),
             ["timeline"] = new JObject { ["kind"] = null, ["clrType"] = typeof(TimelineData).FullName,
-                ["value"] = TimelineJson.Write(timeline, Field), ["shape"] = null },
+                ["value"] = TimelineJson.Write(timeline, fieldValue), ["shape"] = null },
             ["tracks"] = new JArray(AuthoringTimelineTemplates.Track(typedTrack, TreeTimelineDefinition.Track)),
             ["clips"] = new JArray(AuthoringTimelineTemplates.Clip(typedClip, clip, TreeTimelineDefinition.Clip, null)),
             ["marker"] = Element(marker, null),
@@ -149,33 +201,47 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         };
     }
 
+    static Func<object?, Type, JToken> FieldWriter()
+    {
+        var serializer = new Newtonsoft.Json.JsonSerializer();
+        serializer.Converters.Add(new StringEnumConverter());
+        return (value, _) => value is null ? JValue.CreateNull() : JToken.FromObject(value, serializer);
+    }
+
     static JObject GraphTemplate(string role, string[] hooks)
+    {
+        var graph = CreateGraph(role, hooks);
+        graph.Value["Role"] = role;
+        return new JObject
+        {
+            ["role"] = role, ["seed"] = "Anchors", ["ownership"] = null, ["requiredContext"] = new JArray(),
+            ["variables"] = graph.Variables, ["layout"] = graph.Layout, ["value"] = graph.Value
+        };
+    }
+
+    static (string Identity, JObject Value, JObject Layout, JObject Variables) CreateGraph(string name, string[] hooks)
     {
         string id = Guid.NewGuid().ToString("N");
         var entries = hooks.Select(hook => (Hook: hook, Id: Guid.NewGuid().ToString("N"))).ToArray();
-        return new JObject
+        var layout = new JObject { ["allNodes"] = new JObject(entries.Select((entry, index) =>
+            new JProperty(entry.Id, new JObject { ["position"] = new JObject { ["x"] = 0, ["y"] = index * 130 } }))) };
+        var graph = new JObject
         {
-            ["role"] = role, ["seed"] = "Anchors", ["ownership"] = null,
-            ["variables"] = BtsmtlGraphVariableDeclarationsJson.Write(new BtsmtlGraphVariableDeclarations(id, Guid.NewGuid().ToString("N"), [])),
-            ["requiredContext"] = new JArray(),
-            ["layout"] = new JObject { ["allNodes"] = new JObject(entries.Select((entry, index) =>
-                new JProperty(entry.Id, new JObject { ["position"] = new JObject { ["x"] = 0, ["y"] = index * 130 } }))) },
-            ["value"] = new JObject
+            ["AuthoringId"] = id, ["ContentRevision"] = Guid.NewGuid().ToString("N"), ["name"] = name,
+            ["m_ContentDomain"] = "graph", ["Domains"] = new JArray(), ["VariableOwnerId"] = id,
+            ["EntryDeclarations"] = new JArray(entries.Select(entry => new JObject
             {
-                ["AuthoringId"] = id, ["ContentRevision"] = Guid.NewGuid().ToString("N"), ["name"] = role,
-                ["m_ContentDomain"] = "graph", ["Role"] = role, ["Domains"] = new JArray(), ["VariableOwnerId"] = id,
-                ["EntryDeclarations"] = new JArray(entries.Select(entry => new JObject
-                {
-                    ["m_EntryId"] = entry.Hook, ["m_NodeId"] = entry.Id, ["m_Contract"] = (int)OrchestrationExecutionContract.Complete
-                })),
-                ["layout"] = new JObject(),
-                ["allNodes"] = new JArray(entries.Select(entry => new JObject
-                {
-                    ["UID"] = entry.Id, ["type"] = nameof(BtsmtlEntryFlowNode), ["_name"] = entry.Hook,
-                    ["_inputPortValues"] = new JObject(), ["outConnections"] = new JArray()
-                }))
-            }
+                ["m_EntryId"] = entry.Hook, ["m_NodeId"] = entry.Id, ["m_Contract"] = (int)OrchestrationExecutionContract.Complete
+            })),
+            ["layout"] = new JObject(),
+            ["allNodes"] = new JArray(entries.Select(entry => new JObject
+            {
+                ["UID"] = entry.Id, ["type"] = nameof(BtsmtlEntryFlowNode), ["_name"] = entry.Hook,
+                ["_inputPortValues"] = new JObject(), ["outConnections"] = new JArray()
+            }))
         };
+        var variables = BtsmtlGraphVariableDeclarationsJson.Write(new BtsmtlGraphVariableDeclarations(id, Guid.NewGuid().ToString("N"), []));
+        return (id, graph, layout, variables);
     }
 
     public async Task<AuthoringQueryResult> Fields(string path, SkillAuthoringNodeQuery input)

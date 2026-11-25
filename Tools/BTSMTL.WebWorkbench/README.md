@@ -28,6 +28,12 @@
 
 组合项目宿主时，`MapAuthoringApi(documents, resources)` 挂载文档、目录、变量、引用替换和资源查询，另以 `MapAuthoringApi(contracts)`、`MapPublicationApi(publication)` 与 `MapPreviewInputApi(inputs)` 挂载合同、发布和输入操作。`MapPlayerApi(adapter, options)` 创建唯一的播放器队列、常驻池、Live、内容刷新和代码更新服务，返回 `Jobs/Live/Refreshes` 供组合；配方、启动参数、输入与原生位置解释来自项目适配。公共服务保存规范 JSON，不解释项目参数。适配接口位于不依赖 ASP.NET 的 `Authoring/`，公共请求位于 `Contracts/`，执行位于 Host 库的 `Player/`。`MapPreviewQuickApi(adapter, players?)` 另装配公共快速路线服务：输入日程、静态查询、推导、投影、定位、改时、条件发布与快档播放器调度位于 `Quick/`。`IPreviewQuickAdapter` 只提供语义编译结果、领域状态与输入换算、项目运行包。`IPreviewHost` 只提供宿主能力、来源及输入声明，`MapPreviewApi(host, players?)` 回报播放器能力。没有播放器适配或包体时，纯路线正常完成，画面、真实运行与代码更新入口隐藏；网页不向缺失的播放器路由轮询。
 
+## 从空工作区开始
+
+用 `Start.ps1 -Workspace <空目录>` 打开独立工作区。在 Project 中选「新建」→「作者文档」，选择「图文档」或「Timeline」，填写名称并创建。新建图自带入口，保存时同时写入它的变量声明。
+
+新建 Timeline 后，使用「添加轨道」选择 `tree.track` 的逻辑域或表现域，再从轨道菜单添加 `tree.clip` 片段或标记。工作台会创建符合其角色的节点图及变量声明，并设置引用。保存并重开后，双击片段或标记可以进入它的图。给图接上会被执行的数值节点，即可在快速预览查看输出。
+
 ## 文档与入口
 
 项目树从 `documents/types` 读取类型和发现规则，以“文档 → 图／Timeline”展开。入口目录的 `isDefault` 决定默认入口；`entryGraph`、`transitionOrder`、`timelineOwnership` 与 `displayName` 由项目适配映射到正式存储成员。通用网页不按项目字段或根文件名推断职责。新建文档从创建目录获取根类型与初始配置，直接使用通用字段检查器编辑，返回的草稿仍经同一文档保存入口落盘。

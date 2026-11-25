@@ -59,8 +59,10 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
     {
         PreviewQuickAuthoringTarget target = root.Authoring;
         IReadOnlyList<AuthoringDocumentSnapshot> saved = await documents.Repository.Read(cancellation);
-        AuthoringDocumentSnapshot previous = Find(saved, target.DocumentPath);
-        if (target.SavedRevision != previous.Revision)
+        AuthoringDocumentSnapshot? previous = saved.FirstOrDefault(document =>
+            document.Kind == AuthoringDocumentKind.Timeline && document.DocumentPath == target.DocumentPath);
+        string savedRevision = previous?.Revision ?? "";
+        if (target.SavedRevision != savedRevision)
             throw new InvalidOperationException("Timeline 的保存修订已变化，请重新读取预览来源。");
         IReadOnlyList<AuthoringDocumentSnapshot> view = root is PreviewQuickWebRoot web
             ? documents.Repository.EditingView(saved, documents.Writes(web.EditingView)) : saved;
@@ -76,17 +78,19 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
             .ToDictionary(item => item.DocumentPath, item => item.Revision, StringComparer.Ordinal);
         PreviewQuickDocument[] dependencies = declarations.Select(item =>
         {
-            string savedRevision = savedRevisions.GetValueOrDefault(item.DocumentPath, "");
-            return new PreviewQuickDocument(item.Kind.Id, item.DocumentPath, item.Identity, item.Revision, savedRevision,
-                item.Revision != savedRevision);
+            string declarationRevision = savedRevisions.GetValueOrDefault(item.DocumentPath, "");
+            return new PreviewQuickDocument(item.Kind.Id, item.DocumentPath, item.Identity, item.Revision, declarationRevision,
+                item.Revision != declarationRevision);
         }).ToArray();
         string revision = dependencies.Length == 0 ? document.Revision :
             StableHash.Compute([document.Revision, .. dependencies.Select(item => item.Revision)]).Value;
         var snapshot = new PreviewQuickDocument(document.Kind.Id, document.DocumentPath, document.Identity,
-            document.Revision, previous.Revision, document.Revision != previous.Revision);
+            document.Revision, savedRevision, document.Revision != savedRevision);
         string kind = root is PreviewQuickWebRoot ? "webEditingView" : "authoringDocument";
         var identity = new PreviewQuickSource(kind, target, revision, null, [snapshot, .. dependencies]);
-        return new CaptureView(document, timeline, graphs, declarations, identity, Choices(saved));
+        PreviewQuickDocumentChoice[] choices = previous is null
+            ? [.. Choices(saved), Choice(document, savedRevision)] : Choices(saved);
+        return new CaptureView(document, timeline, graphs, declarations, identity, choices);
     }
 
     static AuthoringDocumentSnapshot Find(IReadOnlyList<AuthoringDocumentSnapshot> view, string path) => view
@@ -94,12 +98,15 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
         ?? throw new FileNotFoundException($"找不到作者 Timeline {path}。");
 
     static PreviewQuickDocumentChoice[] Choices(IReadOnlyList<AuthoringDocumentSnapshot> view) => view
-        .Where(document => document.Kind == AuthoringDocumentKind.Timeline).Select(document =>
-        {
-            string name = (string)document.Root["m_Name"]!;
-            return new PreviewQuickDocumentChoice(document.Kind.Id, document.DocumentPath, document.Identity, name, document.Revision,
-                [new(new PreviewQuickTimelineEntry(document.Identity), name, true)]);
-        }).ToArray();
+        .Where(document => document.Kind == AuthoringDocumentKind.Timeline)
+        .Select(document => Choice(document, document.Revision)).ToArray();
+
+    static PreviewQuickDocumentChoice Choice(AuthoringDocumentSnapshot document, string savedRevision)
+    {
+        string name = (string)document.Root["m_Name"]!;
+        return new(document.Kind.Id, document.DocumentPath, document.Identity, name, savedRevision,
+            [new(new PreviewQuickTimelineEntry(document.Identity), name, true)]);
+    }
 
     sealed class CaptureView(AuthoringDocumentSnapshot document, TimelineData timeline, GraphSource[] graphs,
         AuthoringDocumentSnapshot[] declarations, PreviewQuickSource identity, PreviewQuickDocumentChoice[] choices) : IPreviewQuickCapture

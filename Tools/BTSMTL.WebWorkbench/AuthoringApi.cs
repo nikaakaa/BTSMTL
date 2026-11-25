@@ -106,7 +106,7 @@ public static partial class AuthoringApi
     static readonly JsonSerializerOptions s_Json = new(JsonSerializerDefaults.Web) { IncludeFields = true };
 
     public static void MapAuthoringApi(this WebApplication app, AuthoringDocumentService documents,
-        IAuthoringResourceAdapter? resources = null, bool projectTools = true)
+        IAuthoringResourceAdapter? resources = null, bool projectTools = true, bool documentCreation = false)
     {
         string workspace = documents.Workspace;
         AuthoringCommits commits = AuthoringCommits.For(workspace);
@@ -115,7 +115,11 @@ public static partial class AuthoringApi
             AuthoringQueryResults.Read(context, null, () =>
             {
                 JObject catalog = documents.Types();
-                catalog["features"] = new JObject { ["projectTools"] = projectTools, ["animationLibrary"] = animationLibrary };
+                catalog["features"] = new JObject
+                {
+                    ["projectTools"] = projectTools, ["animationLibrary"] = animationLibrary,
+                    ["documentCreation"] = projectTools || documentCreation
+                };
                 return catalog;
             }));
         app.MapGet("/api/authoring/documents", (string? kind, HttpContext context) =>

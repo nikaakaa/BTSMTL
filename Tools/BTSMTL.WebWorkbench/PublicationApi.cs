@@ -4,10 +4,7 @@ public static class PublicationApi
 {
     public static void MapPublicationApi(this WebApplication app, IAuthoringPublicationAdapter adapter)
     {
-        app.MapGet("/api/authoring/documents/creation-options", (Delegate)((HttpContext context) =>
-            AuthoringQueryResults.ReadAsync(context, null, adapter.CreationOptions)));
-        app.MapPost("/api/authoring/documents/create", (AuthoringDocumentCreationRequest input, HttpContext context) =>
-            AuthoringQueryResults.ReadAsync(context, new { input.Type }, () => adapter.Create(input)));
+        app.MapAuthoringCreationApi(adapter.CreationOptions, adapter.Create);
         app.MapPost("/api/authoring/documents/delete", (string documentPath, AuthoringDocumentDeleteRequest input, HttpContext context) =>
             AuthoringQueryResults.ReadAsync(context, new { documentPath }, () => adapter.Delete(documentPath, input)));
         app.MapGet("/api/authoring/publication/scopes", (Delegate)((HttpContext context) =>
@@ -21,5 +18,14 @@ public static class PublicationApi
                 AuthoringExportDownload file = adapter.Download(documentPath, kind, key, path, name);
                 return Results.File(file.Path, file.ContentType, file.Name, enableRangeProcessing: true);
             });
+    }
+
+    public static void MapAuthoringCreationApi(this WebApplication app, Func<Task<AuthoringQueryResult>> options,
+        Func<AuthoringDocumentCreationRequest, Task<AuthoringQueryResult>> create)
+    {
+        app.MapGet("/api/authoring/documents/creation-options", (Delegate)((HttpContext context) =>
+            AuthoringQueryResults.ReadAsync(context, null, options)));
+        app.MapPost("/api/authoring/documents/create", (AuthoringDocumentCreationRequest input, HttpContext context) =>
+            AuthoringQueryResults.ReadAsync(context, new { input.Type }, () => create(input)));
     }
 }

@@ -44,6 +44,7 @@ export function ProjectPanel() {
   const { documents, directory, documentTypes, target, author, elementCatalog } = useAuthoring(useShallow(state => ({
     documents: state.documents, directory: state.directory, documentTypes: state.documentTypes, target: state.target, author: state.author, elementCatalog: state.elementCatalog })));
   const projectTools = useAuthoring(state => state.workspaceFeatures?.projectTools === true);
+  const documentCreation = useAuthoring(state => state.workspaceFeatures?.documentCreation === true);
   useEffect(() => { if (directory === null) void authoringActions.listDocuments(); }, [directory]);
   const catalog = useAdapterCatalog();
   useEffect(() => { void adapterCatalogCache.ensure(authoringApi.catalog); }, []);
@@ -242,11 +243,13 @@ export function ProjectPanel() {
   return <div ref={root} className={styles.root}>
     <PanelBar>
       <TextInput aria-label="搜索 Project" placeholder="搜索图和资源…" value={search} onChange={event => setSearch(event.currentTarget.value)} />
-      {projectTools && <MenuButton label="新建" caret entries={[
-        { label: '图或资源', onSelect: () => create('document') },
-        { kind: 'separator' },
-        { label: '在当前文档中新建 Timeline', disabled: !composition, onSelect: () => create('timeline') },
-        { label: '在当前文档中新建共享子图', disabled: !composition, onSelect: () => create('macro') },
+      {documentCreation && <MenuButton label="新建" caret entries={[
+        { label: projectTools ? '图或资源' : '作者文档', onSelect: () => create('document') },
+        ...(projectTools ? [
+          { kind: 'separator' as const },
+          { label: '在当前文档中新建 Timeline', disabled: !composition, onSelect: () => create('timeline') },
+          { label: '在当前文档中新建共享子图', disabled: !composition, onSelect: () => create('macro') },
+        ] : []),
       ]}>新建</MenuButton>}
       <MenuButton label="Project 更多操作" variant="ghost" iconOnly entries={[
         { label: '刷新资源目录', onSelect: () => void adapterCatalogCache.refresh(authoringApi.catalog) },

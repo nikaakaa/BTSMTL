@@ -16,7 +16,7 @@
 
 ## 网页工作台
 
-独立网页工作台可以编辑并保存 BTSMTL 图、Timeline 和变量声明。更换片段图引用后，可以在同一条 Timeline 上查看内置运行时算出的端口值。仓库提供可编辑、可运行的对照示例，使用 .NET 和 Node.js 即可启动。项目可以接入自己的节点、发布和 Player。启动步骤与示例操作见[工作台说明](Tools/BTSMTL.WebWorkbench/README.md)。
+独立网页工作台可以新建 BTSMTL 图和 Timeline，并编辑、保存对应的作者文档与变量声明。更换片段图引用后，可以在同一条 Timeline 上查看内置运行时算出的端口值。仓库提供可编辑、可运行的对照示例，使用 .NET 和 Node.js 即可启动。项目可以接入自己的节点、发布和 Player。启动步骤与示例操作见[工作台说明](Tools/BTSMTL.WebWorkbench/README.md)。
 
 ## Unity 接入
 
