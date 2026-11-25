@@ -1,3 +1,5 @@
+using BTSMTL.Authoring.Blackboard;
+using BTSMTL.Authoring.Graph;
 using BTSMTL.Authoring.Workspace;
 using BTSMTL.Compilation.Analysis;
 using BTSMTL.Graphs;
@@ -6,6 +8,7 @@ using BTSMTL.Timeline;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.Text.Json.Nodes;
+using ThirdPersonSimulation;
 
 namespace BTSMTL.WebWorkbench;
 
@@ -19,7 +22,7 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
         {
             QuickAuthoring = true,
             Modes = [new("off", "不预览", true, "只编辑作者内容。"),
-                new("quick", "快速预览", true, "按当前 Timeline 和片段图绑定计算播放路线，在时间轴上播放和定位。")]
+                new("quick", "快速预览", true, "用当前 Timeline 的片段图运行内置节点，随时间游标查看输出端口。")]
         });
 
     public object Sources() => new
@@ -64,11 +67,26 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
         AuthoringDocumentSnapshot document = Find(view, target.DocumentPath);
         if (target.Entry is not PreviewQuickTimelineEntry entry || entry.TimelineId != document.Identity)
             throw new ArgumentException("预览入口不属于所选作者 Timeline。");
+        TimelineData timeline = ReadTimeline(document);
+        GraphSource[] graphs = ReadGraphs(document, timeline);
+        var owners = graphs.Select(graph => graph.Document.VariableOwnerId).ToHashSet(StringComparer.Ordinal);
+        var declarations = view.Where(item => item.Kind == AuthoringDocumentKind.Variables && owners.Contains(item.Identity))
+            .OrderBy(item => item.DocumentPath, StringComparer.Ordinal).ToArray();
+        var savedRevisions = saved.Where(item => item.Kind == AuthoringDocumentKind.Variables && owners.Contains(item.Identity))
+            .ToDictionary(item => item.DocumentPath, item => item.Revision, StringComparer.Ordinal);
+        PreviewQuickDocument[] dependencies = declarations.Select(item =>
+        {
+            string savedRevision = savedRevisions.GetValueOrDefault(item.DocumentPath, "");
+            return new PreviewQuickDocument(item.Kind.Id, item.DocumentPath, item.Identity, item.Revision, savedRevision,
+                item.Revision != savedRevision);
+        }).ToArray();
+        string revision = dependencies.Length == 0 ? document.Revision :
+            StableHash.Compute([document.Revision, .. dependencies.Select(item => item.Revision)]).Value;
         var snapshot = new PreviewQuickDocument(document.Kind.Id, document.DocumentPath, document.Identity,
             document.Revision, previous.Revision, document.Revision != previous.Revision);
         string kind = root is PreviewQuickWebRoot ? "webEditingView" : "authoringDocument";
-        var identity = new PreviewQuickSource(kind, target, document.Revision, null, [snapshot]);
-        return new CaptureView(document, identity, Choices(saved));
+        var identity = new PreviewQuickSource(kind, target, revision, null, [snapshot, .. dependencies]);
+        return new CaptureView(document, timeline, graphs, declarations, identity, Choices(saved));
     }
 
     static AuthoringDocumentSnapshot Find(IReadOnlyList<AuthoringDocumentSnapshot> view, string path) => view
@@ -83,12 +101,13 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
                 [new(new PreviewQuickTimelineEntry(document.Identity), name, true)]);
         }).ToArray();
 
-    sealed class CaptureView(AuthoringDocumentSnapshot document, PreviewQuickSource identity, PreviewQuickDocumentChoice[] choices) : IPreviewQuickCapture
+    sealed class CaptureView(AuthoringDocumentSnapshot document, TimelineData timeline, GraphSource[] graphs,
+        AuthoringDocumentSnapshot[] declarations, PreviewQuickSource identity, PreviewQuickDocumentChoice[] choices) : IPreviewQuickCapture
     {
         public PreviewQuickSource Identity => identity;
         public string Label => (string)document.Root["m_Name"]!;
         public string ExecutionContextIdentity => document.Identity;
-        public string ContentKey => document.Revision;
+        public string ContentKey => identity.Revision;
         public string ScopeKey => document.DocumentPath;
         public string SceneApplyUnavailableReason => "作者路线未关联项目场景。";
         public TimelineContractCatalog TimelineContracts => s_TimelineContracts;
@@ -101,56 +120,85 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
             throw new NotSupportedException("作者路线预览没有项目对象生成。");
         public JObject RoutePayload(TimelineStaticRoute route) => throw new NotSupportedException("作者路线预览无需发布播放器内容。");
 
-        public TimelineData ReadTimeline(string timelineId)
-        {
-            var serializer = new JsonSerializer { DateParseHandling = DateParseHandling.None };
-            object ReadValue(JToken token, Type type)
-            {
-                if (type == typeof(List<TimelineMarker>))
-                    return token.Select(item => (TimelineMarker)ReadValue(item, typeof(TimelineMarker))).ToList();
-                if (type != typeof(TreeClip) && type != typeof(TimelineMarker))
-                    return token.ToObject(type, serializer)!;
-                object instance = Activator.CreateInstance(type)!;
-                foreach (var field in TimelineJson.StoredFields(type))
-                    if (token[field.Key] is { } value)
-                        field.Value.SetValue(instance, ReadValue(value, field.Value.FieldType));
-                return instance;
-            }
-
-            TimelineData timeline = TimelineJson.Read(document.Root, ReadValue);
-            timeline.Init();
-            timeline.BindContentFingerprint(document.FileRevision(document.Kind.RootFile));
-            return timeline;
-        }
+        public TimelineData ReadTimeline(string timelineId) => StandalonePreview.ReadTimeline(document);
 
         public IPreviewQuickCompiledContent Compile()
         {
-            TimelineData timeline = ReadTimeline(document.Identity);
-            var references = timeline.Tracks.SelectMany(track => track.Clips
-                .OfType<ITimelineTreeClipAuthoringSource>().Select(clip => (Id: clip.AssetTreeId, Role: StandaloneAuthoring.TimelineBody))
-                .Concat(track.Markers.Select(marker => (Id: marker.GraphId, Role: StandaloneAuthoring.TimelineTrigger)))).Distinct();
-            var sources = new Dictionary<string, IReadOnlyList<TimelineContentDependency>>(StringComparer.Ordinal);
-            foreach (var (id, role) in references)
-            {
-                string file = $"graphs/{id}.json";
-                JObject? graph = document.Files.ContainsKey(file) ? document.Read(file) : null;
-                if ((string?)graph?["AuthoringId"] != id || (string?)graph?["Role"] != role)
-                    throw new InvalidDataException($"Timeline「{timeline.Name}」引用的图「{id}」需要本文档内的 {role} 图。");
-                sources.Add(id, [new(TimelineGraphBinding.TreeDependencyIdentity(id), TimelineGraphBinding.TreeDependencyKind,
-                    Path.Combine(document.DirectoryPath, file), document.FileRevision(file))]);
-            }
+            var sources = graphs.ToDictionary(graph => graph.Document.AuthoringId, graph =>
+                (IReadOnlyList<TimelineContentDependency>)[new(TimelineGraphBinding.TreeDependencyIdentity(graph.Document.AuthoringId),
+                    TimelineGraphBinding.TreeDependencyKind, graph.Path, graph.Revision)], StringComparer.Ordinal);
             TimelineContentDiscoveryResult result = TimelineContentDiscovery.Discover(timeline, TimelineContracts, new TimelineGraphSourceBindings(sources));
             if (!result.IsValid)
                 throw new InvalidDataException(string.Join("\n", result.Errors));
-            return new CompiledContent([result.Content]);
+            TimelineContentUnit content = result.Content;
+            return new CompiledContent([content], new(() =>
+            {
+                var compiler = new StandaloneGraphCompiler(graphs.ToDictionary(graph => graph.Document.AuthoringId, graph => graph.Document,
+                    StringComparer.Ordinal), declarations.ToDictionary(item => item.Identity,
+                    item => BtsmtlGraphVariableDeclarationsJson.Read(item.Root), StringComparer.Ordinal));
+                var programs = graphs.Select(graph => compiler.Compile(graph.Document, graph.Revision)).ToArray();
+                return new StandaloneTimelineExecution(content, identity.Revision, programs, TickRate);
+            }));
         }
     }
 
-    sealed record CompiledContent(IReadOnlyList<TimelineContentUnit> Timelines) : IPreviewQuickCompiledContent
+    static TimelineData ReadTimeline(AuthoringDocumentSnapshot document)
+    {
+        var serializer = new JsonSerializer { DateParseHandling = DateParseHandling.None };
+        object ReadValue(JToken token, Type type)
+        {
+            if (type == typeof(List<TimelineMarker>))
+                return token.Select(item => (TimelineMarker)ReadValue(item, typeof(TimelineMarker))).ToList();
+            if (type != typeof(TreeClip) && type != typeof(TimelineMarker))
+                return token.ToObject(type, serializer)!;
+            object instance = Activator.CreateInstance(type)!;
+            foreach (var field in TimelineJson.StoredFields(type))
+                if (token[field.Key] is { } value)
+                    field.Value.SetValue(instance, ReadValue(value, field.Value.FieldType));
+            return instance;
+        }
+
+        TimelineData timeline = TimelineJson.Read(document.Root, ReadValue);
+        timeline.Init();
+        timeline.BindContentFingerprint(document.FileRevision(document.Kind.RootFile));
+        return timeline;
+    }
+
+    static GraphSource[] ReadGraphs(AuthoringDocumentSnapshot document, TimelineData timeline)
+    {
+        var references = timeline.Tracks.SelectMany(track => track.Clips
+            .OfType<ITimelineTreeClipAuthoringSource>().Select(clip => (Id: clip.AssetTreeId, Role: StandaloneAuthoring.TimelineBody))
+            .Concat(track.Markers.Select(marker => (Id: marker.GraphId, Role: StandaloneAuthoring.TimelineTrigger)))).Distinct();
+        return references.Select(reference =>
+        {
+            string file = $"graphs/{reference.Id}.json";
+            JObject? graph = document.Files.ContainsKey(file) ? document.Read(file) : null;
+            if ((string?)graph?["AuthoringId"] != reference.Id || (string?)graph?["Role"] != reference.Role)
+                throw new InvalidDataException($"Timeline「{timeline.Name}」引用的图「{reference.Id}」需要本文档内的 {reference.Role} 图。");
+            return new GraphSource(BtsmtlGraphDocumentJson.Read(graph!), Path.Combine(document.DirectoryPath, file), document.FileRevision(file));
+        }).ToArray();
+    }
+
+    sealed record GraphSource(BtsmtlGraphDocument Document, string Path, string Revision);
+
+    sealed record CompiledContent(IReadOnlyList<TimelineContentUnit> Timelines, Lazy<StandaloneTimelineExecution> Execution)
+        : IPreviewQuickCompiledContent, IQuickPreviewGraphExecution
     {
         public IReadOnlyDictionary<string, OrchestrationStaticQueryInput> Graphs { get; } = new Dictionary<string, OrchestrationStaticQueryInput>();
         public IReadOnlyList<PreviewQuickProgramInput> Programs => [];
         public PreviewQuickPublication Publish(PreviewQuickPublishRequest request) =>
             throw new NotSupportedException("作者路线预览无需发布播放器内容。");
+
+        public PreviewQuickGraphExecution Observe(OrchestrationTime end, CancellationToken cancellation)
+        {
+            try
+            {
+                return new PreviewQuickGraphCompleted(Execution.Value.Sample(end, cancellation));
+            }
+            catch (Exception error) when (error is ArgumentException or InvalidOperationException or InvalidDataException)
+            {
+                return new PreviewQuickGraphFailed(WorkbenchErrors.Explain(error));
+            }
+        }
     }
 }

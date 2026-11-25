@@ -135,7 +135,8 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         return new JObject
         {
             ["availability"] = new JObject { ["available"] = true, ["reason"] = null },
-            ["graphs"] = new JArray(GraphTemplate(TimelineBody, "Root"), GraphTemplate(TimelineTrigger, "OnEnable")),
+            ["graphs"] = new JArray(GraphTemplate(TimelineBody, ["Root", "OnEnable", "OnDisable", "OnDestroy"]),
+                GraphTemplate(TimelineTrigger, ["OnEnable"])),
             ["anchors"] = new JObject(), ["flowOutputs"] = new JArray(),
             ["state"] = null, ["transition"] = null, ["blackboard"] = null,
             ["referenceNodes"] = new JArray(),
@@ -148,33 +149,31 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         };
     }
 
-    static JObject GraphTemplate(string role, string entry)
+    static JObject GraphTemplate(string role, string[] hooks)
     {
         string id = Guid.NewGuid().ToString("N");
-        string nodeId = Guid.NewGuid().ToString("N");
+        var entries = hooks.Select(hook => (Hook: hook, Id: Guid.NewGuid().ToString("N"))).ToArray();
         return new JObject
         {
             ["role"] = role, ["seed"] = "Anchors", ["ownership"] = null,
             ["variables"] = BtsmtlGraphVariableDeclarationsJson.Write(new BtsmtlGraphVariableDeclarations(id, Guid.NewGuid().ToString("N"), [])),
             ["requiredContext"] = new JArray(),
-            ["layout"] = new JObject { ["allNodes"] = new JObject
-            {
-                [nodeId] = new JObject { ["position"] = new JObject { ["x"] = 0, ["y"] = 0 } }
-            } },
+            ["layout"] = new JObject { ["allNodes"] = new JObject(entries.Select((entry, index) =>
+                new JProperty(entry.Id, new JObject { ["position"] = new JObject { ["x"] = 0, ["y"] = index * 130 } }))) },
             ["value"] = new JObject
             {
                 ["AuthoringId"] = id, ["ContentRevision"] = Guid.NewGuid().ToString("N"), ["name"] = role,
                 ["m_ContentDomain"] = "graph", ["Role"] = role, ["Domains"] = new JArray(), ["VariableOwnerId"] = id,
-                ["EntryDeclarations"] = new JArray(new JObject
+                ["EntryDeclarations"] = new JArray(entries.Select(entry => new JObject
                 {
-                    ["m_EntryId"] = entry, ["m_NodeId"] = nodeId, ["m_Contract"] = (int)OrchestrationExecutionContract.Complete
-                }),
+                    ["m_EntryId"] = entry.Hook, ["m_NodeId"] = entry.Id, ["m_Contract"] = (int)OrchestrationExecutionContract.Complete
+                })),
                 ["layout"] = new JObject(),
-                ["allNodes"] = new JArray(new JObject
+                ["allNodes"] = new JArray(entries.Select(entry => new JObject
                 {
-                    ["UID"] = nodeId, ["type"] = nameof(BtsmtlEntryFlowNode),
+                    ["UID"] = entry.Id, ["type"] = nameof(BtsmtlEntryFlowNode), ["_name"] = entry.Hook,
                     ["_inputPortValues"] = new JObject(), ["outConnections"] = new JArray()
-                })
+                }))
             }
         };
     }
@@ -243,10 +242,11 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
     {
         if (BtsmtlNativeValueNodeCatalog.TryGet(type, out BtsmtlNativeValueNodeDefinition definition))
             return definition.Ports;
-        Type flow = s_FlowNodes.FirstOrDefault(candidate => candidate.Name == type)
-            ?? throw new ArgumentException($"独立工作区的节点目录未声明类型 {type}。");
-        return GraphNodePortShapes.Of(Activator.CreateInstance(flow)!);
+        return GraphNodePortShapes.Of(Activator.CreateInstance(CoreFlowType(type))!);
     }
+
+    internal static Type CoreFlowType(string type) => s_FlowNodes.FirstOrDefault(candidate => candidate.Name == type)
+        ?? throw new ArgumentException($"独立工作区的节点目录未声明类型 {type}。");
 
     static string PortType(GraphNodePort port) => port.IsFlow ? "Flow" :
         CompileValueTypes.ClrType(CompileValueTypes.FromId(port.ValueTypeId)).Name;

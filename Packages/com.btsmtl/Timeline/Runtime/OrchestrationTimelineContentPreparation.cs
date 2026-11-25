@@ -134,19 +134,18 @@ namespace BTSMTL.Timeline.Runtime
             where TNumerics : struct, IOrchestrationNumerics<TValue>
         {
             string graphId = graph.Source.Identity.Source.GraphId;
-            var sources = new Dictionary<string, OrchestrationGraphExecutionSource>(StringComparer.Ordinal);
+            var sources = new Dictionary<int, OrchestrationGraphExecutionSource>();
             foreach (OrchestrationGraphSource source in graph.Sources.Span)
             {
                 OrchestrationGraphExecutionSource invocation = source.Source;
                 if (invocation.TargetKind == OrchestrationGraphSourceTargetKind.GraphInvocation &&
                     invocation.GraphId == graphId && invocation.InvocationCallerKind == "None")
-                    sources.Add(graphId + "/entry:" + invocation.InvocationCallerId, invocation);
+                    sources.Add(invocation.InvocationEntry.OperationIndex, invocation);
             }
             var entries = new Dictionary<OrchestrationTimelineHook, OrchestrationTimelineGraphEntryBinding>();
             foreach (ref readonly OrchestrationGraphEntry entry in graph.Entries.Span)
             {
-                string entryId = graph.Identities.Table.Resolve(entry.EntryIdentityId);
-                if (!sources.TryGetValue(entryId, out OrchestrationGraphExecutionSource invocation))
+                if (!sources.TryGetValue(entry.Execution.OperationIndex, out OrchestrationGraphExecutionSource invocation))
                     continue;
                 OrchestrationTimelineHook hook = invocation.InvocationCallerId switch
                 {
@@ -154,7 +153,7 @@ namespace BTSMTL.Timeline.Runtime
                     "Root" => OrchestrationTimelineHook.Root,
                     "OnDisable" => OrchestrationTimelineHook.Disable,
                     "OnDestroy" => OrchestrationTimelineHook.Destroy,
-                    _ => throw new InvalidOperationException($"Timeline 图 '{graphId}' 的入口 '{entryId}' 不是生命周期入口。")
+                    _ => throw new InvalidOperationException($"Timeline 图 '{graphId}' 的入口 '{invocation.InvocationCallerId}' 不是生命周期入口。")
                 };
                 entries.Add(hook, new OrchestrationTimelineGraphEntryBinding(entry.Execution,
                     graph.Program.Operations.Span[entry.Execution.OperationIndex].ExecutionFrameOwnerOperationIndex,

@@ -301,6 +301,11 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
             await instances.Prepare(capture, route, input.RangeEnd, deadline.Token);
             PreviewQuickPlan plan = QuickPreviewPlanProjection.Describe(capture, actor, compiled, input, route, instances);
             Mark("算路线");
+            if (compiled.Content is IQuickPreviewGraphExecution execution)
+            {
+                plan = plan with { GraphExecution = execution.Observe(route.End, deadline.Token) };
+                Mark("运行 Timeline 图");
+            }
             // 跟随当前内容的请求不再单独读取来源：同一次捕获的完整描述随作业状态交回网页。
             PreviewQuickDescription? description = request.SourceRevision == null
                 ? Describe(actor, capture, compiled, inputs) : null;

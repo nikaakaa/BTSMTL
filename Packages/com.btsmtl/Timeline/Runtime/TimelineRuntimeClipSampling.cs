@@ -221,7 +221,7 @@ namespace BTSMTL.Timeline.Runtime
                 cycle, reason, out sample);
     }
 
-    readonly struct TimelineRuntimeFloat32TimeProjection
+    public readonly struct TimelineRuntimeFloat32TimeProjection
         : IOrchestrationTimelineTimeProjection<OrchestrationTime, Float32Scalar>
     {
         public Float32Scalar Project(OrchestrationTime time) => Float32Scalar.FromSingle(time.AsSingle);

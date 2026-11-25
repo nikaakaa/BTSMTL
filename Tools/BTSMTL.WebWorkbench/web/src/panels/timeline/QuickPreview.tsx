@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import type { PreviewQuickEntry, PreviewQuickInputSource, PreviewQuickLocation } from '../../api/previewQuickRecords';
+import type { PreviewQuickEntry, PreviewQuickInputSource, PreviewQuickLocation, PreviewQuickPlan } from '../../api/previewQuickRecords';
 import { previewApi } from '../../api/preview';
 import { authoringOwner, authoringTargetKey, type AuthoringGraph } from '../../api/authoring';
 import {
@@ -229,8 +229,42 @@ export function QuickBar() {
     </PanelBar>
     {playerAvailable && sceneApplyReason !== null && <p role="status" className={styles.reason}>{sceneApplyReason}</p>}
     {runError !== null && <p role="alert" className={styles.reason}>{runError}</p>}
+    {!stale && plan?.graphExecution && state.target?.root && <QuickGraphValues execution={plan.graphExecution}
+      documentPath={state.target.root.authoring.documentPath} />}
     {open && <QuickDetails />}
   </section>;
+}
+
+function QuickGraphValues({ execution, documentPath }: {
+  execution: NonNullable<PreviewQuickPlan['graphExecution']>;
+  documentPath: string;
+}) {
+  const seconds = useWorkbench(state => state.quickPreview.seconds);
+  const graphs = useAuthoring(state => state.documents[documentPath]?.documentGraphs);
+  if (execution.kind === 'failed') return <p role="alert" className={styles.notice}>图执行失败 · {execution.error}</p>;
+  const values = execution.series.flatMap(series => {
+    let low = 0;
+    let high = series.samples.length;
+    while (low < high) {
+      const mid = low + Math.floor((high - low) / 2);
+      if (series.samples[mid].seconds <= seconds) low = mid + 1;
+      else high = mid;
+    }
+    const sample = series.samples[low - 1];
+    if (sample === undefined) return [];
+    const { graphId, nodeId, portId, clipId } = series;
+    const graph = graphs?.find(item => item.id === graphId);
+    const node = graph?.nodes.find(item => item.id === nodeId);
+    return [{ key: JSON.stringify([clipId, graphId, nodeId, portId]), sample,
+      source: { documentPath, graphId, nodeId, edgeId: '', displayPath: clipId },
+      label: `${graph?.displayName ?? graphId} / ${node?.displayName ?? nodeId}.${portId}` }];
+  });
+  return <PanelBar wrap>
+    <strong>图执行结果</strong>
+    {values.length === 0 && <span>到当前时刻没有输出端口求值</span>}
+    {values.map(({ key, sample, source, label }) => <LocationButton key={key} source={source}
+      label={`${label} = ${sample.value}（${sample.seconds.toFixed(3)} 秒）`} />)}
+  </PanelBar>;
 }
 
 // 推导停止的原因按作者能懂的话显示。

@@ -4,6 +4,11 @@ using BTSMTL.Timeline;
 
 namespace BTSMTL.WebWorkbench;
 
+interface IQuickPreviewGraphExecution
+{
+    PreviewQuickGraphExecution Observe(OrchestrationTime end, CancellationToken cancellation);
+}
+
 sealed record QuickPreviewCompilation(IPreviewQuickCompiledContent Content,
     IReadOnlyDictionary<string, OrchestrationStaticQuery> Queries, QuickPreviewProgramPublication Publication, OrchestrationStaticQuery? Query,
     int Machine, TimelineContentUnit? Standalone, PreviewQuickMachine[] Machines)

@@ -33,7 +33,7 @@ namespace BTSMTL.Compilation
         public BtsmtlOrchestrationCompilationDomain(ProgramStateSchema stateSchema,
             IBtsmtlOrchestrationContentEncoder<TValue, TScalar> contentEncoder,
             OrchestrationExtensionDefinition? actionInstanceBlackboard,
-            IOrchestrationGraphContentEncoding<TValue> encoding,
+            IOrchestrationGraphContentFactory<TValue> encoding,
             Func<SemanticGraphParameters, StableHash> parameterIdentity)
         {
             StateSchema = stateSchema;
@@ -45,7 +45,7 @@ namespace BTSMTL.Compilation
 
         public ProgramStateSchema StateSchema { get; }
         public IBtsmtlOrchestrationContentEncoder<TValue, TScalar> ContentEncoder { get; }
-        public IOrchestrationGraphContentEncoding<TValue> Encoding { get; }
+        public IOrchestrationGraphContentFactory<TValue> Encoding { get; }
         public Func<SemanticGraphParameters, StableHash> ParameterIdentity { get; }
         // ActionInstance 作用域黑板的读写由该扩展向宿主提供实例数据；没有此类黑板的图可以不提供。
         public OrchestrationExtensionDefinition? ActionInstanceBlackboard { get; }

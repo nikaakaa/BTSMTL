@@ -44,10 +44,10 @@ namespace ThirdPersonSimulation.Serialization
         static EncodedGraphBlock EncodeGraphBlock<T>(T value) where T : class =>
             s_GraphBlocks.GetValue(value, _ => new EncodedGraphBlock(MemoryPackContent.Serialize(value)));
 
-        string IOrchestrationGraphContentEncoding<Float32Value>.EncodingContract => Float32OrchestrationContractIdentity;
-        string IOrchestrationGraphContentEncoding<FPValue>.EncodingContract => FPOrchestrationContractIdentity;
-        StableHash IOrchestrationGraphContentEncoding<Float32Value>.EncodingIdentity => Float32EncodingIdentity;
-        StableHash IOrchestrationGraphContentEncoding<FPValue>.EncodingIdentity => FPEncodingIdentity;
+        string IOrchestrationGraphContentFactory<Float32Value>.EncodingContract => Float32OrchestrationContractIdentity;
+        string IOrchestrationGraphContentFactory<FPValue>.EncodingContract => FPOrchestrationContractIdentity;
+        StableHash IOrchestrationGraphContentFactory<Float32Value>.EncodingIdentity => Float32EncodingIdentity;
+        StableHash IOrchestrationGraphContentFactory<FPValue>.EncodingIdentity => FPEncodingIdentity;
 
         public OrchestrationGraphContent<Float32Value> Create(GraphCompilationIdentity source,
             OrchestrationGraphStructure structure, OrchestrationGraphParameters<Float32Value> parameters,

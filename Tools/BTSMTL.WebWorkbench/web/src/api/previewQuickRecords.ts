@@ -1,4 +1,4 @@
-import { array, boolean, choice, identity, nullable, number, object, opaque, text, type Decoder } from './playerRecords';
+import { array, boolean, choice, identity, nullable, number, object, opaque, optional, text, type Decoder } from './playerRecords';
 import type { SourceFile } from './types';
 import type { WorkspaceEditingView } from './workspaceDocuments';
 
@@ -53,6 +53,17 @@ const description = object({
   })),
   source: nullable(source), note: text,
 });
+const graphValueSeries = object({
+  clipId: text, graphId: text, nodeId: text, portId: text,
+  samples: array(object({ seconds: number, value: text })),
+});
+const graphExecution = (value: unknown, path = 'PreviewQuick.plan.graphExecution') => {
+  const { kind } = object({ kind: choice('completed', 'failed') })(value, path);
+  switch (kind) {
+    case 'completed': return { kind, ...object({ series: array(graphValueSeries) })(value, path) };
+    case 'failed': return { kind, ...object({ error: text })(value, path) };
+  }
+};
 const plan = object({
   root: text, sourceType: text, clock: object({ unit: text, origin: number, owner: text, tickRate: number }),
   input: inputSource, inputSchemeRevision: text, inputRevision: text, conditionsUsed: array(conditionPoint),
@@ -70,6 +81,7 @@ const plan = object({
     start: number, end: number, missing: array(object({ key: text, label: text })), branch: choice('None', 'Taken', 'Other'),
   })),
   declaredInputs: array(inputDeclaration), inputsUsed: array(inputPoint), inputSource: text,
+  graphExecution: optional(graphExecution),
 });
 // 快预览播放器：按其进程与画面尺寸建共享画面区；画面像素在画面区帧槽 surfaceSequence 里。
 const player = object({ liveId: text, processId: nullable(number), width: number, height: number });

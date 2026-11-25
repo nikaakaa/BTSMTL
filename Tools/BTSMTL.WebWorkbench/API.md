@@ -64,7 +64,9 @@
 
 ## 快速路线与快档画面
 
-宿主声明 `description.quickAuthoring` 时，快速预览的来源是作者 Timeline。此类请求使用 `scenePath: null` 并省略 `scenePublication`。回执中的 `source.revision` 标识本次采用的作者修订，`source.sceneRevision` 为 `null`。路线由同一快预览服务生成并由 Timeline 显示。
+宿主声明 `description.quickAuthoring` 时，快速预览的来源是作者 Timeline。此类请求使用 `scenePath: null` 并省略 `scenePublication`。回执中的 `source.revision` 标识本次采用的 Timeline、图引用和变量声明组成的作者快照，`source.sceneRevision` 为 `null`。`source.documents` 列出实际参与的作者文档以及各自的编辑修订和保存修订。
+
+内置宿主使用 BTSMTL Float32 编排运行时执行 Timeline 的逻辑和表现域。支持的作业在 `plan.graphExecution` 中返回 `{kind:"completed",series}` 或 `{kind:"failed",error}`。成功结果通过 `series[].{clipId,graphId,nodeId,portId,samples}` 关联作者位置，其中 `samples[]` 为 `{seconds,value}`。样本按游标秒数递增，首个输出和其后发生变化的值入列，同一帧保留该端口最后一次求值结果。其他宿主可以省略该字段。路线保留静态推导来源，图执行方式由 `graphExecution` 表达。
 
 快速路线由 BTSMTL `QuickPreviewService` 执行，当前协议为 `btsmtl.native-timeline-preview/4`。项目适配捕获选定作者入口，并提供同一内容的语义 IR、声明默认值、子图、Timeline 内容与状态键。BTSMTL 建立静态查询、读取输入日程、推导路线并发布通用条件操作；项目适配把结果写成其正式运行包。存在播放器时，公共服务随后复用或启动隐藏的快档 Player、载入该包并定位，不经 Editor Native 预览作业。未注册播放器或目录缺包时，作业仍以 ready 交付计划，player/frame/adoptedMode 保持 null，notes 说明画面不可用；不会为纯路线写画面包。
 

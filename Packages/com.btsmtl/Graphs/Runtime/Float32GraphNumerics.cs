@@ -60,7 +60,7 @@ namespace BTSMTL.Graphs
             int framesCapacity, int operationsCapacity, int operationStopsCapacity,
             int stateMachinesCapacity, int timelineHandlesCapacity,
             int rosterCapacity, int savedOutputsCapacity, int valuesCapacity) =>
-            Float32GraphStateLayouts.Create(contentIdentity, numericProfile, targetAbi, blackboardMetadataCapacity,
+            Float32OrchestrationStateLayouts.CreateExecution(contentIdentity, numericProfile, targetAbi, blackboardMetadataCapacity,
                 framesCapacity, operationStopsCapacity, operationsCapacity, rosterCapacity,
                 savedOutputsCapacity, stateMachinesCapacity, timelineHandlesCapacity, valuesCapacity);
 
@@ -81,15 +81,5 @@ namespace BTSMTL.Graphs
             Float32Scalar.FromSingle(value.z), Float32Scalar.FromSingle(value.w));
         public Quaternion ToUnityQuaternion(Float32Quaternion value) => new Quaternion(
             value.X.ToSingle(), value.Y.ToSingle(), value.Z.ToSingle(), value.W.ToSingle());
-    }
-
-    static partial class Float32GraphStateLayouts
-    {
-        [ValueStateLayoutFactory]
-        internal static partial OrchestrationExecutionStateLayout<Float32OrchestrationValue> Create(
-            StableHash contentIdentity, NumericProfileId numericProfile, TargetAbiVersion targetAbi,
-            int blackboardMetadataCapacity, int framesCapacity, int operationStopsCapacity,
-            int operationsCapacity, int rosterCapacity, int savedOutputsCapacity,
-            int stateMachinesCapacity, int timelineHandlesCapacity, int valuesCapacity);
     }
 }

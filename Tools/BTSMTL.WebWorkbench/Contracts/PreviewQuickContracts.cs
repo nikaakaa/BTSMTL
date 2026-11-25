@@ -102,7 +102,22 @@ public sealed record PreviewQuickPlan(string Root, string SourceType, PreviewQui
     PreviewQuickInputSource Input, string InputSchemeRevision, string InputRevision, PreviewQuickConditionPoint[] ConditionsUsed,
     string[] Assumptions, double Duration, string? StopReason, string? StopDetail, string Status,
     PreviewRouteInstance[] Instances, PreviewQuickSegment[] Segments, PreviewQuickCondition[] Conditions, PreviewQuickSuggestion[] Suggestions,
-    PreviewQuickInputDeclaration[] DeclaredInputs, PreviewQuickInputPoint[] InputsUsed, string InputSource);
+    PreviewQuickInputDeclaration[] DeclaredInputs, PreviewQuickInputPoint[] InputsUsed, string InputSource)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PreviewQuickGraphExecution? GraphExecution { get; init; }
+}
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(PreviewQuickGraphCompleted), "completed")]
+[JsonDerivedType(typeof(PreviewQuickGraphFailed), "failed")]
+public abstract record PreviewQuickGraphExecution;
+public sealed record PreviewQuickGraphCompleted(PreviewQuickGraphValueSeries[] Series) : PreviewQuickGraphExecution;
+public sealed record PreviewQuickGraphFailed(string Error) : PreviewQuickGraphExecution;
+public sealed record PreviewQuickGraphValueSeries(string ClipId, string GraphId, string NodeId, string PortId,
+    PreviewQuickGraphValue[] Samples);
+public sealed record PreviewQuickGraphValue(double Seconds, string Value);
+
 public sealed record PreviewQuickStatus(string JobId, string Stage, bool Completed, bool CancellationRequested,
     string NativeMode, string? AdoptedMode, PreviewQuickSource? Source, int SamplesDone, int SamplesTotal,
     string? OutputDirectory, string? SummaryPath, PreviewQuickPlan? Plan, string? Error,

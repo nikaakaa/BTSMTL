@@ -1,22 +1,134 @@
 {
   "AuthoringId": "example-timeline-body",
-  "ContentRevision": "1",
+  "ContentRevision": "2",
   "name": "片段默认图",
   "Role": "TimelineBody",
   "m_ContentDomain": "graph",
   "Domains": [],
   "EntryDeclarations": [
-    { "m_EntryId": "Root", "m_NodeId": "entry", "m_Contract": 1 }
+    {
+      "m_EntryId": "Root",
+      "m_NodeId": "entry",
+      "m_Contract": 1
+    },
+    {
+      "m_EntryId": "OnEnable",
+      "m_NodeId": "enable",
+      "m_Contract": 1
+    },
+    {
+      "m_EntryId": "OnDisable",
+      "m_NodeId": "disable",
+      "m_Contract": 1
+    },
+    {
+      "m_EntryId": "OnDestroy",
+      "m_NodeId": "destroy",
+      "m_Contract": 1
+    }
   ],
   "VariableOwnerId": "example-graph-variables",
   "allNodes": [
     {
       "UID": "entry",
       "type": "BtsmtlEntryFlowNode",
-      "_name": "默认图入口",
+      "_name": "片段更新",
+      "_inputPortValues": {},
+      "outConnections": [
+        {
+          "UID": "entry-to-branch",
+          "sourcePortID": "Output",
+          "targetNode": "branch",
+          "targetPortID": "In"
+        }
+      ]
+    },
+    {
+      "UID": "compare",
+      "type": "FloatGreaterThan",
+      "_name": "比较数值",
+      "_inputPortValues": {
+        "a": 2,
+        "b": 1
+      },
+      "outConnections": [
+        {
+          "UID": "compare-to-branch",
+          "sourcePortID": "Value",
+          "targetNode": "branch",
+          "targetPortID": "Condition"
+        }
+      ]
+    },
+    {
+      "UID": "branch",
+      "type": "BtsmtlBranchFlowNode",
+      "_name": "按比较结果分支",
+      "_inputPortValues": {
+        "Condition": false
+      },
+      "outConnections": []
+    },
+    {
+      "UID": "enable",
+      "type": "BtsmtlEntryFlowNode",
+      "_name": "OnEnable",
+      "_inputPortValues": {},
+      "outConnections": []
+    },
+    {
+      "UID": "disable",
+      "type": "BtsmtlEntryFlowNode",
+      "_name": "OnDisable",
+      "_inputPortValues": {},
+      "outConnections": []
+    },
+    {
+      "UID": "destroy",
+      "type": "BtsmtlEntryFlowNode",
+      "_name": "OnDestroy",
       "_inputPortValues": {},
       "outConnections": []
     }
   ],
-  "layout": {}
+  "layout": {
+    "allNodes": {
+      "entry": {
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      "compare": {
+        "position": {
+          "x": 0,
+          "y": 155
+        }
+      },
+      "branch": {
+        "position": {
+          "x": 340,
+          "y": 0
+        }
+      },
+      "enable": {
+        "position": {
+          "x": 0,
+          "y": 310
+        }
+      },
+      "disable": {
+        "position": {
+          "x": 270,
+          "y": 310
+        }
+      },
+      "destroy": {
+        "position": {
+          "x": 540,
+          "y": 310
+        }
+      }
+    }
+  }
 }

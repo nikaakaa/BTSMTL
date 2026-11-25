@@ -63,20 +63,23 @@ namespace BTSMTL.Compilation
             using var invocation = m_Builder.PushGraphInvocation(m_Route, string.Empty);
             m_Blackboard.CompileDeclarations();
             BtsmtlGraphOperationBindings operations = EmitGraph(m_Root, m_RootGraph, m_Route, out _);
+            IReadOnlyList<BtsmtlGraphEntryDeclaration> declarations = m_Root.Entries;
+            OperationHandle owner = operations.Node(declarations[0].NodeId);
+            SimulationSourceLocation source = GraphSource(m_Root, m_Route);
             var entries = new Dictionary<string, OrchestrationExecutionContract>(StringComparer.Ordinal);
-            foreach (BtsmtlGraphEntryDeclaration entry in m_Root.Entries)
+            foreach (BtsmtlGraphEntryDeclaration entry in declarations)
             {
+                OperationHandle operation = operations.Node(entry.NodeId);
                 m_Builder.DeclareReference(entry.EntryId, OperationHandle.Invalid, ProgramReferenceKind.Operation,
-                    operations.Node(entry.NodeId).Value, m_Root.AuthoringId, GraphSource(m_Root, m_Route));
+                    operation.Value, m_Root.AuthoringId, source);
+                m_Builder.DeclareGraphInvocation(owner, operation, source,
+                    ProgramInvocationCallerKind.None, entry.EntryId, string.Empty, -1);
                 entries.Add(entry.EntryId, entry.Contract);
             }
             m_Blackboard.DeclareScopes();
             if (!m_Builder.Report.IsValid)
                 throw new InvalidOperationException($"图 '{m_Root.AuthoringId}' 编译失败：" + string.Join("；",
                     m_Builder.Report.Messages.Select(message => $"{message.Code} {message.SourceIdentity} {message.Message}")));
-            OperationHandle owner = operations.Node(m_Root.Entries[0].NodeId);
-            m_Builder.DeclareGraphInvocation(owner, owner, GraphSource(m_Root, m_Route),
-                ProgramInvocationCallerKind.None, string.Empty, string.Empty, -1);
             return m_Builder.BuildOrchestration<TValue, TScalar, TVector2, TVector3, TYaw, TQuaternion, TValues, TLowering>(
                 owner, identity, lowering, m_Domain, OrchestrationExecutionContract.Complete, entries);
         }
