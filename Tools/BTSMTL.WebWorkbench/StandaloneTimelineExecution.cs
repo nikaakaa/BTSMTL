@@ -65,17 +65,8 @@ sealed class StandaloneTimelineExecution : ITimelineRuntimeDependencyResolver, I
             throw new InvalidDataException(string.Join(Environment.NewLine, issues.ToArray().Select(issue =>
                 $"Timeline「{content.Name}」{issue.Domain} 片段 {issue.ClipOrdinal}: {issue.Kind}")));
 
-        OrchestrationRootAdmission[] admissions = [.. m_Root.Logic.Admissions.Span, .. m_Root.Presentation.Admissions.Span];
-        m_ExecutionCapacity = OrchestrationExecutionFrames<Value>.PrepareCapacity(
-            m_Graphs.Programs.Span, m_Graphs.PreparedProgramStorages.Span, admissions, []);
-        var budgets = new OrchestrationProgramTickBudget[graphs.Length];
-        for (int index = 0; index < budgets.Length; index++)
-            budgets[index] = new(checked(m_Root.Logic.TickBudgets.Span[index].OuterInvocationCount +
-                m_Root.Presentation.TickBudgets.Span[index].OuterInvocationCount), 0);
-        m_TickCapacity = OrchestrationExecutionTickCapacity.Prepare(m_Graphs.Programs.Span, extensions,
-            budgets, m_ExecutionCapacity, []);
-        m_TimelineCapacity = OrchestrationTimelinePreparedCapacity.Prepare<OrchestrationTime>(
-            [m_Root.Logic.Content, m_Root.Presentation.Content], m_ExecutionCapacity, 1);
+        (m_ExecutionCapacity, m_TickCapacity, m_TimelineCapacity) = m_Root.PrepareRuntimeCapacities(
+            m_Graphs.Programs.Span, m_Graphs.PreparedProgramStorages.Span, extensions);
         SimulationNumericProfile numeric = Float32SimulationNumericProfile.Value;
         OrchestrationExecutionStateCapacity capacity = m_ExecutionCapacity.State;
         StableHash identity = capacity.BindIdentity(StableHash.Compute(revision));

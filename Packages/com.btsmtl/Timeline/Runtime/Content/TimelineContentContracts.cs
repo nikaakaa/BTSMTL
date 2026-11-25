@@ -139,6 +139,10 @@ namespace BTSMTL.Timeline
     public readonly struct TimelineGraphBinding
     {
         public const string TreeDependencyKind = "timeline.tree";
+        public const string RootEntry = "Root";
+        public const string EnableEntry = "OnEnable";
+        public const string DisableEntry = "OnDisable";
+        public const string DestroyEntry = "OnDestroy";
         const string TreeDependencyPrefix = "tree:";
 
         public TimelineGraphBinding(string graphId, string revision)

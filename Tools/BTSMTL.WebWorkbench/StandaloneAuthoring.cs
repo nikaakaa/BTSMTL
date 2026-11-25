@@ -187,8 +187,10 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         return new JObject
         {
             ["availability"] = Available(),
-            ["graphs"] = new JArray(GraphTemplate(TimelineBody, ["Root", "OnEnable", "OnDisable", "OnDestroy"]),
-                GraphTemplate(TimelineTrigger, ["OnEnable"])),
+            ["graphs"] = new JArray(
+                GraphTemplate(TimelineBody, [TimelineGraphBinding.RootEntry, TimelineGraphBinding.EnableEntry,
+                    TimelineGraphBinding.DisableEntry, TimelineGraphBinding.DestroyEntry]),
+                GraphTemplate(TimelineTrigger, [TimelineGraphBinding.EnableEntry])),
             ["anchors"] = new JObject(), ["flowOutputs"] = new JArray(),
             ["state"] = null, ["transition"] = null, ["blackboard"] = null,
             ["referenceNodes"] = new JArray(),

@@ -149,10 +149,10 @@ namespace BTSMTL.Timeline.Runtime
                     continue;
                 OrchestrationTimelineHook hook = invocation.InvocationCallerId switch
                 {
-                    "OnEnable" => OrchestrationTimelineHook.Enable,
-                    "Root" => OrchestrationTimelineHook.Root,
-                    "OnDisable" => OrchestrationTimelineHook.Disable,
-                    "OnDestroy" => OrchestrationTimelineHook.Destroy,
+                    TimelineGraphBinding.EnableEntry => OrchestrationTimelineHook.Enable,
+                    TimelineGraphBinding.RootEntry => OrchestrationTimelineHook.Root,
+                    TimelineGraphBinding.DisableEntry => OrchestrationTimelineHook.Disable,
+                    TimelineGraphBinding.DestroyEntry => OrchestrationTimelineHook.Destroy,
                     _ => throw new InvalidOperationException($"Timeline 图 '{graphId}' 的入口 '{invocation.InvocationCallerId}' 不是生命周期入口。")
                 };
                 entries.Add(hook, new OrchestrationTimelineGraphEntryBinding(entry.Execution,
@@ -222,6 +222,30 @@ namespace BTSMTL.Timeline.Runtime
         public OrchestrationTimelinePreparedEntries Entries { get; }
         public OrchestrationTimelinePreparedDomainRoot Logic { get; }
         public OrchestrationTimelinePreparedDomainRoot Presentation { get; }
+
+        public (OrchestrationExecutionCapacity Execution, OrchestrationExecutionTickCapacity Tick,
+            OrchestrationTimelinePreparedCapacity Timeline) PrepareRuntimeCapacities<TValue>(
+                ReadOnlySpan<OrchestrationProgram<TValue>> programs,
+                ReadOnlySpan<OrchestrationPreparedProgramStorage<TValue>> storages,
+                ReadOnlySpan<ReadOnlyMemory<OrchestrationExtensionReference>> extensions)
+            where TValue : unmanaged
+        {
+            var admissions = new OrchestrationRootAdmission[Logic.Admissions.Length + Presentation.Admissions.Length];
+            Logic.Admissions.Span.CopyTo(admissions);
+            Presentation.Admissions.Span.CopyTo(admissions.AsSpan(Logic.Admissions.Length));
+            var execution = OrchestrationExecutionFrames<TValue>.PrepareCapacity(programs, storages, admissions,
+                ReadOnlySpan<OrchestrationTimelineCallCapacity>.Empty);
+            var budgets = new OrchestrationProgramTickBudget[programs.Length];
+            for (int index = 0; index < budgets.Length; index++)
+                budgets[index] = new OrchestrationProgramTickBudget(checked(
+                    Logic.TickBudgets.Span[index].OuterInvocationCount +
+                    Presentation.TickBudgets.Span[index].OuterInvocationCount), 0);
+            var tick = OrchestrationExecutionTickCapacity.Prepare(programs, extensions, budgets, execution,
+                ReadOnlySpan<OrchestrationTimelineTickContentCapacity>.Empty);
+            var timeline = OrchestrationTimelinePreparedCapacity.Prepare<OrchestrationTime>(
+                new[] { Logic.Content, Presentation.Content }, execution, 1);
+            return (execution, tick, timeline);
+        }
     }
 
     public enum OrchestrationTimelineCapacityIssueKind : byte
