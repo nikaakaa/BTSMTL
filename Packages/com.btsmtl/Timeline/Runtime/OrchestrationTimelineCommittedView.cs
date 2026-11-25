@@ -32,6 +32,18 @@ namespace BTSMTL.Timeline.Runtime
         public ref readonly OrchestrationTimelinePlaybackState<TTime> Playback(int slot) =>
             ref m_Playbacks[slot];
 
+        public bool IsActivePlayback(int slot) =>
+            OrchestrationTimelineStateQueries<TTime>.IsActive(in m_Playbacks[slot]);
+
+        public int CopyActivePlaybackSlots(Span<int> destination)
+        {
+            int count = 0;
+            for (int slot = 0; slot < m_Playbacks.Length; slot++)
+                if (IsActivePlayback(slot))
+                    destination[count++] = slot;
+            return count;
+        }
+
         public bool TryFindPlayback(ulong playbackIdentity, out int slot)
         {
             for (int i = 0; i < m_Playbacks.Length; i++)
@@ -51,8 +63,7 @@ namespace BTSMTL.Timeline.Runtime
             for (int i = 0; i < m_Playbacks.Length; i++)
             {
                 ref readonly OrchestrationTimelinePlaybackState<TTime> playback = ref m_Playbacks[i];
-                if (playback.Start.ContentIdentityId == contentIdentityId &&
-                    OrchestrationTimelineStateQueries<TTime>.IsActive(in playback))
+                if (playback.Start.ContentIdentityId == contentIdentityId && IsActivePlayback(i))
                 {
                     slot = i;
                     return true;
@@ -68,15 +79,19 @@ namespace BTSMTL.Timeline.Runtime
             for (int i = 0; i < m_Playbacks.Length; i++)
             {
                 ref readonly OrchestrationTimelinePlaybackState<TTime> playback = ref m_Playbacks[i];
-                if (playback.Start.ContentIdentityId == contentIdentityId)
-                {
-                    OrchestrationTimelinePreparedContent<TTime> content = Content(in playback.Start);
-                    if (OrchestrationTimelineStateQueries<TTime>.IsActiveClip<TClock>(content.View,
-                        in playback, TreeExits(i, content), clipOrdinal))
-                        return true;
-                }
+                if (playback.Start.ContentIdentityId == contentIdentityId && IsClipActiveAtSlot<TClock>(i, clipOrdinal))
+                    return true;
             }
             return false;
+        }
+
+        public bool IsClipActiveAtSlot<TClock>(int slot, int clipOrdinal)
+            where TClock : struct, IOrchestrationTimelineClock<TTime>
+        {
+            ref readonly OrchestrationTimelinePlaybackState<TTime> playback = ref m_Playbacks[slot];
+            OrchestrationTimelinePreparedContent<TTime> content = Content(in playback.Start);
+            return OrchestrationTimelineStateQueries<TTime>.IsActiveClip<TClock>(content.View,
+                in playback, TreeExits(slot, content), clipOrdinal);
         }
 
         public int CopyActiveClips<TClock>(int slot, Span<int> destination)
