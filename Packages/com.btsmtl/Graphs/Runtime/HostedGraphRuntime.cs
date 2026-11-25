@@ -102,40 +102,19 @@ namespace BTSMTL.Graphs
             m_Source = content.Identity.Source;
             m_Contract = contract;
             m_Bindings = new HostedGraphBindings<TValue, TNumerics>(contract, content);
-            OrchestrationProgram<TValue> program = m_Bindings.Program;
-            var programStorages = new[] { OrchestrationGraphPreparation<TValue, TNumerics>.PrepareProgramStorage(
-                m_Bindings.SourceIdentityId, program.Content) };
-            OrchestrationExecutionCapacity capacity = OrchestrationExecutionFrames<TValue>.PrepareCapacity(
-                new[] { program }, programStorages, new[] { new OrchestrationRootAdmission(
-                    new[] { new OrchestrationRootAlternative(0, program.RootOperationIndex) }, 1) },
-                ReadOnlySpan<OrchestrationTimelineCallCapacity>.Empty);
-            OrchestrationExecutionTickCapacity tickCapacity = OrchestrationExecutionTickCapacity.Prepare<TValue>(
-                new[] { program }, new[] { content.Structure.Extensions },
-                new[] { new OrchestrationProgramTickBudget(1, 1) }, capacity,
-                ReadOnlySpan<OrchestrationTimelineTickContentCapacity>.Empty);
-            OrchestrationExecutionStateCapacity stateCapacity = capacity.State;
-            OrchestrationExecutionStateLayout<TValue> executionLayout = default(TNumerics).CreateStateLayout(
-                stateCapacity.BindIdentity(content.Identity.ExecutionIdentity),
-                content.Structure.NumericProfile.Id, content.Structure.NumericProfile.AbiVersion,
-                stateCapacity.ValueCount, stateCapacity.FrameCount, stateCapacity.OperationCount,
-                stateCapacity.OperationStopCount, stateCapacity.StateMachineCount, stateCapacity.TimelineHandleCount,
-                1, stateCapacity.SavedOutputCount, stateCapacity.ValueCount);
-            m_PrivateValues = executionLayout.Values;
-            m_Layout = new OrchestrationPreparedStateLayout<TValue>(executionLayout.Layout,
-                executionLayout.StateSegments, in stateCapacity,
-                programStorages,
-                ReadOnlyMemory<OrchestrationValueSlotType>.Empty,
-                new OrchestrationStateRegion<byte>(executionLayout.Layout.SizeBytes, 0), default);
+            var execution = m_Bindings.Execution;
+            OrchestrationProgram<TValue> program = execution.Program;
+            m_PrivateValues = execution.StateValues;
+            m_Layout = execution.StateLayout;
             m_MemoryLayout = m_Layout.Layout;
             m_FirstMemory = new byte[m_MemoryLayout.SizeBytes];
             m_SecondMemory = new byte[m_FirstMemory.Length];
             m_Inputs = new TValue[m_Bindings.InputCapacity];
             m_Output = new GraphVariableBuffer(m_Bindings.PublishedSlots.Length, m_Bindings.Prepared.Identities.Table);
-            m_Scratch = new OrchestrationExecutionScratchMemory<TValue>(OrchestrationExecutionScratchLayout.Prepare(
-                program.View, in stateCapacity, 0, tickCapacity.Programs.Span[0].CursorOutputs), program.View);
-            m_Diagnostics = new OrchestrationWorkbenchDiagnosticStorage<TValue>(program, content, stateCapacity.FrameCount);
+            m_Scratch = new OrchestrationExecutionScratchMemory<TValue>(in execution.ScratchLayout, program.View);
+            m_Diagnostics = new OrchestrationWorkbenchDiagnosticStorage<TValue>(program, content, m_Layout.FrameCapacity);
             m_Extensions = OrchestrationExtensionBindings<TValue, TContext>.Prepare(
-                content.Structure.Extensions.Span, OrchestrationExtensionRequirements.Collect(program, content.Structure.Extensions.Length),
+                content.Structure.Extensions.Span, execution.RequiredExtensions,
                 extensions ?? throw new ArgumentNullException(nameof(extensions)));
             // Start 与 Update 的输出按两次调用保留；编辑器排队触发时提前准备额外容量。
             m_OutputRequests = new OrchestrationOutputRequest[checked(m_Scratch.OutputRequestCapacity * 2)];

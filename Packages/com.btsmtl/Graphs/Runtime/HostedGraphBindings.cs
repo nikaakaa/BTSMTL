@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -13,10 +12,57 @@ namespace BTSMTL.Graphs
         where TNumerics : struct, IGraphNumerics<TValue>
     {
         static readonly ConditionalWeakTable<OrchestrationGraphContent<TValue>,
-            ConcurrentDictionary<string, (PreparedOrchestrationGraph<TValue, TNumerics> Prepared,
-                OrchestrationProgram<TValue> Program)>> s_PreparedPrograms = new();
+            Dictionary<string, PreparedProgram>> s_PreparedPrograms = new();
+
+        internal sealed class PreparedProgram
+        {
+            internal readonly PreparedOrchestrationGraph<TValue, TNumerics> Graph;
+            internal readonly OrchestrationProgram<TValue> Program;
+            internal readonly OrchestrationPreparedStateLayout<TValue> StateLayout;
+            internal readonly OrchestrationStateRegion<TValue> StateValues;
+            internal readonly OrchestrationExecutionScratchLayout ScratchLayout;
+            internal readonly int[] RequiredExtensions;
+            internal readonly int SourceIdentityId;
+
+            internal PreparedProgram(OrchestrationGraphContent<TValue> content, string contractId)
+            {
+                FrozenOrchestrationIdentities identities = FrozenOrchestrationIdentities.Prepare(
+                    new[] { content.Identities, OrchestrationIdentityPublication.Create(new[] { contractId }) },
+                    Array.Empty<string>());
+                Graph = PreparedOrchestrationGraph<TValue, TNumerics>.Prepare(content, identities, 0,
+                    ReadOnlySpan<OrchestrationDefaultValue<TValue>>.Empty, content.Structure.Program.ExecutionStorage);
+                Program = new OrchestrationProgram<TValue>(Graph.Program, Graph.Parameters, bindHostInputs: true);
+                SourceIdentityId = identities.Table.Bind(contractId);
+
+                var programs = new[] { Program };
+                var storages = new[] { OrchestrationGraphPreparation<TValue, TNumerics>.PrepareProgramStorage(
+                    SourceIdentityId, Program.Content) };
+                var admissions = new[] { new OrchestrationRootAdmission(
+                    new[] { new OrchestrationRootAlternative(0, Program.RootOperationIndex) }, 1) };
+                OrchestrationExecutionCapacity capacity = OrchestrationExecutionFrames<TValue>.PrepareCapacity(
+                    programs, storages, admissions, ReadOnlySpan<OrchestrationTimelineCallCapacity>.Empty);
+                OrchestrationExecutionTickCapacity tickCapacity = OrchestrationExecutionTickCapacity.Prepare<TValue>(
+                    programs, new[] { content.Structure.Extensions }, new[] { new OrchestrationProgramTickBudget(1, 1) },
+                    capacity, ReadOnlySpan<OrchestrationTimelineTickContentCapacity>.Empty);
+                OrchestrationExecutionStateCapacity stateCapacity = capacity.State;
+                OrchestrationExecutionStateLayout<TValue> layout = default(TNumerics).CreateStateLayout(
+                    stateCapacity.BindIdentity(content.Identity.ExecutionIdentity),
+                    content.Structure.NumericProfile.Id, content.Structure.NumericProfile.AbiVersion,
+                    stateCapacity.ValueCount, stateCapacity.FrameCount, stateCapacity.OperationCount,
+                    stateCapacity.OperationStopCount, stateCapacity.StateMachineCount, stateCapacity.TimelineHandleCount,
+                    1, stateCapacity.SavedOutputCount, stateCapacity.ValueCount);
+                StateLayout = new OrchestrationPreparedStateLayout<TValue>(layout.Layout, layout.StateSegments,
+                    in stateCapacity, storages, ReadOnlyMemory<OrchestrationValueSlotType>.Empty,
+                    new OrchestrationStateRegion<byte>(layout.Layout.SizeBytes, 0), default);
+                StateValues = layout.Values;
+                ScratchLayout = OrchestrationExecutionScratchLayout.Prepare(
+                    Program.View, in stateCapacity, 0, tickCapacity.Programs.Span[0].CursorOutputs);
+                RequiredExtensions = OrchestrationExtensionRequirements.Collect(Program, content.Structure.Extensions.Length);
+            }
+        }
 
         internal readonly OrchestrationGraphContent<TValue> Content;
+        internal readonly PreparedProgram Execution;
         internal readonly PreparedOrchestrationGraph<TValue, TNumerics> Prepared;
         internal readonly OrchestrationProgram<TValue> Program;
         internal readonly GraphVariableContract Variables;
@@ -56,20 +102,20 @@ namespace BTSMTL.Graphs
         {
             Content = content;
             var programs = s_PreparedPrograms.GetValue(content, _ => new(StringComparer.Ordinal));
-            var preparedProgram = programs.GetOrAdd(contract.ContractId, contractId =>
+            PreparedProgram preparedProgram;
+            lock (programs)
             {
-                FrozenOrchestrationIdentities identities = FrozenOrchestrationIdentities.Prepare(
-                    new[] { content.Identities, OrchestrationIdentityPublication.Create(new[] { contractId }) },
-                    Array.Empty<string>());
-                var prepared = PreparedOrchestrationGraph<TValue, TNumerics>.Prepare(content, identities, 0,
-                    ReadOnlySpan<OrchestrationDefaultValue<TValue>>.Empty, content.Structure.Program.ExecutionStorage);
-                return (prepared, new OrchestrationProgram<TValue>(
-                    prepared.Program, prepared.Parameters, bindHostInputs: true));
-            });
-            Prepared = preparedProgram.Prepared;
+                if (!programs.TryGetValue(contract.ContractId, out preparedProgram))
+                {
+                    preparedProgram = new PreparedProgram(content, contract.ContractId);
+                    programs.Add(contract.ContractId, preparedProgram);
+                }
+            }
+            Execution = preparedProgram;
+            Prepared = preparedProgram.Graph;
             Program = preparedProgram.Program;
+            SourceIdentityId = preparedProgram.SourceIdentityId;
             FrozenOrchestrationIdentities frozen = Prepared.Identities;
-            SourceIdentityId = frozen.Table.Bind(contract.ContractId);
             StateTypes = new Type[Program.ValueSlotCount];
             for (int i = 0; i < StateTypes.Length; i++)
                 StateTypes[i] = default(TNumerics).ValueType(Program.DefaultValue(i), frozen.Table);
