@@ -95,7 +95,7 @@ export function TimelineToolbar({ settings, subject, origin, seek, observations,
   return (
     <PanelBar>
       <TimeField origin={origin} seek={seek} seekWithoutCursor={seekWithoutCursor} />
-      {owner !== null && clock.documentId !== null && <QuickEntryButton documentPath={owner} entry={{ kind: 'timeline', timelineId: clock.documentId }} />}
+      {owner !== null && clock.documentId !== null && <QuickEntryButton documentPath={owner} entry={{ timelineId: clock.documentId }} />}
       {structureNotice !== null && <span role="alert" className={styles.hint}>{structureNotice}；保留上次完整作者结构</span>}
       {subject.selector && (
         <MenuButton label={subject.selector.label} variant="ghost" className={styles.selector} iconOnly caret entries={subject.selector.entries}>

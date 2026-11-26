@@ -1,11 +1,12 @@
 {
   "AuthoringId": "example-graph",
-  "ContentRevision": "1",
+  "ContentRevision": "2",
   "name": "条件分支示例",
   "m_ContentDomain": "graph",
   "Domains": [],
   "EntryDeclarations": [
-    { "m_EntryId": "start", "m_NodeId": "entry", "m_Contract": 1 }
+    { "m_EntryId": "start", "m_NodeId": "entry", "m_Contract": 1 },
+    { "m_EntryId": "alternate", "m_NodeId": "alternate-entry", "m_Contract": 1 }
   ],
   "VariableOwnerId": "example-graph-variables",
   "allNodes": [
@@ -33,13 +34,41 @@
       "_name": "按结果分支",
       "_inputPortValues": { "Condition": false },
       "outConnections": []
+    },
+    {
+      "UID": "alternate-entry",
+      "type": "BtsmtlEntryFlowNode",
+      "_name": "备用入口",
+      "_inputPortValues": {},
+      "outConnections": [
+        { "UID": "alternate-to-branch", "sourcePortID": "Output", "targetNode": "alternate-branch", "targetPortID": "In" }
+      ]
+    },
+    {
+      "UID": "alternate-compare",
+      "type": "FloatLessThan",
+      "_name": "备用比较",
+      "_inputPortValues": { "a": 2.0, "b": 1.0 },
+      "outConnections": [
+        { "UID": "alternate-compare-to-branch", "sourcePortID": "Value", "targetNode": "alternate-branch", "targetPortID": "Condition" }
+      ]
+    },
+    {
+      "UID": "alternate-branch",
+      "type": "BtsmtlBranchFlowNode",
+      "_name": "按备用结果分支",
+      "_inputPortValues": { "Condition": false },
+      "outConnections": []
     }
   ],
   "layout": {
     "allNodes": {
       "entry": { "position": { "x": 0, "y": 0 } },
       "compare": { "position": { "x": 0, "y": 150 } },
-      "branch": { "position": { "x": 280, "y": 10 } }
+      "branch": { "position": { "x": 280, "y": 10 } },
+      "alternate-entry": { "position": { "x": 0, "y": 365 } },
+      "alternate-compare": { "position": { "x": 0, "y": 515 } },
+      "alternate-branch": { "position": { "x": 280, "y": 375 } }
     }
   }
 }

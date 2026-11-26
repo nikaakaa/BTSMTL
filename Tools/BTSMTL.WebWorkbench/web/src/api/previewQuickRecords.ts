@@ -4,14 +4,15 @@ import type { WorkspaceEditingView } from './workspaceDocuments';
 
 export const readQuickScenes = array(object({ publication: object({ path: text, revision: text }), scenePath: text, sceneGuid: text, sceneRevision: text }));
 export const readPublishedTimelineScene = object({ path: text, guid: text, dependencyHash: text });
-const entry = (value: unknown, path = 'PreviewQuick.entry') => {
-  const { kind } = object({ kind: choice('graph', 'timeline') })(value, path);
+export const readQuickEntry = (value: unknown, path = 'PreviewQuick.entry') => {
+  const { kind } = object({ kind: choice('graph', 'timeline', 'graphEntry') })(value, path);
   switch (kind) {
     case 'graph': return { kind, ...object({ graphId: text, machine: number })(value, path) };
     case 'timeline': return { kind, ...object({ timelineId: text })(value, path) };
+    case 'graphEntry': return { kind, ...object({ graphId: text, entryId: text })(value, path) };
   }
 };
-const authoring = object({ documentPath: text, savedRevision: text, entry });
+const authoring = object({ documentPath: text, savedRevision: text, entry: readQuickEntry });
 const document = object({ kind: text, documentPath: text, identity: text, revision: text, savedRevision: text, hasUnsavedChanges: boolean });
 const source = object({ kind: text, authoring, revision: text, sceneRevision: nullable(text), documents: array(document) });
 const documentInput = object({ kind: choice('documentInput'), documentPath: text, savedRevision: text, inputId: text, schemeId: text });
@@ -44,7 +45,7 @@ const scheme = object({ source: inputSource, name: text, revision: text, timelin
 const description = object({
   scenePath: nullable(text), carrierPath: text, carrierIdentity: text, actorId: text, actorScope: text, tickRate: number,
   documents: array(object({ kind: text, documentPath: text, identity: text, displayName: text, savedRevision: text,
-    entries: array(object({ entry, displayName: text, isDefault: boolean })) })),
+    entries: array(object({ entry: readQuickEntry, displayName: text, isDefault: boolean })) })),
   inputs: array(inputDeclaration), actionRequests: array(object({ inputId: text, bufferSeconds: number })),
   root: nullable(object({
     authoring, label: text, machines: array(object({ authoring, operation: number, entryTimeline: nullable(text), entryTimelineId: nullable(text) })),
@@ -54,13 +55,14 @@ const description = object({
   source: nullable(source), note: text,
 });
 const graphValueSeries = object({
-  clipId: text, graphId: text, nodeId: text, portId: text,
+  clipId: nullable(text), graphId: text, nodeId: text, portId: text,
   samples: array(object({ seconds: number, value: text })),
 });
 const graphExecution = (value: unknown, path = 'PreviewQuick.plan.graphExecution') => {
-  const { kind } = object({ kind: choice('completed', 'failed') })(value, path);
+  const { kind } = object({ kind: choice('completed', 'inProgress', 'failed') })(value, path);
   switch (kind) {
-    case 'completed': return { kind, ...object({ series: array(graphValueSeries) })(value, path) };
+    case 'completed':
+    case 'inProgress': return { kind, ...object({ series: array(graphValueSeries) })(value, path) };
     case 'failed': return { kind, ...object({ error: text })(value, path) };
   }
 };
@@ -114,7 +116,7 @@ export type PreviewQuickRetimeRequest = PreviewQuickSeekRequest & { timelineId: 
   clips: { clipId: string; startRaw: number; endRaw: number; clipInRaw?: number }[] };
 export type PreviewQuickStatusReply = ReturnType<typeof readQuickStatusReply>;
 export type PreviewQuickDescriptionReply = ReturnType<typeof readQuickDescriptionReply>;
-export type PreviewQuickEntry = ReturnType<typeof entry>;
+export type PreviewQuickEntry = ReturnType<typeof readQuickEntry>;
 export type PreviewQuickAuthoringTarget = ReturnType<typeof authoring>;
 export type PreviewQuickInputSource = ReturnType<typeof inputSource>;
 export type PreviewQuickRoot = { kind: 'nativeDocument'; authoring: PreviewQuickAuthoringTarget }

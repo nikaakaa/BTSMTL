@@ -26,9 +26,7 @@ namespace BTSMTL.Authoring.Graph
         public string Ownership => IsMacro ? (string)m_Root["Ownership"] : null;
         public string VariableOwnerId => (string)m_Root["VariableOwnerId"];
         public IReadOnlyList<string> Domains => m_Root["Domains"].Values<string>().ToArray();
-        public IReadOnlyList<BtsmtlGraphEntryDeclaration> Entries => ((JArray)m_Root["EntryDeclarations"])
-            .Cast<JObject>().Select(value => new BtsmtlGraphEntryDeclaration((string)value["m_EntryId"],
-                (string)value["m_NodeId"], (OrchestrationExecutionContract)(int)value["m_Contract"])).ToArray();
+        public IReadOnlyList<BtsmtlGraphEntryDeclaration> Entries => BtsmtlGraphDocumentJson.ReadEntries(m_Root);
         public IReadOnlyList<BtsmtlGraphDocumentNode> Nodes => ((JArray)m_Root["allNodes"])
             .Cast<JObject>().Select(value => new BtsmtlGraphDocumentNode(value)).ToArray();
         public IReadOnlyList<GraphNodePort> Inputs => Parameters("inputDefinitions", GraphAuthoringPortDirection.Input);
@@ -161,6 +159,11 @@ namespace BTSMTL.Authoring.Graph
     {
         public static BtsmtlGraphDocument Read(JObject root) => new(root);
         public static JObject Write(BtsmtlGraphDocument source) => source.Json();
+
+        public static IReadOnlyList<BtsmtlGraphEntryDeclaration> ReadEntries(JObject root) =>
+            ((JArray)root["EntryDeclarations"]).Cast<JObject>().Select(value =>
+                new BtsmtlGraphEntryDeclaration((string)value["m_EntryId"], (string)value["m_NodeId"],
+                    (OrchestrationExecutionContract)(int)value["m_Contract"])).ToArray();
         public static string CompilationInput(BtsmtlGraphDocument source, BtsmtlGraphVariableDeclarations variables)
         {
             return new JObject { ["graph"] = CompilationGraph(source.Json()),

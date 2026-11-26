@@ -55,7 +55,7 @@ const unitName = (unit: string) => unit === 'seconds' ? '秒' : unit;
 export function QuickCursor() {
   const plan = useQuickPlan();
   const seconds = useWorkbench(state => state.quickPreview.seconds);
-  if (plan === null) return null;
+  if (plan === null || (plan.sourceType === 'graphExecution' && plan.duration === 0)) return null;
   const bounds = quickBounds(plan);
   const unit = unitName(plan.clock.unit);
   return <label className={styles.cursor}>时间
@@ -65,7 +65,7 @@ export function QuickCursor() {
   </label>;
 }
 
-export function QuickEntryButton({ documentPath, entry }: { documentPath: string; entry: PreviewQuickEntry }) {
+export function QuickEntryButton({ documentPath, entry }: { documentPath: string; entry: { graphId: string } | { timelineId: string } }) {
   const { description: source, quick, busy } = useWorkbench(useShallow(current => ({
     description: current.quickPreview.description, quick: current.previewMode === 'quick',
     busy: current.quickPreview.description.kind === 'loading' || quickJobProgress(current.quickPreview.job) !== null,
@@ -73,21 +73,41 @@ export function QuickEntryButton({ documentPath, entry }: { documentPath: string
   if (!quick) return null;
   const description = source.kind === 'ready' ? source.reply.data : null;
   const document = description?.documents.find(item => item.documentPath === documentPath);
-  const choice = document?.entries.find(item => entry.kind === 'graph'
-    ? item.entry.kind === 'graph' && item.entry.graphId === entry.graphId && item.entry.machine === entry.machine
-    : item.entry.kind === 'timeline' && item.entry.timelineId === entry.timelineId);
+  const choice = document?.entries.find(item => {
+    const target = item.entry;
+    if ('timelineId' in entry) return target.kind === 'timeline' && target.timelineId === entry.timelineId;
+    return target.kind !== 'timeline' && target.graphId === entry.graphId &&
+      (target.kind === 'graph' ? target.machine === 0 : item.isDefault);
+  });
   // 只有能作为预览入口的图和 Timeline 才有按钮；条件图、特效触发图等由所属入口一起运行。
   if (choice === undefined) return null;
   return <Button variant="ghost" disabled={busy} tip={quickEntryTip(choice.entry)}
     onClick={() => void quickPreview.readSource({ documentPath, savedRevision: document!.savedRevision, entry: choice.entry })}>
-    {choice.entry.kind === 'graph' ? '连看预览' : '单看此 Timeline'}
+    {quickEntryLabel(choice.entry)}
   </Button>;
 }
 
-const quickEntryTip = (entry: PreviewQuickEntry) => entry.kind === 'graph'
-  ? '从入口图开始，按输入轨连续运行整段（如连招 1→2→3），所播 Timeline 依次排在输入轨下方'
-  : '只运行这一个 Timeline，不经过入口图的状态切换';
-const quickEntryName = (entry: PreviewQuickEntry, name: string) => entry.kind === 'graph' ? `连看 · ${name}` : `单看 · ${name}`;
+const quickEntryLabel = (entry: PreviewQuickEntry) => {
+  switch (entry.kind) {
+    case 'graph': return '连看预览';
+    case 'timeline': return '单看此 Timeline';
+    case 'graphEntry': return '运行图入口';
+  }
+};
+const quickEntryTip = (entry: PreviewQuickEntry) => {
+  switch (entry.kind) {
+    case 'graph': return '从入口图开始，按输入轨连续运行整段（如连招 1→2→3），所播 Timeline 依次排在输入轨下方';
+    case 'timeline': return '从选中的 Timeline 开始快速预览';
+    case 'graphEntry': return `运行入口 ${entry.entryId} 并查看端口输出`;
+  }
+};
+const quickEntryName = (entry: PreviewQuickEntry, name: string) => {
+  switch (entry.kind) {
+    case 'graph': return `连看 · ${name}`;
+    case 'timeline': return `单看 · ${name}`;
+    case 'graphEntry': return name;
+  }
+};
 
 async function runInput(selection: PreviewQuickInputSource) {
   const targetKey = quickTargetKey(useWorkbench.getState().quickPreview.target);
@@ -159,9 +179,13 @@ export function QuickBar() {
   const reason = state.description.kind === 'failed' || state.description.kind === 'stale' ? state.description.reason
     : sourceReason ?? (progress === null ? quickPreview.unavailableReason() : null);
   const failure = quickJobFailure(job);
+  const instantGraph = plan?.sourceType === 'graphExecution' && plan.duration === 0;
+  const summary = plan === null ? null : instantGraph
+    ? plan.graphExecution?.kind === 'completed' ? '入口已执行' : null
+    : `共 ${plan.duration.toFixed(2)} ${unitName(plan.clock.unit)}`;
   const status = state.description.kind === 'loading' ? '正在读取来源'
-    : progress ?? (plan === null ? null : `${!stale ? '' : state.description.kind === 'failed' ? '内容已变化，未能重新生成 · '
-      : '内容已变化，正在重新生成 · '}共 ${plan.duration.toFixed(2)} ${unitName(plan.clock.unit)}`);
+    : progress ?? (summary === null ? null : `${!stale ? '' : state.description.kind === 'failed' ? '内容已变化，未能重新生成 · '
+      : '内容已变化，正在重新生成 · '}${summary}`);
   // 推导根只列当前作者文档的入口；当前文档不在目录里时列全部。
   const roots = useMemo(() => {
     const documents = description?.documents ?? state.documents;
@@ -181,8 +205,9 @@ export function QuickBar() {
   return <section className={open ? styles.preview : styles.bar} aria-label="快预览">
     <PanelBar wrap>
       <strong>快速预览</strong>
-      {/* 连看从入口图开始按输入连续运行；单看只播一条 Timeline。两种看法分开选，当前不是的那一个显示提示文字。 */}
-      {[{ kind: 'graph', label: '连看', placeholder: '连看入口图' }, { kind: 'timeline', label: '单看 Timeline', placeholder: '单看某条 Timeline' }].map(view => {
+      {[{ kind: 'graph', label: '连看', placeholder: '连看入口图' },
+        { kind: 'timeline', label: '单看 Timeline', placeholder: '单看某条 Timeline' },
+        { kind: 'graphEntry', label: '图入口', placeholder: '选择图入口' }].map(view => {
         const options = roots.filter(root => root.authoring.entry.kind === view.kind);
         const current = state.target?.root?.authoring;
         if (options.length === 0) return null;
@@ -230,14 +255,15 @@ export function QuickBar() {
     {playerAvailable && sceneApplyReason !== null && <p role="status" className={styles.reason}>{sceneApplyReason}</p>}
     {runError !== null && <p role="alert" className={styles.reason}>{runError}</p>}
     {!stale && plan?.graphExecution && state.target?.root && <QuickGraphValues execution={plan.graphExecution}
-      documentPath={state.target.root.authoring.documentPath} />}
+      documentPath={state.target.root.authoring.documentPath} instant={instantGraph} />}
     {open && <QuickDetails />}
   </section>;
 }
 
-function QuickGraphValues({ execution, documentPath }: {
+function QuickGraphValues({ execution, documentPath, instant }: {
   execution: NonNullable<PreviewQuickPlan['graphExecution']>;
   documentPath: string;
+  instant: boolean;
 }) {
   const seconds = useWorkbench(state => state.quickPreview.seconds);
   const graphs = useAuthoring(state => state.documents[documentPath]?.documentGraphs);
@@ -256,14 +282,15 @@ function QuickGraphValues({ execution, documentPath }: {
     const graph = graphs?.find(item => item.id === graphId);
     const node = graph?.nodes.find(item => item.id === nodeId);
     return [{ key: JSON.stringify([clipId, graphId, nodeId, portId]), sample,
-      source: { documentPath, graphId, nodeId, edgeId: '', displayPath: clipId },
+      source: { documentPath, graphId, nodeId, edgeId: '', displayPath: clipId ?? '' },
       label: `${graph?.displayName ?? graphId} / ${node?.displayName ?? nodeId}.${portId}` }];
   });
   return <PanelBar wrap>
     <strong>图执行结果</strong>
-    {values.length === 0 && <span>到当前时刻没有输出端口求值</span>}
+    {execution.kind === 'inProgress' && <span>到达预览范围终点时入口仍在运行</span>}
+    {values.length === 0 && <span>{instant ? '这个入口没有求值的输出端口' : '到当前时刻没有输出端口求值'}</span>}
     {values.map(({ key, sample, source, label }) => <LocationButton key={key} source={source}
-      label={`${label} = ${sample.value}（${sample.seconds.toFixed(3)} 秒）`} />)}
+      label={`${label} = ${sample.value}${instant ? '' : `（${sample.seconds.toFixed(3)} 秒）`}`} />)}
   </PanelBar>;
 }
 

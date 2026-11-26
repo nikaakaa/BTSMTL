@@ -6,18 +6,18 @@ using Numerics = BTSMTL.Orchestration.Float32OrchestrationNumerics;
 
 namespace BTSMTL.WebWorkbench;
 
-sealed class StandaloneTimelineObservations : IOrchestrationValueObservationSink<Value>
+sealed class StandaloneGraphObservations : IOrchestrationValueObservationSink<Value>
 {
-    readonly TimelineContentUnit m_Timeline;
+    readonly TimelineContentUnit? m_Timeline;
     readonly OrchestrationIdentityTable m_Identities;
     readonly ILookup<int, OrchestrationGraphPort> m_Outputs;
     readonly Dictionary<(bool Marker, int Clip, int Node, int Port), Output> m_Seen = new();
 
-    public StandaloneTimelineObservations(TimelineContentUnit timeline, PreparedOrchestrationGraph<Value, Numerics> graph,
-        OrchestrationIdentityTable identities)
+    public StandaloneGraphObservations(PreparedOrchestrationGraph<Value, Numerics> graph,
+        TimelineContentUnit? timeline = null)
     {
         m_Timeline = timeline;
-        m_Identities = identities;
+        m_Identities = graph.Identities.Table;
         m_Outputs = graph.Ports.ToArray().Where(port => !port.IsInput && !port.IsTrigger)
             .ToLookup(port => port.ValueIndex);
     }
@@ -34,8 +34,8 @@ sealed class StandaloneTimelineObservations : IOrchestrationValueObservationSink
             var key = (context.Marker, context.ClipOrdinal, port.NodeIdentityId, port.PortIdentityId);
             if (!m_Seen.TryGetValue(key, out Output? output))
             {
-                string clipId = context.Marker ? m_Timeline.Markers[context.ClipOrdinal].MarkerId
-                    : m_Timeline.Clips[context.ClipOrdinal].AuthoringId;
+                string? clipId = m_Timeline is null ? null : context.Marker
+                    ? m_Timeline.Markers[context.ClipOrdinal].MarkerId : m_Timeline.Clips[context.ClipOrdinal].AuthoringId;
                 output = new(clipId, m_Identities.Resolve(port.GraphIdentityId), m_Identities.Resolve(port.NodeIdentityId),
                     m_Identities.Resolve(port.PortIdentityId));
                 m_Seen.Add(key, output);
@@ -79,7 +79,7 @@ sealed class StandaloneTimelineObservations : IOrchestrationValueObservationSink
     static string Vector3(ThirdPersonSimulation.Float32Vector3 value) => $"({value.X}, {value.Y}, {value.Z})";
     static string Quaternion(ThirdPersonSimulation.Float32Quaternion value) => $"({value.X}, {value.Y}, {value.Z}, {value.W})";
 
-    sealed record Output(string ClipId, string GraphId, string NodeId, string PortId)
+    sealed record Output(string? ClipId, string GraphId, string NodeId, string PortId)
     {
         public Value Value { get; set; }
         public List<PreviewQuickGraphValue> Samples { get; } = [];

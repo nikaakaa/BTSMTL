@@ -13,6 +13,7 @@ import type { VariablesQuery, VariablesValue } from '../api/variables';
 import { playerApi } from '../api/player';
 import { resourceRegistrationApi, scopeQueryKey, type AuthoringScope, type ScopeQuery } from '../api/resourceRegistration';
 import type { PlayerJobReceipt } from '../api/playerRecords';
+import type { PreviewQuickEntry } from '../api/previewQuickRecords';
 import type { AuthorTimeline, ExecutionCall, GraphNode, GraphPort, RunSource } from '../api/types';
 import {
   JsonFloat, cloneJson, fpRaw, fpSeconds, numberOf, parseSkillJson, setIn, shapeOf, sortedObject, stringifySkillJson, writeSkillJson, type JsonObject, type JsonValue,
@@ -65,6 +66,7 @@ export interface AuthoringDocument {
   authoringType: string | null;
   name: string;
   roles: StorageRoles;
+  draftPreviewEntry?: PreviewQuickEntry;
   variables: VariablesQuery | null;
   variablesWriting: boolean;
   documentSources: string[];
@@ -695,7 +697,7 @@ export const authoringActions = {
     const edited = Object.fromEntries(draft.files.map(file => [file.path, parseSkillJson(file.content)]));
     set({ documents: { ...useAuthoring.getState().documents, ...variablesDrafts(draft.variables === null ? [] : [draft.variables]),
       [key]: { ...newDocument(), kind: target.kind, rootFile: draft.rootFile, identity: draft.identity,
-      name: draft.name, roles, edited, version: 1,
+      name: draft.name, roles, draftPreviewEntry: draft.previewEntry, edited, version: 1,
       sourceFiles: Object.fromEntries(draft.files.map(file => [file.path, file.content])) } } });
     await authoringActions.open(target);
     selectionActions.select(null);
@@ -1029,7 +1031,7 @@ export const authoringActions = {
         documents[receipt.documentPath] = {
           ...current, kind: receipt.kind, rootFile: receipt.rootFile, identity: receipt.identity, authoringType: receipt.authoringType ?? null, revision: receipt.revision,
           sourceIdentity: receipt.sourceIdentity, contentDomain: receipt.contentDomain, roles: receipt.roles, name: receipt.name,
-          sourceRevision: null, documentRevision: null, files, sourceFiles: receipt.files, variables: null,
+          draftPreviewEntry: undefined, sourceRevision: null, documentRevision: null, files, sourceFiles: receipt.files, variables: null,
           ...rebase(current), externalChange: false,
           undo: history(current.undo), redo: history(current.redo), version: current.version + 1,
           ...(selected ? { saving: false, lastSave: currentScene ? lastSave : { ...lastSave,

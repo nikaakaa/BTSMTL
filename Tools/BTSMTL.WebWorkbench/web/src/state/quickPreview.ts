@@ -167,7 +167,13 @@ export function quickInputSourceKey(source: PreviewQuickInputSource | null): str
 function defaultRoot(catalog: PreviewQuickDescription): PreviewQuickAuthoringTarget | null {
   const source = selectedSource();
   if (source.kind === 'unavailable') return null;
-  const active = useAuthoring.getState().target;
+  const view = useAuthoring.getState();
+  const active = view.target;
+  if (source.kind === 'authoring' && active !== null) {
+    const draft = view.documents[active.documentPath];
+    if (draft?.revision === null && draft.draftPreviewEntry !== undefined)
+      return { documentPath: active.documentPath, savedRevision: '', entry: draft.draftPreviewEntry };
+  }
   const choices = catalog.documents.flatMap(document => document.entries.map(choice => ({ document, choice })));
   const owned = source.kind === 'timeline'
     ? choices.filter(item => item.choice.entry.kind === 'timeline' && item.choice.entry.timelineId === source.timeline.content.timeline)
@@ -728,7 +734,7 @@ useWorkbench.subscribe((state, previous) => {
 });
 
 // 作者切换文档后，快预览跟随：打开的文档在快预览目录里、当前入口属于别的文档时改用它的默认入口。
-// 切换时来源还在读取则等描述就绪再判断一次；目录外的新建草稿由创建流程指定入口。
+// 切换时来源还在读取则等描述就绪再判断一次；新建草稿可使用宿主在创建时给出的入口。
 let followPending = false;
 function followActiveDocument(): boolean {
   const state = current();
@@ -737,10 +743,11 @@ function followActiveDocument(): boolean {
   followPending = false;
   if (active === null || state.target === null) return false;
   const key = authoringTargetKey(active);
-  if (state.target.root?.authoring.documentPath === key ||
-      !state.description.reply.data?.documents.some(document => document.documentPath === key)) return false;
+  if (state.target.root?.authoring.documentPath === key) return false;
+  const selected = defaultRoot(state.description.reply.data);
+  if (selected?.documentPath !== key) return false;
   set({ target: { ...state.target, root: null }, accepted: null, route: null, seconds: 0 });
-  void quickPreview.readSource();
+  void quickPreview.readSource(selected);
   return true;
 }
 

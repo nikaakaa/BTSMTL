@@ -87,11 +87,11 @@ sealed class StandaloneTimelineExecution : ITimelineRuntimeDependencyResolver, I
         var memory = new byte[m_Layout.Layout.SizeBytes];
         var execution = new OrchestrationTimelineRootExecution<Value, Numerics, ValueTuple, Host, Bindings>(
             m_Root, m_Graphs, in m_TimelineLayout, in m_TimelineCapacity, m_ExecutionCapacity, m_TickCapacity, m_SourceId, new());
-        var observations = new StandaloneTimelineObservations[m_Graphs.Graphs.Length];
+        var observations = new StandaloneGraphObservations[m_Graphs.Graphs.Length];
         for (int i = 0; i < observations.Length; i++)
         {
             var diagnostics = execution.Diagnostics(i);
-            var observation = new StandaloneTimelineObservations(m_Content, m_Graphs.Graphs.Span[i], m_Identities.Table);
+            var observation = new StandaloneGraphObservations(m_Graphs.Graphs.Span[i], m_Content);
             observations[i] = observation;
             diagnostics.PrepareValueCapture();
             diagnostics.Observations = observation;

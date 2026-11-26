@@ -12,9 +12,12 @@ public static class PreviewQuickProtocol
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
 [JsonDerivedType(typeof(PreviewQuickGraphEntry), "graph")]
 [JsonDerivedType(typeof(PreviewQuickTimelineEntry), "timeline")]
+[JsonDerivedType(typeof(PreviewQuickGraphEntrypoint), "graphEntry")]
 public abstract record PreviewQuickEntry;
 public sealed record PreviewQuickGraphEntry([property: JsonRequired] string GraphId, int Machine = 0) : PreviewQuickEntry;
 public sealed record PreviewQuickTimelineEntry([property: JsonRequired] string TimelineId) : PreviewQuickEntry;
+public sealed record PreviewQuickGraphEntrypoint([property: JsonRequired] string GraphId,
+    [property: JsonRequired] string EntryId) : PreviewQuickEntry;
 public sealed record PreviewQuickAuthoringTarget([property: JsonRequired] string DocumentPath,
     [property: JsonRequired] string SavedRevision, [property: JsonRequired] PreviewQuickEntry Entry);
 
@@ -110,11 +113,13 @@ public sealed record PreviewQuickPlan(string Root, string SourceType, PreviewQui
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
 [JsonDerivedType(typeof(PreviewQuickGraphCompleted), "completed")]
+[JsonDerivedType(typeof(PreviewQuickGraphInProgress), "inProgress")]
 [JsonDerivedType(typeof(PreviewQuickGraphFailed), "failed")]
 public abstract record PreviewQuickGraphExecution;
 public sealed record PreviewQuickGraphCompleted(PreviewQuickGraphValueSeries[] Series) : PreviewQuickGraphExecution;
+public sealed record PreviewQuickGraphInProgress(PreviewQuickGraphValueSeries[] Series) : PreviewQuickGraphExecution;
 public sealed record PreviewQuickGraphFailed(string Error) : PreviewQuickGraphExecution;
-public sealed record PreviewQuickGraphValueSeries(string ClipId, string GraphId, string NodeId, string PortId,
+public sealed record PreviewQuickGraphValueSeries(string? ClipId, string GraphId, string NodeId, string PortId,
     PreviewQuickGraphValue[] Samples);
 public sealed record PreviewQuickGraphValue(double Seconds, string Value);
 

@@ -13,6 +13,7 @@ namespace BTSMTL.WebWorkbench;
 
 sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
 {
+    static readonly JsonSerializerOptions s_QuickJson = new(JsonSerializerDefaults.Web);
     static readonly Type[] s_FlowNodes = [typeof(BtsmtlEntryFlowNode), typeof(BtsmtlBranchFlowNode)];
     static readonly Type[] s_TimelineTypes = [typeof(TimelineData), typeof(TreeTrack), typeof(TreeClip), typeof(TimelineMarker)];
     internal const string TimelineBody = "TimelineBody";
@@ -73,11 +74,14 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
 
         string identity;
         JObject root;
+        PreviewQuickEntry previewEntry;
         JToken? variables = null;
         if (type.Kind == AuthoringDocumentKind.Graph)
         {
-            var graph = CreateGraph(name, ["start"]);
+            const string entryId = "start";
+            var graph = CreateGraph(name, [entryId]);
             identity = graph.Identity;
+            previewEntry = new PreviewQuickGraphEntrypoint(identity, entryId);
             root = graph.Value;
             root["layout"] = graph.Layout;
             variables = graph.Variables;
@@ -86,6 +90,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         {
             TimelineData timeline = TimelineData.CreateDefault(name);
             identity = timeline.AuthoringId;
+            previewEntry = new PreviewQuickTimelineEntry(identity);
             root = TimelineJson.Write(timeline, FieldWriter());
         }
 
@@ -93,6 +98,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         {
             ["stage"] = "draft", ["rootFile"] = type.Kind.RootFile, ["documentPath"] = $"{type.Kind.Directory}/{identity}",
             ["identity"] = identity, ["name"] = name, ["availability"] = Available(), ["variables"] = variables,
+            ["previewEntry"] = AuthoringJsonText.Parse(JsonSerializer.Serialize(previewEntry, s_QuickJson)),
             ["files"] = new JArray(new JObject { ["path"] = type.Kind.RootFile, ["content"] = AuthoringJsonText.Text(root) })
         }));
     }

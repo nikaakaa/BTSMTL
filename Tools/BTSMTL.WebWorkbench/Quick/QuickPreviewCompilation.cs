@@ -4,15 +4,19 @@ using BTSMTL.Timeline;
 
 namespace BTSMTL.WebWorkbench;
 
+readonly record struct QuickPreviewGraphObservation(OrchestrationTime End, PreviewQuickGraphExecution Result);
+
 interface IQuickPreviewGraphExecution
 {
-    PreviewQuickGraphExecution Observe(OrchestrationTime end, CancellationToken cancellation);
+    QuickPreviewGraphObservation Observe(PreviewQuickEntry entry, OrchestrationTime end, CancellationToken cancellation);
 }
 
 sealed record QuickPreviewCompilation(IPreviewQuickCompiledContent Content,
     IReadOnlyDictionary<string, OrchestrationStaticQuery> Queries, QuickPreviewProgramPublication Publication, OrchestrationStaticQuery? Query,
     int Machine, TimelineContentUnit? Standalone, PreviewQuickMachine[] Machines)
 {
+    public bool IsGraphEntrypoint => Query is null && Standalone is null;
+
     public static QuickPreviewCompilation Compile(IPreviewQuickCapture capture)
     {
         IPreviewQuickCompiledContent content = capture.Compile();
@@ -21,6 +25,12 @@ sealed record QuickPreviewCompilation(IPreviewQuickCompiledContent Content,
         PreviewQuickAuthoringTarget root = capture.Identity.Authoring;
         if (root.Entry is PreviewQuickTimelineEntry timeline)
             return new(content, queries, publication, null, -1, content.Timelines.Single(unit => unit.AuthoringId == timeline.TimelineId), []);
+        if (root.Entry is PreviewQuickGraphEntrypoint)
+        {
+            if (content is not IQuickPreviewGraphExecution)
+                throw new InvalidOperationException("当前宿主没有提供普通图入口执行。");
+            return new(content, queries, publication, null, -1, null, []);
+        }
         var graph = (PreviewQuickGraphEntry)root.Entry;
         OrchestrationStaticQuery query = queries[graph.GraphId];
         var timelines = content.Timelines.ToDictionary(unit => unit.Identity, StringComparer.Ordinal);
@@ -40,14 +50,22 @@ sealed record QuickPreviewCompilation(IPreviewQuickCompiledContent Content,
         return new(content, queries, publication, query, machines[graph.Machine].Operation, null, machines);
     }
 
-    public TimelineStaticRoute Route(QuickPreviewInputSchedule input)
+    public (TimelineStaticRoute Route, PreviewQuickGraphExecution? Execution) Preview(
+        PreviewQuickEntry entry, QuickPreviewInputSchedule input, CancellationToken cancellation)
     {
         string[] missing = input.Conditions.Where(point => !Publication.RuntimeConditions.ContainsKey(point.Key))
             .Select(point => $"{point.Element ?? "试用条件"}：条件 '{point.Key}' 不属于本次入口编译的运行数据读取。").ToArray();
         if (missing.Length != 0) throw new InvalidDataException(string.Join("\n", missing));
         var end = OrchestrationTime.FromSeconds((float)input.RangeEnd);
-        return Query == null ? TimelineStaticRoute.BuildStandalone(Standalone!, end)
+        var execution = Content as IQuickPreviewGraphExecution;
+        if (IsGraphEntrypoint)
+        {
+            var observation = execution!.Observe(entry, end, cancellation);
+            return (TimelineStaticRoute.WithoutPlayback(observation.End), observation.Result);
+        }
+        var route = Query == null ? TimelineStaticRoute.BuildStandalone(Standalone!, end)
             : TimelineStaticRoute.Build(Query, Machine, end, input.Intervals);
+        return (route, execution?.Observe(entry, route.End, cancellation).Result);
     }
 
     public TimelineStaticRoute Route(QuickPreviewInputSchedule input, string? graphId,

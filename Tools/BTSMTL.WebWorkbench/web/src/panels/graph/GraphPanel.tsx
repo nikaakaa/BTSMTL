@@ -312,7 +312,7 @@ function GraphView({ graphs, defaultGraph, params, setParams }: {
               void projectActions.openGraph(hierarchy.graphs.get(value)!, undefined, { origin: null, observation: null, caller: null, panelId })
                 .catch(reason => consoleActions.error('作者', reason));
             }} />}
-          <QuickEntryButton documentPath={graph.owner} entry={{ kind: 'graph', graphId: graph.id, machine: 0 }} />
+          <QuickEntryButton documentPath={graph.owner} entry={{ graphId: graph.id }} />
           <span className={styles.crumbs}>
             {callCrumbs !== null ? <>
               {callCrumbs.parent && <span className={styles.crumb}>

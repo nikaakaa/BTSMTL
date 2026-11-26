@@ -18,11 +18,11 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
     static readonly TimelineContractCatalog s_TimelineContracts = TimelineContractCatalog.ForAuthoring([TreeTimelineContracts.CreateAuthoringProvider()]);
 
     public Task<PreviewHostDescription> Describe(CancellationToken cancellation) => Task.FromResult(
-        new PreviewHostDescription("BTSMTL", "Timeline 帧", [], new("rangeEndSeconds", "路线范围（秒）", "0", "1", "10"))
+        new PreviewHostDescription("BTSMTL", "预览帧", [], new("rangeEndSeconds", "路线范围（秒）", "0", "1", "10"))
         {
             QuickAuthoring = true,
             Modes = [new("off", "不预览", true, "只编辑作者内容。"),
-                new("quick", "快速预览", true, "用当前 Timeline 的片段图运行内置节点，随时间游标查看输出端口。")]
+                new("quick", "快速预览", true, "运行普通图入口，或查看 Timeline 片段图和标记图的端口输出。")]
         });
 
     public object Sources() => new
@@ -37,7 +37,7 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
     {
         cancellation.ThrowIfCancellationRequested();
         if (target.ScenePath is not null || target.ScenePublication is not null)
-            throw new ArgumentException("独立工作区的预览入口需要作者 Timeline。");
+            throw new ArgumentException("独立工作区需要选择作者图或 Timeline。");
         return Task.FromResult<IPreviewQuickEnvironment>(this);
     }
 
@@ -53,24 +53,39 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
     public string? SelectPlayerBuild(IEnumerable<JsonNode> builds) => null;
     public IPreviewInputKeyAdapter Keys => throw new NotSupportedException("作者路线预览没有项目按键输入。");
 
-    async Task<PreviewQuickDocumentChoice[]> IPreviewQuickEnvironment.Documents() => Choices(await documents.Repository.Read());
+    async Task<PreviewQuickDocumentChoice[]> IPreviewQuickEnvironment.Documents() =>
+        Choices(await documents.Repository.Read()).ToArray();
 
     public async Task<IPreviewQuickCapture> Capture(PreviewQuickRoot root, Action<string>? mark, CancellationToken cancellation)
     {
         PreviewQuickAuthoringTarget target = root.Authoring;
         IReadOnlyList<AuthoringDocumentSnapshot> saved = await documents.Repository.Read(cancellation);
-        AuthoringDocumentSnapshot? previous = saved.FirstOrDefault(document =>
-            document.Kind == AuthoringDocumentKind.Timeline && document.DocumentPath == target.DocumentPath);
+        AuthoringDocumentSnapshot? previous = saved.FirstOrDefault(document => document.DocumentPath == target.DocumentPath);
         string savedRevision = previous?.Revision ?? "";
         if (target.SavedRevision != savedRevision)
-            throw new InvalidOperationException("Timeline 的保存修订已变化，请重新读取预览来源。");
+            throw new InvalidOperationException("作者文档的保存修订已变化，请重新读取预览来源。");
         IReadOnlyList<AuthoringDocumentSnapshot> view = root is PreviewQuickWebRoot web
             ? documents.Repository.EditingView(saved, documents.Writes(web.EditingView)) : saved;
-        AuthoringDocumentSnapshot document = Find(view, target.DocumentPath);
-        if (target.Entry is not PreviewQuickTimelineEntry entry || entry.TimelineId != document.Identity)
-            throw new ArgumentException("预览入口不属于所选作者 Timeline。");
-        TimelineData timeline = ReadTimeline(document);
-        GraphSource[] graphs = ReadGraphs(document, timeline);
+        AuthoringDocumentSnapshot document = view.FirstOrDefault(item => item.DocumentPath == target.DocumentPath)
+            ?? throw new FileNotFoundException($"找不到作者文档 {target.DocumentPath}。");
+        TimelineData? timeline = null;
+        GraphSource[] graphs;
+        switch (target.Entry)
+        {
+            case PreviewQuickTimelineEntry entry when document.Kind == AuthoringDocumentKind.Timeline &&
+                entry.TimelineId == document.Identity:
+                timeline = ReadTimeline(document);
+                graphs = ReadGraphs(document, timeline);
+                break;
+            case PreviewQuickGraphEntrypoint entry when IsGraphRoot(document) && entry.GraphId == document.Identity:
+                graphs = [ReadGraph(document, document.Kind.RootFile, document.Root)];
+                break;
+            default:
+                throw new ArgumentException("预览入口不属于所选作者文档。");
+        }
+        PreviewQuickDocumentChoice choice = Choice(document, savedRevision);
+        if (target.Entry is PreviewQuickGraphEntrypoint requested && !choice.Entries.Any(option => option.Entry == requested))
+            throw new ArgumentException($"图「{choice.DisplayName}」没有入口「{requested.EntryId}」。");
         var owners = graphs.Select(graph => graph.Document.VariableOwnerId).ToHashSet(StringComparer.Ordinal);
         var declarations = view.Where(item => item.Kind == AuthoringDocumentKind.Variables && owners.Contains(item.Identity))
             .OrderBy(item => item.DocumentPath, StringComparer.Ordinal).ToArray();
@@ -88,35 +103,36 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
             document.Revision, savedRevision, document.Revision != savedRevision);
         string kind = root is PreviewQuickWebRoot ? "webEditingView" : "authoringDocument";
         var identity = new PreviewQuickSource(kind, target, revision, null, [snapshot, .. dependencies]);
-        PreviewQuickDocumentChoice[] choices = previous is null
-            ? [.. Choices(saved), Choice(document, savedRevision)] : Choices(saved);
-        return new CaptureView(document, timeline, graphs, declarations, identity, choices);
+        var choices = Choices(saved.Where(item => item.DocumentPath != document.DocumentPath)).Append(choice).ToArray();
+        return new CaptureView(document, choice.DisplayName, timeline, graphs, declarations, identity, choices);
     }
 
-    static AuthoringDocumentSnapshot Find(IReadOnlyList<AuthoringDocumentSnapshot> view, string path) => view
-        .FirstOrDefault(document => document.Kind == AuthoringDocumentKind.Timeline && document.DocumentPath == path)
-        ?? throw new FileNotFoundException($"找不到作者 Timeline {path}。");
+    static bool IsGraphRoot(AuthoringDocumentSnapshot document) =>
+        document.Kind == AuthoringDocumentKind.Graph && document.ContentDomain != "macro";
 
-    static PreviewQuickDocumentChoice[] Choices(IReadOnlyList<AuthoringDocumentSnapshot> view) => view
-        .Where(document => document.Kind == AuthoringDocumentKind.Timeline)
-        .Select(document => Choice(document, document.Revision)).ToArray();
+    static IEnumerable<PreviewQuickDocumentChoice> Choices(IEnumerable<AuthoringDocumentSnapshot> view) => view
+        .Where(document => document.Kind == AuthoringDocumentKind.Timeline || IsGraphRoot(document))
+        .Select(document => Choice(document, document.Revision));
 
     static PreviewQuickDocumentChoice Choice(AuthoringDocumentSnapshot document, string savedRevision)
     {
-        string name = (string)document.Root["m_Name"]!;
-        return new(document.Kind.Id, document.DocumentPath, document.Identity, name, savedRevision,
-            [new(new PreviewQuickTimelineEntry(document.Identity), name, true)]);
+        bool timeline = document.Kind == AuthoringDocumentKind.Timeline;
+        string name = (string)document.Root[timeline ? "m_Name" : "name"]!;
+        PreviewQuickEntryChoice[] entries = timeline ? [new(new PreviewQuickTimelineEntry(document.Identity), name, true)] :
+            BtsmtlGraphDocumentJson.ReadEntries(document.Root).Select((entry, index) =>
+                new PreviewQuickEntryChoice(new PreviewQuickGraphEntrypoint(document.Identity, entry.EntryId), entry.EntryId, index == 0)).ToArray();
+        return new(document.Kind.Id, document.DocumentPath, document.Identity, name, savedRevision, entries);
     }
 
-    sealed class CaptureView(AuthoringDocumentSnapshot document, TimelineData timeline, GraphSource[] graphs,
+    sealed class CaptureView(AuthoringDocumentSnapshot document, string label, TimelineData? timeline, GraphSource[] graphs,
         AuthoringDocumentSnapshot[] declarations, PreviewQuickSource identity, PreviewQuickDocumentChoice[] choices) : IPreviewQuickCapture
     {
         public PreviewQuickSource Identity => identity;
-        public string Label => (string)document.Root["m_Name"]!;
+        public string Label => label;
         public string ExecutionContextIdentity => document.Identity;
         public string ContentKey => identity.Revision;
         public string ScopeKey => document.DocumentPath;
-        public string SceneApplyUnavailableReason => "作者路线未关联项目场景。";
+        public string SceneApplyUnavailableReason => "作者预览未关联项目场景。";
         public TimelineContractCatalog TimelineContracts => s_TimelineContracts;
         public IReadOnlyList<PreviewQuickSpawn> Spawns => [];
         public PreviewQuickDocumentChoice[] Documents() => choices;
@@ -129,23 +145,36 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
 
         public TimelineData ReadTimeline(string timelineId) => StandalonePreview.ReadTimeline(document);
 
+        StandaloneGraphCompiler CreateCompiler() => new(
+            graphs.ToDictionary(graph => graph.Document.AuthoringId, graph => graph.Document, StringComparer.Ordinal),
+            declarations.ToDictionary(item => item.Identity, item => BtsmtlGraphVariableDeclarationsJson.Read(item.Root), StringComparer.Ordinal));
+
         public IPreviewQuickCompiledContent Compile()
         {
+            if (identity.Authoring.Entry is PreviewQuickGraphEntrypoint)
+            {
+                GraphSource graph = graphs[0];
+                var execution = new Lazy<StandaloneGraphExecution>(() =>
+                    new(CreateCompiler().Compile(graph.Document, graph.Revision), TickRate));
+                return new CompiledContent([], (entry, end, cancellation) =>
+                    execution.Value.Sample(((PreviewQuickGraphEntrypoint)entry).EntryId, end, cancellation));
+            }
+
             var sources = graphs.ToDictionary(graph => graph.Document.AuthoringId, graph =>
                 (IReadOnlyList<TimelineContentDependency>)[new(TimelineGraphBinding.TreeDependencyIdentity(graph.Document.AuthoringId),
                     TimelineGraphBinding.TreeDependencyKind, graph.Path, graph.Revision)], StringComparer.Ordinal);
-            TimelineContentDiscoveryResult result = TimelineContentDiscovery.Discover(timeline, TimelineContracts, new TimelineGraphSourceBindings(sources));
+            TimelineContentDiscoveryResult result = TimelineContentDiscovery.Discover(timeline!, TimelineContracts, new TimelineGraphSourceBindings(sources));
             if (!result.IsValid)
                 throw new InvalidDataException(string.Join("\n", result.Errors));
             TimelineContentUnit content = result.Content;
-            return new CompiledContent([content], new(() =>
+            var timelineExecution = new Lazy<StandaloneTimelineExecution>(() =>
             {
-                var compiler = new StandaloneGraphCompiler(graphs.ToDictionary(graph => graph.Document.AuthoringId, graph => graph.Document,
-                    StringComparer.Ordinal), declarations.ToDictionary(item => item.Identity,
-                    item => BtsmtlGraphVariableDeclarationsJson.Read(item.Root), StringComparer.Ordinal));
+                var compiler = CreateCompiler();
                 var programs = graphs.Select(graph => compiler.Compile(graph.Document, graph.Revision)).ToArray();
-                return new StandaloneTimelineExecution(content, identity.Revision, programs, TickRate);
-            }));
+                return new(content, identity.Revision, programs, TickRate);
+            });
+            return new CompiledContent([content], (_, end, cancellation) =>
+                new(end, new PreviewQuickGraphCompleted(timelineExecution.Value.Sample(end, cancellation))));
         }
     }
 
@@ -182,13 +211,17 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
             JObject? graph = document.Files.ContainsKey(file) ? document.Read(file) : null;
             if ((string?)graph?["AuthoringId"] != reference.Id || (string?)graph?["Role"] != reference.Role)
                 throw new InvalidDataException($"Timeline「{timeline.Name}」引用的图「{reference.Id}」需要本文档内的 {reference.Role} 图。");
-            return new GraphSource(BtsmtlGraphDocumentJson.Read(graph!), Path.Combine(document.DirectoryPath, file), document.FileRevision(file));
+            return ReadGraph(document, file, graph!);
         }).ToArray();
     }
 
+    static GraphSource ReadGraph(AuthoringDocumentSnapshot document, string file, JObject graph) =>
+        new(BtsmtlGraphDocumentJson.Read(graph), Path.Combine(document.DirectoryPath, file), document.FileRevision(file));
+
     sealed record GraphSource(BtsmtlGraphDocument Document, string Path, string Revision);
 
-    sealed record CompiledContent(IReadOnlyList<TimelineContentUnit> Timelines, Lazy<StandaloneTimelineExecution> Execution)
+    sealed record CompiledContent(IReadOnlyList<TimelineContentUnit> Timelines,
+        Func<PreviewQuickEntry, OrchestrationTime, CancellationToken, QuickPreviewGraphObservation> Execute)
         : IPreviewQuickCompiledContent, IQuickPreviewGraphExecution
     {
         public IReadOnlyDictionary<string, OrchestrationStaticQueryInput> Graphs { get; } = new Dictionary<string, OrchestrationStaticQueryInput>();
@@ -196,15 +229,15 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
         public PreviewQuickPublication Publish(PreviewQuickPublishRequest request) =>
             throw new NotSupportedException("作者路线预览无需发布播放器内容。");
 
-        public PreviewQuickGraphExecution Observe(OrchestrationTime end, CancellationToken cancellation)
+        public QuickPreviewGraphObservation Observe(PreviewQuickEntry entry, OrchestrationTime end, CancellationToken cancellation)
         {
             try
             {
-                return new PreviewQuickGraphCompleted(Execution.Value.Sample(end, cancellation));
+                return Execute(entry, end, cancellation);
             }
             catch (Exception error) when (error is ArgumentException or InvalidOperationException or InvalidDataException)
             {
-                return new PreviewQuickGraphFailed(WorkbenchErrors.Explain(error));
+                return new(Timelines.Count == 0 ? OrchestrationTime.Zero : end, new PreviewQuickGraphFailed(WorkbenchErrors.Explain(error)));
             }
         }
     }

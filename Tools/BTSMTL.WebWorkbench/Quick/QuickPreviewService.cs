@@ -76,7 +76,7 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
         PreviewQuickRootDescription? root, PreviewQuickSource? identity) =>
         new(actor.ScenePath, actor.CarrierPath, actor.CarrierIdentity, actor.ActorId, actor.ActorScope, actor.TickRate,
             documents, Declarations(actor), actor.Requests.Select(request => new PreviewQuickInputRequest(request.InputId, request.DurationSeconds)).ToArray(),
-            root, identity, actor.ScenePath is null ? "按当前作者 Timeline 与片段图绑定计算路线。"
+            root, identity, actor.ScenePath is null ? "按当前作者内容预览普通图入口或 Timeline。"
                 : "从选定场景的正式角色和作者文档准备独立播放器快预览。");
 
     public async Task<PreviewQuickReply<PreviewQuickStatus>> PlanQuick(PreviewQuickRequest request, int localPort,
@@ -295,24 +295,26 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
             Mark("编译");
             var input = inputs.Resolve(request.Input, request.RangeEndSeconds, compiled);
             Mark("读取输入方案");
-            var route = compiled.Route(input);
+            var (route, graphExecution) = compiled.Preview(capture.Identity.Authoring.Entry, input, deadline.Token);
             job.TimeRangeRaw = (route.RootStart.RawValue, route.End.RawValue);
             var instances = new QuickPreviewInstances(actor);
             await instances.Prepare(capture, route, input.RangeEnd, deadline.Token);
-            PreviewQuickPlan plan = QuickPreviewPlanProjection.Describe(capture, actor, compiled, input, route, instances);
-            Mark("算路线");
-            if (compiled.Content is IQuickPreviewGraphExecution execution)
-            {
-                plan = plan with { GraphExecution = execution.Observe(route.End, deadline.Token) };
-                Mark("运行 Timeline 图");
-            }
+            PreviewQuickPlan plan = QuickPreviewPlanProjection.Describe(capture, actor, compiled, input, route, instances)
+                with { GraphExecution = graphExecution };
+            Mark(graphExecution is null ? "算路线" : "生成预览与图端口值");
             // 跟随当前内容的请求不再单独读取来源：同一次捕获的完整描述随作业状态交回网页。
             PreviewQuickDescription? description = request.SourceRevision == null
                 ? Describe(actor, capture, compiled, inputs) : null;
             Mark("来源描述");
             var graph = capture.Identity.Authoring.Entry as PreviewQuickGraphEntry;
-            job.Retiming = new QuickRetimeSource(capture, actor, compiled, input, graph?.GraphId, instances);
+            if (!compiled.IsGraphEntrypoint)
+                job.Retiming = new QuickRetimeSource(capture, actor, compiled, input, graph?.GraphId, instances);
             job.Update(status => status with { Source = capture.Identity, Plan = plan, Description = description });
+            if (compiled.IsGraphEntrypoint)
+            {
+                job.Update(status => status with { Stage = "ready", Completed = true, Notes = [.. status.Notes, string.Join(" · ", timings)] });
+                return;
+            }
             // 停在入口分岔口等情况没有任何播放区间，不送播放器采样。
             string? playerReason = route.Main.Count == 0 && route.Parallel.Count == 0 ? "路线还没有播放任何 Timeline。"
                 : players == null ? "未注册项目播放器适配。" : players.Jobs.UnavailableReason;

@@ -23,7 +23,7 @@ sealed class StandaloneGraphCompiler(IReadOnlyDictionary<string, BtsmtlGraphDocu
             typeof(BtsmtlGraphDocumentCompiler<,>).Assembly.ManifestModule.ModuleVersionId.ToString("D"),
             [variables]);
         var views = new BtsmtlGraphDocumentViews(id => graphs.TryGetValue(id, out var document)
-            ? document : throw new InvalidDataException($"找不到 Timeline 图文档「{id}」。"),
+            ? document : throw new InvalidDataException($"找不到独立预览所引用的图文档「{id}」。"),
             (_, node) => StandaloneAuthoring.FlowDefinition(node.TypeName, node.Json()),
             (node, definition) => new GraphNodeFields(
                 new BtsmtlGraphJsonFields(node.Json(), definition.GetType(), (token, type) => token.ToObject(type)), null),

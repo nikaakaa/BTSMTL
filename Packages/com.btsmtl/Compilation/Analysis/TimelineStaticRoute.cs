@@ -109,6 +109,9 @@ namespace BTSMTL.Compilation.Analysis
             return route;
         }
 
+        public static TimelineStaticRoute WithoutPlayback(OrchestrationTime end) =>
+            new TimelineStaticRoute(OrchestrationTime.Zero, null) { End = end };
+
         public static TimelineStaticRoute BuildStandalone(TimelineContentUnit content, OrchestrationTime previewEnd)
         {
             if (content.Loop && content.Duration <= OrchestrationTime.Zero)

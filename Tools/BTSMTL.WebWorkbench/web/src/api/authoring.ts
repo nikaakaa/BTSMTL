@@ -3,6 +3,7 @@ import type { GraphDefinition, LiveCommandResult, PlayerPreviewTarget } from './
 import { getJson, getText, postJson, postText, query } from './http';
 import { readAuthoringAvailability, type AuthoringAvailability } from './authoringAvailability';
 import { readVariablesValue, type VariablesValue } from './variables';
+import { readQuickEntry } from './previewQuickRecords';
 import { readStorageRoles, readWorkspaceDocumentElements, readWorkspaceDocumentInfo, readWorkspaceDocumentSnapshot, workspaceDocumentKinds, type StorageRoles, type WorkspaceDocumentElement, type WorkspaceDocumentInfo, type WorkspaceDocumentSnapshot, type WorkspaceEditingView } from './workspaceDocuments';
 import { readExecutionScopeSelection, readObjectSelectionMetadata, readResourceReferenceMetadata,
   type ResourceObjectCapability, type ResourceReferenceMetadata } from './resourceRegistration';
@@ -713,7 +714,8 @@ function readCreationOptions(sourceText: string): DocumentCreationCatalog {
 }
 
 const readDocumentCreationDraft = object({ stage: choice('draft'), rootFile: text, documentPath: text, identity: text, name: text,
-  files: array(readAuthoringFile), variables: readCreatedVariables, availability: readAuthoringAvailability });
+  files: array(readAuthoringFile), variables: readCreatedVariables, availability: readAuthoringAvailability,
+  previewEntry: optional(readQuickEntry) });
 
 export const authoringApi = {
   catalog: async (revision: string | null, signal?: AbortSignal) =>
