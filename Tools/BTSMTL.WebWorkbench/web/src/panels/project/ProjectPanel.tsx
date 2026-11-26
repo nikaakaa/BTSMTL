@@ -258,6 +258,7 @@ export function ProjectPanel() {
     </PanelBar>
     {picking !== null && <div className={styles.picking}>
       <span>正在为「{picking.name}」选择 · 双击填入，或拖到字段上</span>
+      {selectedNode?.entry?.kind === 'catalog' && <Button variant="ghost" onClick={() => select(selectedNode)}>查看资源</Button>}
       <Button variant="ghost" onClick={() => useReferenceSelection.setState({ browsing: false })}>取消</Button>
     </div>}
     {browsing && field?.resourceObjects !== undefined && <AssetObjectPicker key={field.id} fieldName={field.name} selection={field.resourceObjects} />}

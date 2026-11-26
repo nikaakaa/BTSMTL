@@ -64,6 +64,8 @@ pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
 
 ## 文档与入口
 
+资源字段的「浏览」会在 Project 中按字段类型列出候选项。单击一项后点「查看资源」，检查器会显示该资源的引用者。目录中有匹配的动画素材时可以播放和定位到指定秒数。回到原字段后可双击候选项填入引用。
+
 项目树从 `documents/types` 读取类型和发现规则，以“文档 → 图／Timeline”展开。入口目录的 `isDefault` 决定默认入口；`entryGraph`、`transitionOrder`、`timelineOwnership` 与 `displayName` 由项目适配映射到正式存储成员。通用网页不按项目字段或根文件名推断职责。新建文档从创建目录获取根类型与初始配置，直接使用通用字段检查器编辑，返回的草稿仍经同一文档保存入口落盘。
 
 快档的路线段携带 `conditionDependencies`，区分输入方案写入和默认读取。真实档对比复用已有帧缓存，显示读取范围、实际状态进出与该段条件依据；来源或输入修订变化时标明过期。静态路线与真实运行记录分别保持原来源。
@@ -82,6 +84,8 @@ pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
 | `npm run build` | 类型检查后构建到 `../wwwroot`，构建前清空；`wwwroot/` 不入库 |
 
 技术栈：React 19、TypeScript、Vite、dockview（停靠）、@xyflow/react（节点图）、dnd-timeline（Timeline）、zustand（状态）、Base UI（基础控件）、three（3D 视图）。
+
+宿主的画面面板打开时加载画面代码。检查器找到与所选资源匹配的动画素材时加载动画预览代码。
 
 | 目录 | 职责 |
 | --- | --- |

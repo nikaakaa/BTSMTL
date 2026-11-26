@@ -121,7 +121,7 @@
 .canvas {
   position: relative;
   flex: 1;
-  min-height: 0;
+  min-height: 200px;
   overflow: hidden;
   background: var(--resource-bg);
 }

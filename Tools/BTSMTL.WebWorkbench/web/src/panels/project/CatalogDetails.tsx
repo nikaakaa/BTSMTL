@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { authoringApi, type AdapterCatalogItem, type ReferenceReplacementCompleted, type ResourceTarget } from '../../api/authoring';
 import { useAdapterCatalog } from '../../state/adapterCatalog';
 import { authoringActions, referenceReplacementConflicts, useAuthoring } from '../../state/authoring';
@@ -9,10 +9,11 @@ import { consoleActions } from '../../state/store';
 import { Facts, Fold, PanelBar } from '../../ui/blocks';
 import { Button } from '../../ui/controls';
 import { ErrorLine } from '../../ui/ErrorLine';
-import { AnimationDetails } from './AnimationDetails';
 import { ReferenceReplacementImpact, ResourceReferenceReplacement, type ReferenceReplacementRefresh } from './ResourceReferenceReplacement';
 import { TargetReferrersFold } from './TargetReferrers';
 import styles from './project.module.css';
+
+const AnimationDetails = lazy(() => import('./AnimationDetails').then(({ AnimationDetails }) => ({ default: AnimationDetails })));
 
 // 检查器中的目录资源：同一路径（同一角色范围）可同时属于多个类型，逐个列出用途、引用者与引用替换。
 export function CatalogDetails({ items }: { items: AdapterCatalogItem[] }) {
@@ -41,7 +42,9 @@ function CatalogUse({ item }: { item: AdapterCatalogItem }) {
   const openSkill = (documentPath: string) => { void projectActions.openDocument(documentPath).catch(error => consoleActions.error('检查器', error)); };
   return <>
     {item.domain === animationReferenceKind && <Fold title="动画" defaultOpen>{animation.kind === 'ready'
-      ? clips.length === 1 ? <AnimationDetails library={animation.library} clip={clips[0]} />
+      ? clips.length === 1 ? <Suspense fallback={<div className={styles.note}>正在加载动画预览。</div>}>
+          <AnimationDetails library={animation.library} clip={clips[0]} />
+        </Suspense>
         : <div className={styles.note}>动画素材库里有 {clips.length} 段对应这个引用，无法确定预览哪一段。</div>
       : <div className={styles.note}>{animation.kind === 'loading' ? '正在读取动画素材库。' : animation.reason}</div>}</Fold>}
     <TargetReferrersFold target={target} />
