@@ -52,7 +52,7 @@ export function ProjectPanel() {
   const picking = browsing && field?.catalog != null ? field : null;
   const pickingCatalog = picking?.catalog;
 
-  const contents = useMemo(() => projectContents(documents).tree, [documents]);
+  const { tree: contents } = projectContents(documents);
   const authoring = useMemo(() => authoringRoots(directory ?? [], contents, documentTypes),
     [directory, contents, documentTypes]);
   const documentReferences = useMemo(() => {

@@ -20,7 +20,22 @@ export const graphRoleLabel = (role: string) => graphLabels[role] ?? role;
 export const graphItemDescription = (item: Extract<ProjectItem, { kind: 'graph' }>) =>
   'role' in item ? graphRoleLabel(item.role) : item.contentDomain;
 
-export function projectContents(documents: AuthoringState['documents']) {
+interface ProjectContents {
+  readonly tree: readonly ContentNode[];
+  readonly items: readonly ProjectItem[];
+}
+
+const contentsByDocuments = new WeakMap<AuthoringState['documents'], ProjectContents>();
+
+export function projectContents(documents: AuthoringState['documents']): ProjectContents {
+  const existing = contentsByDocuments.get(documents);
+  if (existing !== undefined) return existing;
+  const contents = buildProjectContents(documents);
+  contentsByDocuments.set(documents, contents);
+  return contents;
+}
+
+function buildProjectContents(documents: AuthoringState['documents']) {
   const items = new Map<string, ProjectItem>();
   const values = new Map<string, JsonObject>();
   const relations = new Map<string, AuthoringGraphRelation>();

@@ -114,7 +114,7 @@ function ContentInspector({ id, missing }: { id: string; missing: ReactNode }) {
   const editable = useAuthoring(state => state.author);
   const element = useAuthoring(state => state.elementCatalog.items.find(element => documentElementKey(element) === id));
   const documentName = useAuthoring(state => state.directory?.find(item => item.documentPath === element?.documentPath)?.name);
-  const items = useMemo(() => projectContents(documents).items, [documents]);
+  const { items } = projectContents(documents);
   const item = items.find(item => JSON.stringify([item.owner, item.file]) === id);
   const stamp = useMemo(() => JSON.stringify(Object.entries(documents).map(([key, document]) => [key, document.revision, document.version])), [documents]);
   if (element !== undefined && target !== null && element.documentPath === target.documentPath) return <>
@@ -279,7 +279,7 @@ function EntryDocumentSummary() {
   // 整份文档的打开、重命名、删除与引用者，与文档内其它内容同一套操作。
   const documents = useAuthoring(state => state.documents);
   const target = useAuthoring(state => state.target);
-  const items = useMemo(() => projectContents(documents).items, [documents]);
+  const { items } = projectContents(documents);
   const item = items.find(value => value.owner === target?.documentPath && value.kind === 'document');
   const stamp = useMemo(() => JSON.stringify(Object.entries(documents).map(([key, document]) => [key, document.revision, document.version])), [documents]);
   return (

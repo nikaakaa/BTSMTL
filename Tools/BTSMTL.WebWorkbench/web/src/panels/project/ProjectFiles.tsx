@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { isAbort } from '../../api/http';
 import { projectApi, type ProjectFileEntry, type ProjectFolderListing, type ProjectResourceLocation } from '../../api/project';
 import { useAuthoring } from '../../state/authoring';
@@ -18,8 +18,7 @@ export function ProjectFiles({ location }: { location: ProjectResourceLocation |
   const [search, setSearch] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [failure, setFailure] = useState<{ text: string; entryId: number | null } | null>(null);
-  const documents = useAuthoring(state => state.documents);
-  const items = useMemo(() => projectContents(documents).items, [documents]);
+  const items = useAuthoring(state => projectContents(state.documents).items);
   useEffect(() => {
     const controller = new AbortController();
     setListing(null); setSelected(null); setFailure(null);

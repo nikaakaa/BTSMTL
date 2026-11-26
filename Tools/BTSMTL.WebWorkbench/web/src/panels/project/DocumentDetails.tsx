@@ -12,7 +12,7 @@ import styles from './project.module.css';
 export const keyOf = (item: ProjectItem) => JSON.stringify([item.owner, item.kind, item.identity]);
 
 // 检查器中所选作者内容的操作：打开、重命名、带引用检查的删除与引用者。
-export function DocumentDetails({ item, items, stamp, onChanged }: { item: ProjectItem; items: ProjectItem[]; stamp: string; onChanged(): void }) {
+export function DocumentDetails({ item, items, stamp, onChanged }: { item: ProjectItem; items: readonly ProjectItem[]; stamp: string; onChanged(): void }) {
   const documentTypes = useAuthoring(state => state.documentTypes);
   const documents = useAuthoring(state => state.documents);
   const features = useAuthoring(state => state.workspaceFeatures);
