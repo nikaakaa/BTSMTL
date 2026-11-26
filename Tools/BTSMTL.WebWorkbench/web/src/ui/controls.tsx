@@ -188,7 +188,7 @@ function MenuEntries({ parts, entries }: { parts: MenuParts; entries: MenuEntry[
 }
 
 // iconOnly：按钮只有图标，悬停时用 label 作说明。
-export function MenuButton({ label, entries, children, variant = 'default', caret = false, className, iconOnly = false }: {
+export function MenuButton({ label, entries, children, variant = 'default', caret = false, className, iconOnly = false, onOpenChange }: {
   label: string;
   entries: MenuEntry[];
   children: ReactNode;
@@ -196,10 +196,11 @@ export function MenuButton({ label, entries, children, variant = 'default', care
   caret?: boolean;
   className?: string;
   iconOnly?: boolean;
+  onOpenChange?(open: boolean): void;
 }) {
   const container = usePortalContainer();
   return (
-    <BaseMenu.Root>
+    <BaseMenu.Root onOpenChange={onOpenChange}>
       <Tip content={iconOnly ? label : undefined}>
         <BaseMenu.Trigger aria-label={label}
           className={join(styles.button, variant === 'icon' && styles.icon, variant === 'ghost' && styles.ghost, className)}>

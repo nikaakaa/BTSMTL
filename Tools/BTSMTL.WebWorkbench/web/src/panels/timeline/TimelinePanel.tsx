@@ -1564,12 +1564,12 @@ const TrackLine = memo(function TrackLine({ elements, row, nest, toggleCurves }:
   const segment = row.segment;
   const select = () => selectTimelineObject(clock, 'track', row.selectId, row.segment.owner);
   const muted = row.track.muted;
-  // 轨道头的选项按钮（⋮）与右键菜单相同，在游标处添加；打开前选中这条轨道。
-  const openOptions = () => {
-    select();
+  const optionsOpenChanged = (open: boolean) => {
+    if (!open) return;
     const seconds = previewSeconds(getState(), clock, authorCursorOf(useAuthorCursor.getState(), clock));
-    at.current = segment.origin + (seconds ?? 0);
+    at.current = seconds ?? segment.origin;
     markerAt.current = null;
+    select();
   };
   return (
     <ContextMenu entries={menu}>
@@ -1632,8 +1632,9 @@ const TrackLine = memo(function TrackLine({ elements, row, nest, toggleCurves }:
             </button>
           </Tip>}
         </span>}
-        {author && <span className={styles.options} onPointerDown={openOptions}>
-          <MenuButton label="轨道菜单" variant="ghost" className={styles.optionsButton} iconOnly entries={menu}><OptionsIcon /></MenuButton>
+        {author && <span className={styles.options}>
+          <MenuButton label="轨道菜单" variant="ghost" className={styles.optionsButton} iconOnly
+            entries={menu} onOpenChange={optionsOpenChanged}><OptionsIcon /></MenuButton>
         </span>}
       </TrackHead>
     }>

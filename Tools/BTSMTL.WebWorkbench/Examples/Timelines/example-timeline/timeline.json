@@ -20,7 +20,14 @@
           "m_HasDeclaredEndTime": false
         }
       ],
-      "m_Markers": []
+      "m_Markers": [
+        {
+          "m_AuthoringId": "ef9a66a5-b314-4eac-8433-4babfea01f9b",
+          "m_ForceTriggerOnInitialSeek": false,
+          "m_Graph": "example-trigger-a",
+          "m_TimeFPRawValue": 16384
+        }
+      ]
     }
   ]
 }
