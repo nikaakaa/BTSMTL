@@ -196,9 +196,9 @@ namespace BTSMTL.Compilation
 
         public static CompileNodeRole MacroNodeRole(string type) => type switch
         {
-            nameof(BtsmtlMacroInputNode) => CompileNodeRole.MacroInput,
-            nameof(BtsmtlMacroOutputNode) => CompileNodeRole.MacroOutput,
-            nameof(BtsmtlMacroCallNode) => CompileNodeRole.MacroCall,
+            "BtsmtlMacroInputNode" => CompileNodeRole.MacroInput,
+            "BtsmtlMacroOutputNode" => CompileNodeRole.MacroOutput,
+            "BtsmtlMacroCallNode" => CompileNodeRole.MacroCall,
             _ => CompileNodeRole.Leaf
         };
 
