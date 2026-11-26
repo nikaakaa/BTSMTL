@@ -86,7 +86,6 @@ export interface AuthoringDocument {
   version: number;
   undo: Snapshot[];
   redo: Snapshot[];
-  recording: boolean;
   loading: boolean;
   // 外部修改了文档文件而本地有未保存修改。
   externalChange: boolean;
@@ -134,7 +133,7 @@ export const newDocument = (): Omit<AuthoringDocument, 'kind'> => ({
   rootFile: null, identity: null, sourceIdentity: null, contentDomain: null, authoringType: null, name: '', roles: {}, variables: null, variablesWriting: false, documentSources: [],
   programId: null, inputActorId: null,
   inputRevision: { kind: 'catalog' }, saveRun: null, revision: null, sourceRevision: null, documentRevision: null,
-  files: {}, sourceFiles: {}, edited: {}, removed: [], version: 0, undo: [], redo: [], recording: false,
+  files: {}, sourceFiles: {}, edited: {}, removed: [], version: 0, undo: [], redo: [],
   loading: false, externalChange: false, addedPorts: {},
   saving: false, lastSave: null,
   documentGraphs: null, documentRelations: [], documentError: null, tickRate: null, execution: { previewScope: null, runtimeScope: null },
@@ -794,16 +793,16 @@ export const authoringActions = {
       consoleActions.error('作者', error);
       return;
     }
-    record();
-    setDocument({ edited: { ...get().edited, [path]: document }, version: get().version + 1 });
+    const state = get();
+    commitEdit(state, { edited: { ...state.edited, [path]: document } });
   },
 
   setFile(path: string, document: JsonValue, createdDocuments: Record<string, AuthoringDocument> = {}) {
-    record(Object.keys(createdDocuments));
     const state = get();
-    const key = state.target!.documentPath;
-    set({ documents: { ...state.documents, ...createdDocuments, [key]: { ...state.documents[key],
-      edited: { ...state.edited, [path]: document }, removed: state.removed.filter(item => item !== path), version: state.version + 1 } } });
+    commitEdit(state, {
+      edited: { ...state.edited, [path]: document },
+      removed: state.removed.filter(item => item !== path),
+    }, { ...state.documents, ...createdDocuments }, Object.keys(createdDocuments));
   },
 
   // 删除文件：网页新建的直接丢弃，原有的保存时删除。图的变量文档随图删除：草稿丢弃，已保存的随本次保存删除整个文档。
@@ -817,22 +816,18 @@ export const authoringActions = {
       graphIds.add((currentDocument(before.rootFile!) as JsonObject).VariableOwnerId as string | null);
     const drafts = Object.entries(before.documents).filter(([, document]) => document.kind === 'variables' &&
       document.revision === null && graphIds.has(document.identity)).map(([key]) => key);
-    const saved = (get().directory ?? []).filter(info => info.kind === 'variables' && graphIds.has(info.identity));
-    record([...drafts, ...saved.map(info => info.documentPath)]);
-    const state = get();
-    const edited = { ...state.edited };
+    const saved = (before.directory ?? []).filter(info => info.kind === 'variables' && graphIds.has(info.identity));
+    const edited = { ...before.edited };
     for (const path of paths) delete edited[path];
-    const key = state.target!.documentPath;
-    const documents = { ...state.documents, [key]: { ...state.documents[key],
-      edited, removed: [...new Set([...state.removed, ...paths.filter(path => state.files[path] !== undefined)])], version: state.version + 1,
-    } };
+    const documents = { ...before.documents };
     for (const path of drafts) delete documents[path];
     for (const info of saved) {
       const loaded = documents[info.documentPath];
       documents[info.documentPath] = { ...(loaded ?? { ...newDocument(), kind: 'variables', rootFile: authoringRootFiles.variables,
         identity: info.identity, revision: info.revision }), edited: {}, removed: [authoringRootFiles.variables], version: (loaded?.version ?? 0) + 1 };
     }
-    set({ documents });
+    const removed = [...new Set([...before.removed, ...paths.filter(path => before.files[path] !== undefined)])];
+    commitEdit(before, { edited, removed }, documents, [...drafts, ...saved.map(info => info.documentPath)]);
   },
 
   acceptSkillDeletion(receipt: Extract<DocumentDeleteResult, { deleted: true }>) {
@@ -1588,23 +1583,34 @@ function rebaseSavedEdits(previousFiles: Record<string, string>, submittedFiles:
   return { edited, removed, addedPorts: Object.keys(edited).length === 0 ? {} : document.addedPorts };
 }
 
-function record(relatedDocuments: readonly string[] = []) {
-  if (get().resourceTarget !== null) set({ resourceTarget: null });
-  const state = get();
-  if (state.recording) {
-    if (relatedDocuments.length !== 0) {
-      const previous = state.undo.at(-1)!;
-      setDocument({ undo: [...state.undo.slice(0, -1), { ...previous,
-        relatedDocuments: { ...snapshotDocuments(relatedDocuments), ...previous.relatedDocuments } }] });
-    }
-    return;
-  }
+const recordingDocuments = new Set<string>();
+
+function commitEdit(
+  state: ReturnType<typeof get>,
+  changes: Pick<AuthoringDocument, 'edited'> & Partial<Pick<AuthoringDocument, 'removed'>>,
+  documents: AuthoringState['documents'] = { ...state.documents },
+  relatedDocuments: readonly string[] = [],
+) {
   const target = state.target!;
-  setDocument({ undo: [...state.undo, snapshot(target, relatedDocuments)].slice(-historyLimit), redo: [], recording: true }, target);
-  queueMicrotask(() => {
-    setDocument({ recording: false }, target);
-    if (isActiveTarget(target)) reconcileSelection();
-  });
+  const key = authoringTargetKey(target);
+  let { undo, redo } = state;
+  if (recordingDocuments.has(key)) {
+    if (relatedDocuments.length !== 0) {
+      const previous = undo.at(-1)!;
+      undo = [...undo.slice(0, -1), { ...previous,
+        relatedDocuments: { ...snapshotDocuments(relatedDocuments), ...previous.relatedDocuments } }];
+    }
+  } else {
+    undo = [...undo, snapshot(target, relatedDocuments)].slice(-historyLimit);
+    redo = [];
+    recordingDocuments.add(key);
+    queueMicrotask(() => {
+      recordingDocuments.delete(key);
+      if (isActiveTarget(target)) reconcileSelection();
+    });
+  }
+  documents[key] = { ...state.documents[key], ...changes, version: state.version + 1, undo, redo };
+  set({ documents, resourceTarget: null });
 }
 
 function updateScope(query: ScopeQuery, document: ScopeDocument) {
