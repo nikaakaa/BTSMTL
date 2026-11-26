@@ -2,6 +2,7 @@ import { NumberField } from '@base-ui/react/number-field';
 import { useEffect, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { clockPosition, type PlayerJobReceipt } from '../api/playerRecords';
+import { workspaceDocumentsApi } from '../api/workspaceDocuments';
 import { documentLabel, projectActions } from '../state/project';
 import { authoringActions, authoringDocument, documentDeleted, scopeDocument, useAuthoring } from '../state/authoring';
 import { runLabel, session, stageNames } from '../state/session';
@@ -96,8 +97,15 @@ function ScopeAuthoringStatus() {
   </div>;
 }
 
+function quickAuthoringSource(state: ReturnType<typeof useWorkbench.getState>) {
+  const description = state.quickPreview.description;
+  return state.host?.quickAuthoring === true && state.previewMode === 'quick' && description.kind === 'ready'
+    ? description.reply.data.source : null;
+}
+
 function DocumentAuthoringStatus() {
   const canApply = useWorkbench(state => state.host?.modes.find(mode => mode.id === state.previewMode)?.createsRun === true);
+  const source = useWorkbench(quickAuthoringSource);
   const projectTools = useAuthoring(state => state.workspaceFeatures?.projectTools === true);
   const state = useAuthoring(useShallow(current => {
     const document = authoringDocument(current);
@@ -107,24 +115,48 @@ function DocumentAuthoringStatus() {
       dirty: documents.reduce((count, owner) => count + Object.keys(owner.edited).length + owner.removed.length, 0),
       removed: documents.reduce((count, owner) => count + owner.removed.length, 0),
       variablesWriting: documents.some(owner => owner.variablesWriting),
-      externalChange: document.externalChange, saving: documents.some(owner => owner.saving), lastSave: document.lastSave,
+      externalChange: documents.some(owner => owner.externalChange), saving: documents.some(owner => owner.saving), lastSave: document.lastSave,
       undoDepth: document.undo.length, redoDepth: document.redo.length };
   }));
-  // 外部修改由宿主等到修订变化再答复，答复后接着等；失败时隔 3 秒重试。
   useEffect(() => {
-    if (!state.open || state.revision === null || state.saving) return;
+    if (state.saving) return;
+    const previewRevisions = new Map(source?.documents.map(document => [document.documentPath, document.savedRevision] as const));
+    const revisions = new Map(previewRevisions);
+    const opened = useAuthoring.getState().documents;
+    for (const path of revisions.keys()) {
+      if (opened[path] !== undefined) revisions.set(path, opened[path].revision ?? '');
+    }
+    if (state.open && state.documentPath !== undefined && state.revision !== null)
+      revisions.set(state.documentPath, state.revision);
+    if (!revisions.size) return;
+
     const watch = new AbortController();
     let timer: ReturnType<typeof setTimeout> | null = null;
-    let seen: string | undefined;
     const check = async () => {
-      const result = await authoringActions.checkExternal({ waitSeconds: 20, seen, signal: watch.signal });
-      if (watch.signal.aborted) return;
-      if (result !== null) seen = result;
-      timer = setTimeout(() => void check(), result === null ? 3000 : result === undefined ? 500 : 0);
+      const opened = useAuthoring.getState().documents;
+      let delay = 0;
+      try {
+        const changes = await workspaceDocumentsApi.changes(Array.from(revisions, ([documentPath, revision]) =>
+          ({ documentPath, revision, includeContent: opened[documentPath] !== undefined })), 20, watch.signal);
+        if (watch.signal.aborted) return;
+        if (changes.length) {
+          for (const change of changes) revisions.set(change.documentPath, change.revision);
+          authoringActions.acceptExternalChanges(changes, opened);
+          if (source === quickAuthoringSource(useWorkbench.getState()) && changes.some(({ documentPath, revision }) => {
+            const previewRevision = previewRevisions.get(documentPath);
+            return previewRevision !== undefined && previewRevision !== revision;
+          })) quickPreview.invalidate('预览引用的作者文档已变化');
+        }
+      } catch (error) {
+        if (watch.signal.aborted) return;
+        consoleActions.error('作者', error);
+        delay = 3000;
+      }
+      timer = setTimeout(() => void check(), delay);
     };
     void check();
     return () => { watch.abort(); if (timer !== null) clearTimeout(timer); };
-  }, [state.open, state.documentPath, state.revision, state.saving, state.externalChange]);
+  }, [state.open, state.documentPath, state.revision, state.saving, state.externalChange, source]);
   if (!state.open) return null;
   const dirty = state.dirty;
   const lastSave = state.lastSave;

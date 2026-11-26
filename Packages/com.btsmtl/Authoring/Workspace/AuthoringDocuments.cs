@@ -276,7 +276,21 @@ namespace BTSMTL.Authoring.Workspace
         public Task<AuthoringDocumentSnapshot> Open(string identityOrPath) => Commits.Read(() =>
             Task.FromResult(Path.IsPathRooted(identityOrPath) || AuthoringDocumentKind.All.Any(kind =>
                     identityOrPath.Replace('\\', '/').StartsWith(kind.Directory + "/", StringComparison.OrdinalIgnoreCase))
-                ? ReadDirectory(identityOrPath) : Capture().Single(document => document.Identity == identityOrPath)));
+                ? ReadDirectory(identityOrPath) ?? throw new FileNotFoundException($"找不到作者文档 '{identityOrPath}'。")
+                : Capture().Single(document => document.Identity == identityOrPath)));
+
+        public Task<Dictionary<string, AuthoringDocumentSnapshot>> ReadChanges(
+            IReadOnlyDictionary<string, string> revisions) => Commits.Read(() =>
+        {
+            var changed = new Dictionary<string, AuthoringDocumentSnapshot>(StringComparer.Ordinal);
+            foreach (var expected in revisions)
+            {
+                AuthoringDocumentSnapshot document = ReadDirectory(expected.Key);
+                if ((document?.Revision ?? "") != expected.Value)
+                    changed.Add(expected.Key, document);
+            }
+            return Task.FromResult(changed);
+        });
 
         AuthoringDocumentSnapshot ReadDirectory(string documentPath)
         {
@@ -293,14 +307,14 @@ namespace BTSMTL.Authoring.Workspace
             {
                 string segment = segments[index];
                 directory = Directory.EnumerateDirectories(directory, segment)
-                    .Single(path => string.Equals(Path.GetFileName(path), segment, StringComparison.OrdinalIgnoreCase));
+                    .SingleOrDefault(path => string.Equals(Path.GetFileName(path), segment, StringComparison.OrdinalIgnoreCase));
+                if (directory == null)
+                    return null;
             }
             FileInfo[] files = new DirectoryInfo(directory).GetFiles("*.json", SearchOption.AllDirectories);
             bool ownsDocument = kind.RootFile == null ? depth == 2 : depth > 1 && files.Any(file =>
                 file.DirectoryName == directory && string.Equals(file.Name, kind.RootFile, StringComparison.OrdinalIgnoreCase));
-            if (!ownsDocument)
-                throw new InvalidDataException($"'{documentPath}' 不是正式 {kind.Id} 作者文档路径。");
-            return m_Cache.Read(kind, Workspace, directory, files);
+            return ownsDocument ? m_Cache.Read(kind, Workspace, directory, files) : null;
         }
 
         public IReadOnlyList<AuthoringDocumentSnapshot> EditingView(IReadOnlyList<AuthoringDocumentSnapshot> source,

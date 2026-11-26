@@ -8,7 +8,7 @@ import {
   type DocumentDeleteResult, type AuthoringFormatError, type DocumentSaveResult, type AuthoringSnapshot,
 } from '../api/authoring';
 import { ApiError, isAbort } from '../api/http';
-import { workspaceDocumentsApi, type DocumentType, type MacroInterfaceEdit, type StorageRoles, type WorkspaceDocumentElement, type WorkspaceDocumentInfo, type WorkspaceDocumentSnapshot, type WorkspaceDocumentWrite, type WorkspaceFeatures } from '../api/workspaceDocuments';
+import { workspaceDocumentsApi, type DocumentType, type MacroInterfaceEdit, type StorageRoles, type WorkspaceDocumentChange, type WorkspaceDocumentElement, type WorkspaceDocumentInfo, type WorkspaceDocumentSnapshot, type WorkspaceDocumentWrite, type WorkspaceFeatures } from '../api/workspaceDocuments';
 import type { VariablesQuery, VariablesValue } from '../api/variables';
 import { playerApi } from '../api/player';
 import { resourceRegistrationApi, scopeQueryKey, type AuthoringScope, type ScopeQuery } from '../api/resourceRegistration';
@@ -1178,34 +1178,33 @@ export const authoringActions = {
     }
   },
 
-  async checkExternal({ waitSeconds, seen, signal }: { waitSeconds: number; seen?: string; signal: AbortSignal }): Promise<string | null | undefined> {
-    const { target, revision } = get();
-    if (!target || !revision) return undefined;
-    const known = seen ?? revision;
-    try {
-      const snapshot = await workspaceDocumentsApi.openIfChanged(target.documentPath, known, signal, waitSeconds);
-      signal.throwIfAborted();
-      const current = get();
-      if (current.target !== target || current.revision !== revision || Object.values(current.documents).some(document => document.saving))
-        return undefined;
-      if (snapshot === null) return known;
-      if (snapshot.revision === revision) {
-        if (current.externalChange) setDocument({ externalChange: false }, target);
-      } else if (hasChanges(target)) {
-        if (!current.externalChange) setDocument({ externalChange: true }, target);
+  acceptExternalChanges(changes: readonly WorkspaceDocumentChange[], watched: Readonly<Record<string, AuthoringDocument>>) {
+    const { target, documents } = useAuthoring.getState();
+    if (Object.values(documents).some(document => document.saving)) return;
+    let next = documents;
+    let reloadActive = false;
+    for (const { documentPath, revision, document: snapshot } of changes) {
+      const current = documents[documentPath];
+      if (current === undefined || watched[documentPath]?.revision !== current.revision) continue;
+      let updated: AuthoringDocument;
+      if (revision === (current.revision ?? '')) {
+        if (!current.externalChange) continue;
+        updated = { ...current, externalChange: false };
+      } else if (snapshot === undefined || isDocumentDirty(current)) {
+        if (current.externalChange) continue;
+        updated = { ...current, externalChange: true };
       } else {
-        setDocument({ identity: snapshot.identity, authoringType: snapshot.authoringType ?? null, revision: snapshot.revision, sourceRevision: null,
+        updated = { ...current, identity: snapshot.identity, authoringType: snapshot.authoringType ?? null, revision,
           sourceIdentity: snapshot.sourceIdentity, contentDomain: snapshot.contentDomain, roles: snapshot.roles, name: snapshot.name,
-          version: current.version + 1, externalChange: false, sourceFiles: snapshot.files,
-          files: usesGraphModels(snapshot) ? savedTimelineFiles(current.files, snapshot.files) : snapshot.files }, target);
-        publishDocument();
+          version: current.version + 1, externalChange: false, sourceFiles: snapshot.files, sourceRevision: null, variables: null,
+          files: usesGraphModels(snapshot) ? savedTimelineFiles(current.files, snapshot.files) : snapshot.files };
+        reloadActive ||= target?.documentPath === documentPath;
       }
-      return snapshot.revision;
-    } catch (error) {
-      if (signal.aborted) return undefined;
-      consoleActions.error('作者', error);
-      return null;
+      if (next === documents) next = { ...documents };
+      next[documentPath] = updated;
     }
+    if (next !== documents) set({ documents: next });
+    if (reloadActive) publishDocument();
   },
 
   // ── Timeline ──

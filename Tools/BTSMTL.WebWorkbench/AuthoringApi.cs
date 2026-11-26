@@ -129,6 +129,9 @@ public static partial class AuthoringApi
         app.MapGet("/api/authoring/documents/content", (string documentPath, string? revision, int? wait, HttpContext context) =>
             AuthoringQueryResults.ReadAsync(context, null, () => documents.Open(documentPath, revision,
                 TimeSpan.FromSeconds(Math.Clamp(wait ?? 0, 0, 30)), context.RequestAborted)));
+        app.MapPost("/api/authoring/documents/changes", (AuthoringDocumentWatch[] input, int? wait, HttpContext context) =>
+            AuthoringQueryResults.ReadAsync(context, new { DocumentPaths = input.Select(item => item.DocumentPath) },
+                () => documents.Changes(input, TimeSpan.FromSeconds(Math.Clamp(wait ?? 0, 0, 30)), context.RequestAborted)));
         app.MapGet("/api/authoring/documents/elements", (string? kind, HttpContext context) =>
             AuthoringQueryResults.ReadAsync(context, new { kind }, () => documents.Elements(kind)));
         app.MapPost("/api/authoring/documents/editing-view", (AuthoringDocumentEditingView input, HttpContext context) =>

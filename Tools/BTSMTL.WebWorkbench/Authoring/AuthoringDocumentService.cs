@@ -44,19 +44,46 @@ public sealed class AuthoringDocumentService
         };
     }
 
-    // 调用方带上已读修订且修订未变时只回执 changed=false，不重复传正文；带等待时长时按文件戳每 100 ms 复查，变化立即答复。
     public async Task<JObject> Open(string documentPath, string? revision = null, TimeSpan wait = default,
         CancellationToken cancellation = default)
+    {
+        AuthoringDocumentSnapshot document = await WaitForChange(() => m_Documents.Open(documentPath),
+            current => current.Revision != revision, wait, cancellation);
+        return document.Revision == revision
+            ? new JObject { ["success"] = true, ["changed"] = false, ["revision"] = revision }
+            : new JObject { ["success"] = true, ["document"] = Describe(document, true) };
+    }
+
+    public async Task<JObject> Changes(AuthoringDocumentWatch[] watches, TimeSpan wait, CancellationToken cancellation)
+    {
+        var revisions = watches.ToDictionary(item => item.DocumentPath, item => item.Revision, StringComparer.Ordinal);
+        var withContent = watches.Where(item => item.IncludeContent)
+            .Select(item => item.DocumentPath).ToHashSet(StringComparer.Ordinal);
+        var changed = await WaitForChange(() => m_Documents.ReadChanges(revisions),
+            current => current.Count > 0 || revisions.Count == 0, wait, cancellation);
+        return new JObject
+        {
+            ["success"] = true,
+            ["changes"] = new JArray(changed.Select(item =>
+            {
+                var change = new JObject { ["documentPath"] = item.Key, ["revision"] = item.Value?.Revision ?? "" };
+                if (item.Value != null && withContent.Contains(item.Key))
+                    change["document"] = Describe(item.Value, true);
+                return change;
+            }))
+        };
+    }
+
+    static async Task<T> WaitForChange<T>(Func<Task<T>> read, Func<T, bool> changed, TimeSpan wait,
+        CancellationToken cancellation)
     {
         var elapsed = Stopwatch.StartNew();
         while (true)
         {
-            AuthoringDocumentSnapshot document = await m_Documents.Open(documentPath);
-            if (revision == null || document.Revision != revision)
-                return new JObject { ["success"] = true, ["document"] = Describe(document, true) };
-            if (elapsed.Elapsed >= wait || cancellation.IsCancellationRequested)
-                return new JObject { ["success"] = true, ["changed"] = false, ["revision"] = revision };
-            await Task.Delay(100);
+            T current = await read();
+            if (changed(current) || elapsed.Elapsed >= wait)
+                return current;
+            await Task.Delay(100, cancellation);
         }
     }
 

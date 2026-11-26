@@ -24,6 +24,8 @@ public sealed record AuthoringDocumentEdit([property: JsonRequired, JsonProperty
     [property: JsonPropertyName("deleted")] bool Deleted = false);
 public sealed record AuthoringDocumentReadRevision([property: JsonRequired, JsonPropertyName("documentPath")] string DocumentPath,
     [property: JsonRequired, JsonPropertyName("revision")] string Revision);
+public sealed record AuthoringDocumentWatch([property: JsonRequired] string DocumentPath,
+    [property: JsonRequired] string Revision, bool IncludeContent = false);
 public sealed record AuthoringDocumentEditingView([property: JsonRequired, JsonPropertyName("writes")] AuthoringDocumentEdit[] Writes,
     [property: JsonRequired, JsonPropertyName("reads")] AuthoringDocumentReadRevision[] Reads,
     GraphAuthoringExecutionScopeSelection? Execution = null, PreviewSourceFile? Scene = null);

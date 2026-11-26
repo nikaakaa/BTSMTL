@@ -43,7 +43,9 @@ export type WorkspaceEditingView = {
 
 const readList = object({ success: boolean, documents: array(readDocument) });
 const readOpen = object({ success: boolean, document: readWorkspaceDocumentSnapshot });
-const readChanged = object({ success: boolean, document: optional(readWorkspaceDocumentSnapshot) });
+const readChange = object({ documentPath: text, revision: text, document: optional(readWorkspaceDocumentSnapshot) });
+export type WorkspaceDocumentChange = ReturnType<typeof readChange>;
+const readChanges = object({ success: boolean, changes: array(readChange) });
 const readElements = object({ success: boolean, elements: readWorkspaceDocumentElements });
 export const readWorkspaceDocumentView = object({ success: boolean, documents: array(readWorkspaceDocumentSnapshot), elements: readWorkspaceDocumentElements });
 const readView = readWorkspaceDocumentView;
@@ -69,10 +71,9 @@ export const workspaceDocumentsApi = {
     getJson<unknown>(`/api/authoring/documents${query({ kind })}`, signal).then(value => readList(value).documents),
   open: (documentPath: string, signal?: AbortSignal) =>
     getJson<unknown>(`/api/authoring/documents/content${query({ documentPath })}`, signal).then(value => readOpen(value).document),
-  // 修订未变时宿主只回执未变化，返回 null；变了才带回完整正文。带 waitSeconds 时宿主等到修订变化或到时再答复。
-  openIfChanged: (documentPath: string, revision: string, signal?: AbortSignal, waitSeconds?: number) =>
-    getJson<unknown>(`/api/authoring/documents/content${query({ documentPath, revision, wait: waitSeconds })}`, signal)
-      .then(value => readChanged(value).document ?? null),
+  changes: (documents: readonly (WorkspaceDocumentRead & { includeContent: boolean })[], wait: number, signal: AbortSignal) =>
+    postJson<unknown>(`/api/authoring/documents/changes${query({ wait })}`, documents, signal)
+      .then(value => readChanges(value).changes),
   elements: (kind?: WorkspaceDocumentElement['kind'], signal?: AbortSignal) =>
     getJson<unknown>(`/api/authoring/documents/elements${query({ kind })}`, signal).then(value => readElements(value).elements),
   editingView: (editingView: WorkspaceEditingView, signal?: AbortSignal) =>

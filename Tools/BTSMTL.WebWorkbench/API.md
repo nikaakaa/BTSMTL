@@ -106,6 +106,7 @@
 | `GET /api/authoring/documents/types` | 无 | `types` 为文档类型目录，`features` 声明 `projectTools` 与 `animationLibrary`。语义角色随单份文档返回 |
 | `GET /api/authoring/documents` | `kind?` | 文档目录及适配提供的元数据 |
 | `GET /api/authoring/documents/content` | `documentPath`，可选 `revision` | 文档原文与修订；带上已读 `revision` 且未变化时只回 `{success, changed:false, revision}`，不含正文 |
+| `POST /api/authoring/documents/changes?wait=20` | 不重复的 `[{documentPath, revision, includeContent?}]` | 返回 `{success, changes:[{documentPath, revision, document?}]}`，只列发生变化的文档；`includeContent` 为真时附现存文档的原文，修订为空字符串表示文档缺失，等待到期无变化返回空数组 |
 | `GET /api/authoring/documents/elements` | `kind?` | 文档种类的正式模板 |
 | `POST /api/authoring/documents/editing-view` | `editingView` | 按编辑视图解析后的文档快照，不写盘 |
 | `PUT /api/authoring/documents` | `editingView` | 只保存作者文档；修订冲突拒绝 |
