@@ -29,7 +29,7 @@ function reasonOf(status: number, raw: string): string {
   return raw.trim() || `HTTP ${status}`;
 }
 
-async function send(path: string, init: RequestInit, acceptedStatuses: readonly number[] = []): Promise<Response> {
+export async function send(path: string, init: RequestInit, acceptedStatuses: readonly number[] = []): Promise<Response> {
   let response: Response;
   try {
     response = await fetch(path, init);

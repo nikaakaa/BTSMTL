@@ -9,7 +9,7 @@ import { projectActions } from '../../state/project';
 import { projectContents } from '../../state/projectContents';
 import { authoringRoots, catalogEntryKey, catalogRoots, executionScopeNames, flatten, projectGraphKey, projectResourceKey, type ProjectNode } from '../../state/projectTree';
 import { authoringFileReference, documentElementChoice, matchesReferenceChoice, referenceValueKey, useReferenceSelection, writeReferenceDrag, type ReferenceDragChoice } from '../../state/referenceSelection';
-import { useAnimationLibrary } from '../../state/resources';
+import { resourceCache, useAnimationLibrary } from '../../state/resources';
 import { consoleActions, resourceActions, selectionActions } from '../../state/store';
 import { usePanelApi } from '../../shell/panel';
 import { panelInfo } from '../../shell/panelTypes';
@@ -44,8 +44,9 @@ export function ProjectPanel() {
 
   const { documents, directory, documentTypes, target, author, elementCatalog } = useAuthoring(useShallow(state => ({
     documents: state.documents, directory: state.directory, documentTypes: state.documentTypes, target: state.target, author: state.author, elementCatalog: state.elementCatalog })));
-  const projectTools = useAuthoring(state => state.workspaceFeatures?.projectTools === true);
-  const documentCreation = useAuthoring(state => state.workspaceFeatures?.documentCreation === true);
+  const features = useAuthoring(state => state.workspaceFeatures);
+  const projectTools = features?.projectTools === true;
+  const documentCreation = features?.documentCreation === true;
   useEffect(() => { if (directory === null) void authoringActions.listDocuments(); }, [directory]);
   const catalog = useAdapterCatalog();
   const { field, browsing } = useReferenceSelection(useShallow(state => ({ field: state.field, browsing: state.browsing })));
@@ -249,7 +250,10 @@ export function ProjectPanel() {
         ] : []),
       ]}>新建</MenuButton>}
       <MenuButton label="Project 更多操作" variant="ghost" iconOnly entries={[
-        { label: '刷新资源目录', onSelect: () => void adapterCatalogCache.refresh(authoringApi.catalog) },
+        { label: '刷新资源目录', onSelect: () => {
+          void adapterCatalogCache.refresh(authoringApi.catalog);
+          resourceCache.refreshLibrary();
+        } },
         ...(projectTools ? [{ label: files ? '返回 Project' : '查看工作区文件（排查）', onSelect: () => setFiles(!files) }] : []),
       ]}>⋮</MenuButton>
     </PanelBar>
@@ -261,6 +265,8 @@ export function ProjectPanel() {
     {browsing && field?.resourceObjects !== undefined && <AssetObjectPicker key={field.id} fieldName={field.name} selection={field.resourceObjects} />}
     {failure && <ErrorLine {...failure} />}
     {catalog.kind === 'failed' && <ErrorLine {...catalog.failure} />}
+    {features?.animationLibrary && animation.kind === 'unavailable' &&
+      <ErrorLine text={`动画素材库 · ${animation.reason}`} entryId={null} />}
     {Object.entries(documents).filter(([, document]) => document.documentError !== null).map(([key, document]) =>
       <ErrorLine key={key} text={`${key}：${document.documentError}`} entryId={null} />)}
     {creating !== null ? <div className={styles.contentDetails}>

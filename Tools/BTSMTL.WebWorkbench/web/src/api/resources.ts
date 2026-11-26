@@ -1,4 +1,4 @@
-import { getJson } from './http';
+import { send } from './http';
 import type { AnimationLibrary } from './types';
 import { array, boolean, choice, nullable, number, object, text } from './playerRecords';
 
@@ -9,8 +9,19 @@ const readAnimationLibrary = object({
     resource: object({ identity: text, guid: text, localFileId: text, contentRevision: text }) })),
 });
 
+export type AnimationLibrarySnapshot = { kind: 'ready'; etag: string; library: AnimationLibrary };
+
 export const resourceApi = {
-  animations: (signal?: AbortSignal): Promise<AnimationLibrary> => getJson<unknown>('/api/resources/animations', signal)
-    .then(value => readAnimationLibrary(value, 'AnimationLibrary')),
+  async animations(etag: string | null): Promise<AnimationLibrarySnapshot | { kind: 'unchanged' }> {
+    const response = await send('/api/resources/animations', {
+      cache: 'no-store',
+      headers: etag === null ? undefined : { 'If-None-Match': etag },
+    }, [304]);
+    if (response.status === 304) return { kind: 'unchanged' };
+    const revision = response.headers.get('ETag');
+    if (revision === null) throw new Error('动画素材清单的响应缺少 ETag。');
+    const library = readAnimationLibrary(await response.json(), 'AnimationLibrary');
+    return { kind: 'ready', etag: revision, library };
+  },
   animationFilePath: (sha256: string) => `/api/resources/animations/file/${encodeURIComponent(sha256)}`,
 };

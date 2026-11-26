@@ -1,3 +1,5 @@
+using Microsoft.Net.Http.Headers;
+
 namespace BTSMTL.WebWorkbench;
 
 public static class AnimationResourceApi
@@ -5,12 +7,22 @@ public static class AnimationResourceApi
     public static void MapAnimationResourceApi(this WebApplication app, string? manifestPath)
     {
         WebAnimationLibrary? library = manifestPath == null ? null : new WebAnimationLibrary(manifestPath);
-        app.MapGet("/api/resources/animations", () =>
+        app.MapGet("/api/resources/animations", (HttpContext context) =>
         {
             if (library == null)
                 return Results.Conflict(new { code = "web_animation_library_missing",
                     message = "请用 --AnimationLibrary 指定完整导出的网页动画清单。" });
-            try { return Results.Content(library.Read().Json, "application/json", System.Text.Encoding.UTF8); }
+            try
+            {
+                WebAnimationLibrary.Snapshot snapshot = library.Read();
+                var entityTag = new EntityTagHeaderValue('"' + snapshot.Revision + '"');
+                context.Response.GetTypedHeaders().ETag = entityTag;
+                context.Response.Headers.CacheControl = "no-cache";
+                return context.Request.GetTypedHeaders().IfNoneMatch.Any(tag =>
+                    tag.Equals(EntityTagHeaderValue.Any) || tag.Compare(entityTag, false))
+                    ? Results.StatusCode(StatusCodes.Status304NotModified)
+                    : Results.Content(snapshot.Json, "application/json", System.Text.Encoding.UTF8);
+            }
             catch (Exception error) when (error is IOException or System.Text.Json.JsonException)
             {
                 return Results.UnprocessableEntity(new { code = "web_animation_library_invalid", message = error.Message });
@@ -25,7 +37,7 @@ public static class AnimationResourceApi
             {
                 WebAnimationLibrary.Snapshot source = library.Version(hash);
                 return Results.File(source.FilePath, "model/gltf-binary", enableRangeProcessing: true,
-                    entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue('"' + source.Hash + '"'));
+                    entityTag: new EntityTagHeaderValue('"' + source.Hash + '"'));
             }
             catch (KeyNotFoundException)
             {
