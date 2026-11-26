@@ -77,7 +77,7 @@ export interface AuthoringDocument {
   revision: string | null;
   sourceRevision: string | null;
   documentRevision: string | null;
-  files: Record<string, string>;
+  files: Readonly<Record<string, string>>;
   sourceFiles: Record<string, string>;
   // 编辑过及新建的文件（路径 → 解析后的文档），逐次修改递增 version。
   edited: Record<string, JsonValue>;
@@ -395,9 +395,9 @@ async function trackPreview(input: {
 }
 
 // Timeline 文档中的轨道、片段与标记，时间由 FP 原始值换算；片段与标记的图为 m_AssetTree／m_Graph。
-export function documentTimelines(files: Record<string, string>): AuthorTimeline[] {
-  return Object.entries(files).filter(([path]) => isTimelineFile(path)).map(([, text]) => {
-    const document = parseSkillJson(text) as JsonObject;
+export function documentTimelines(files: AuthoringDocument['files']): AuthorTimeline[] {
+  return Object.keys(files).filter(isTimelineFile).map(path => {
+    const document = savedAuthoringFile(files, path) as JsonObject;
     return timelineOf(document.m_AuthoringId as string, document);
   });
 }
@@ -423,7 +423,7 @@ export function useInputSchemes(): AuthorInputScheme[] {
   return useMemo(() => [...new Set([...Object.keys(files), ...Object.keys(edited)])]
     .filter(path => path.startsWith('inputs/') && path.endsWith('.json') && !removed.includes(path))
     .flatMap(path => {
-      const plan = (edited[path] ?? parseSkillJson(files[path])) as JsonObject;
+      const plan = (edited[path] ?? savedAuthoringFile(files, path)) as JsonObject;
       return (plan.Schemes as JsonObject[]).map((scheme, schemeIndex) => ({
         path, planId: path.slice('inputs/'.length, -'.json'.length), schemeIndex, name: scheme.Name as string,
         documentId: scheme.InputTimeline as string, owner: plan.Owner as string, scene: plan.Scene as string, actorId: plan.Actor as string,
@@ -1720,31 +1720,36 @@ export function dropOrphans(seeds: readonly string[]) {
 export type JsonKey = string | number;
 export interface JsonMutation { keys: JsonKey[]; value: JsonValue }
 
-// 文件的当前内容：编辑过的取编辑版本，否则解析原文；只读使用。
-// 原文解析结果按文本缓存；调用方只读。
-const parsedFiles = new Map<string, { text: string; document: JsonValue }>();
+// 解析值由已保存文件表持有，读取者共用同一对象，写入入口先克隆。
+const parsedFiles = new WeakMap<AuthoringDocument['files'], Map<string, JsonValue>>();
+
+export function savedAuthoringFile(files: AuthoringDocument['files'], path: string): JsonValue {
+  let parsed = parsedFiles.get(files);
+  if (parsed === undefined) {
+    parsed = new Map();
+    parsedFiles.set(files, parsed);
+  }
+  const existing = parsed.get(path);
+  if (existing !== undefined) return existing;
+  const value = parseSkillJson(files[path]);
+  parsed.set(path, value);
+  return value;
+}
+
+function readAuthoringFile(document: Pick<AuthoringDocument, 'files' | 'edited' | 'removed'>, path: string): JsonValue | null {
+  if (document.removed.includes(path)) return null;
+  return document.edited[path] ?? (document.files[path] === undefined ? null : savedAuthoringFile(document.files, path));
+}
 
 export function currentDocument(path: string): JsonValue | null {
-  const state = get();
-  if (state.removed.includes(path)) return null;
-  if (state.edited[path]) return state.edited[path];
-  const text = state.files[path];
-  if (text === undefined) return null;
-  const cached = parsedFiles.get(path);
-  if (cached?.text === text) return cached.document;
-  const document = parseSkillJson(text);
-  parsedFiles.set(path, { text, document });
-  return document;
+  return readAuthoringFile(authoringDocument(useAuthoring.getState()), path);
 }
 
 export function useCurrentDocument(path: string | null): { document: JsonValue | null; version: number } {
-  const { edited, text, removed, version } = useAuthoring(useShallow(state => {
+  return useAuthoring(useShallow(state => {
     const document = authoringDocument(state);
-    return { edited: path ? document.edited[path] : undefined, text: path ? document.files[path] : undefined,
-      removed: !!path && document.removed.includes(path), version: document.version };
+    return { document: path ? readAuthoringFile(document, path) : null, version: document.version };
   }));
-  return useMemo(() => ({ document: removed ? null : edited ?? (text !== undefined ? parseSkillJson(text) : null), version }),
-    [edited, text, removed, version]);
 }
 
 export const isDocumentGraph = (graphId: string) => {
@@ -1925,13 +1930,13 @@ export function useAuthorTimelines(): AuthorTimeline[] {
 }
 
 // 已编辑过的片段（`documentId/clipId`），Timeline 上标出未保存。
-export function editedClipKeys(timelines: AuthorTimeline[], edited: Record<string, JsonValue>, files: Record<string, string>): Set<string> {
+export function editedClipKeys(timelines: AuthorTimeline[], edited: Record<string, JsonValue>, files: AuthoringDocument['files']): Set<string> {
   const result = new Set<string>();
   for (const timeline of timelines) {
     const path = timelinePath(timeline.documentId);
     const document = edited[path] as JsonObject | undefined;
     if (!document || files[path] === undefined) continue;
-    const original = parseSkillJson(files[path]) as JsonObject;
+    const original = savedAuthoringFile(files, path) as JsonObject;
     for (const track of timeline.tracks)
       for (const clip of track.clips) {
         const now = findTimelineClip(document, clip.id), before = findTimelineClip(original, clip.id);

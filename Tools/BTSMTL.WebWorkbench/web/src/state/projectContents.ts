@@ -1,6 +1,6 @@
 import type { ProjectItem, AuthoringGraphRelation } from '../api/authoring';
-import { timelineOf, type AuthoringState } from './authoring';
-import { getIn, parseSkillJson, type JsonObject } from './skillJson';
+import { savedAuthoringFile, timelineOf, type AuthoringState } from './authoring';
+import { getIn, type JsonObject } from './skillJson';
 import { findNode, nodeId, nodeLabel, nodesOf } from './graphDocument';
 import { inputTimelineName } from './timelineModel';
 
@@ -51,7 +51,7 @@ function buildProjectContents(documents: AuthoringState['documents']) {
     const source = new Map([...new Set([...Object.keys(document.files), ...Object.keys(document.edited)])]
       .filter(path => !document.removed.includes(path) && (path === document.rootFile ||
         path.startsWith('graphs/') || path.startsWith('timelines/') || path.startsWith('inputs/'))).map(path => [path,
-        document.edited[path] ?? parseSkillJson(document.files[path])]));
+        document.edited[path] ?? savedAuthoringFile(document.files, path)]));
     const root = document.rootFile === null ? undefined : source.get(document.rootFile) as JsonObject | undefined;
     if (root === undefined) continue;
     const ownerName = document.name || owner;

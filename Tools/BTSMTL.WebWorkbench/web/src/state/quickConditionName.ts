@@ -1,8 +1,8 @@
 import { useCallback } from 'react';
-import { graphPath, useAuthoring } from './authoring';
+import { graphPath, savedAuthoringFile, useAuthoring } from './authoring';
 import { nodesOf } from './graphDocument';
 import { nodeName } from './graphModel';
-import { parseSkillJson, type JsonObject } from './skillJson';
+import type { JsonObject } from './skillJson';
 
 const identityLike = /^([0-9a-f]{32}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i;
 
@@ -19,7 +19,7 @@ export function useQuickConditionName() {
       const node = graph?.nodes.find(item => item.id === nodeId);
       if (node === undefined) continue;
       const path = graphPath(graphId);
-      const text = document.edited[path] ?? (document.files[path] === undefined ? null : parseSkillJson(document.files[path]));
+      const text = document.edited[path] ?? (document.files[path] === undefined ? null : savedAuthoringFile(document.files, path));
       const stored = text === null ? undefined : nodesOf(text).find(item => item.UID === nodeId) as JsonObject | undefined;
       const name = nodeName(node);
       const values = stored === undefined ? [] : Object.entries(stored)

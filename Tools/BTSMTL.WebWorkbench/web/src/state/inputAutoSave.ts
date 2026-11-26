@@ -1,7 +1,7 @@
 // 输入方案是编辑器侧数据：输入方案、其输入 Timeline 或这些 Timeline 引用的图改动后自动保存，不编译文档。
 // 是否只含输入修改由 Host 按输入闭包判定；混有其他修改时 Host 拒绝且不写盘，留给作者手动保存。
-import { authoringActions, authoringDocument, timelinePath, useAuthoring } from './authoring';
-import { parseSkillJson, type JsonObject, type JsonValue } from './skillJson';
+import { authoringActions, authoringDocument, savedAuthoringFile, timelinePath, useAuthoring } from './authoring';
+import type { JsonObject, JsonValue } from './skillJson';
 
 const delay = 800;
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -22,7 +22,7 @@ function touchesInputs(): boolean {
   const changed = [...Object.keys(document.edited), ...document.removed];
   if (changed.length === 0) return false;
   const read = (path: string): JsonValue | null => document.edited[path]
-    ?? (document.files[path] !== undefined ? parseSkillJson(document.files[path]) : null);
+    ?? (document.files[path] !== undefined ? savedAuthoringFile(document.files, path) : null);
   const plans = [...new Set([...Object.keys(document.files), ...Object.keys(document.edited)])]
     .filter(path => path.startsWith('inputs/') && path.endsWith('.json') && !document.removed.includes(path));
   const inputPaths = new Set(plans);

@@ -17,7 +17,7 @@ import { usePanelId, usePanelParams, usePanelVisible, usePanelWindow } from '../
 import { clearRendered, frameKey, reportRendered, useFrameReport } from '../../shell/readiness';
 import { openPanel } from '../../shell/layout';
 import {
-  applyTimelineEdits, authoringActions, authoringDocument, clipTimes, currentDocument, graphPath, isTimelineFile, timelineOf, type ClipTimeRaw, markerTimeTaken, useAuthoring, useAuthorTimelines, useInputSchemes,
+  applyTimelineEdits, authoringActions, authoringDocument, clipTimes, currentDocument, graphPath, isTimelineFile, timelineOf, type ClipTimeRaw, markerTimeTaken, savedAuthoringFile, useAuthoring, useAuthorTimelines, useInputSchemes,
   useAuthoringElements, useDocumentObservationBinding, useTimelineObservationBinding,
 } from '../../state/authoring';
 import { projectActions } from '../../state/project';
@@ -40,7 +40,7 @@ import { cachedFrame } from '../../state/frames';
 import { animationReferenceKind, readAnimationDrop, useAnimationLibrary } from '../../state/resources';
 import { acceptsReferenceDrag, readReferenceDrop } from '../../state/referenceSelection';
 import { useTimelineResourceCatalog } from '../../state/resourceScope';
-import { cloneJson, fpRaw, parseSkillJson, setIn, type JsonObject } from '../../state/skillJson';
+import { cloneJson, fpRaw, setIn, type JsonObject } from '../../state/skillJson';
 import { Empty } from '../../ui/blocks';
 import { Button, ContextMenu, createTipGroup, GroupTip, MenuButton, Select, TextInput, Tip, TipGroup, type MenuEntry } from '../../ui/controls';
 import { AddIcon, CurveIcon, FoldoutIcon, MuteIcon, OptionsIcon, SearchIcon } from '../../ui/icons';
@@ -649,7 +649,7 @@ function TimelineBody({ elements, params, setParams, focusId, routeView, bounds,
       if (source === undefined) return [];
       return [...new Set([...Object.keys(source.files), ...Object.keys(source.edited)])]
         .filter(path => isTimelineFile(path) && !source.removed.includes(path)).map(path => {
-          const value = (source.edited[path] ?? parseSkillJson(source.files[path])) as JsonObject;
+          const value = (source.edited[path] ?? savedAuthoringFile(source.files, path)) as JsonObject;
           return timelineOf(value.m_AuthoringId as string, value);
         });
     });
