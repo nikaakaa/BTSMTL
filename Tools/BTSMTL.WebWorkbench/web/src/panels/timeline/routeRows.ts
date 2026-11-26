@@ -4,7 +4,7 @@
 
 import type { RouteInstance } from '../../api/previewQuickRecords';
 import type { AuthorTimeline } from '../../api/types';
-import type { TimelineSegment } from '../../state/timelineModel';
+import { documentSegmentId, type TimelineSegment } from '../../state/timelineModel';
 
 export interface RouteSource {
   instances: RouteInstance[];
@@ -34,10 +34,13 @@ export function routeLanes(route: RouteSource, timelines: AuthorTimeline[], inpu
     const timeline = segment.timelineId === null ? undefined : byId.get(segment.timelineId);
     const lane = lanes.get(segment.instance);
     if (lane === undefined) throw new Error(`路线第 ${index} 段属于未声明的实例 ${segment.instance}`);
-    if (timeline && timeline.documentId !== inputTimeline)
-      lane.segments.push({ id: `route:${index}`, documentId: timeline.documentId, quickIndex: index,
-        owner: segment.documentPath ?? undefined, origin: segment.start - segment.localStart,
+    if (timeline && timeline.documentId !== inputTimeline) {
+      const origin = segment.start - segment.localStart;
+      const id = route.segments.length === 1 && origin === 0 ? documentSegmentId(timeline.documentId) : `route:${index}`;
+      lane.segments.push({ id, documentId: timeline.documentId, quickIndex: index,
+        owner: segment.documentPath ?? undefined, origin,
         start: segment.start, end: segment.end, timeline, length: segment.localEnd - segment.localStart });
+    }
   });
   return [...lanes.values()];
 }

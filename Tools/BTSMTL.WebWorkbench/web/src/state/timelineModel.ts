@@ -157,11 +157,13 @@ export const trackSelectId = (documentId: string, trackId: string) => `${documen
 export const inputClipSelectId = (trackId: string, clipId: string) => `input/${trackId}/${clipId}`;
 export const inputTrackSelectId = (trackId: string) => `input/${trackId}`;
 
+export const documentSegmentId = (documentId: string) => `document:${documentId}`;
+
 // 不经运行打开文档时，每条 Timeline 自成一段，本地零点即运行零点。
 export const documentSegments = (timelines: AuthorTimeline[]): TimelineSegment[] => timelines.map(timeline => {
   const length = timelineLength(timeline);
   return {
-    id: `document:${timeline.documentId}`, documentId: timeline.documentId,
+    id: documentSegmentId(timeline.documentId), documentId: timeline.documentId,
     origin: 0, start: 0, end: length, timeline, length,
   };
 });
