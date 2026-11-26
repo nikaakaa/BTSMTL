@@ -22,8 +22,8 @@ import { edgeGraphSlots, graphAuthoring, stateGraphSlots, graphGroups, slotLabel
 import { nodeId as storedId, nodeType as storedType, nodesOf as storedNodes } from '../../state/graphDocument';
 import { cloneJson, setIn, type JsonObject, type JsonValue } from '../../state/skillJson';
 import { acceptsReferenceDrag, readReferenceDrag, resolveReferenceDrag, type ReferenceDrag } from '../../state/referenceSelection';
-import { resourceCatalogChoices, useAdapterCatalog } from '../../state/adapterCatalog';
-import { useEffectiveScope, useResourceScope } from '../../state/resourceScope';
+import { useAdapterCatalog } from '../../state/adapterCatalog';
+import { resourceChoicesForScope, useEffectiveScope, useResourceScope } from '../../state/resourceScope';
 import { usePanelId, usePanelParams } from '../../shell/panel';
 import { useFrameReport } from '../../shell/readiness';
 import {
@@ -953,14 +953,9 @@ function GraphCanvas({ graph, call, route, hierarchy, enter, trail, params, setP
     const reference = readReferenceDrag(event.dataTransfer);
     if (reference.kind === 'rejected') { consoleActions.error('作者', new Error(reference.reason)); return; }
     if (reference.resource !== null) {
-      if (resourceScope.kind !== 'ready' && (scopeValue !== null || reference.resource.context !== '')) {
-        consoleActions.error('作者', new Error(resourceScope.kind === 'loading' ? '正在读取实际执行 Scope，尚未创建节点' : resourceScope.reason)); return;
-      }
-      if (resourceCatalog.kind !== 'ready') {
-        consoleActions.error('作者', new Error(resourceCatalog.kind === 'failed' ? resourceCatalog.failure.text : '正在读取正式资源目录，尚未创建节点')); return;
-      }
-      const result = resolveReferenceDrag(reference, resourceCatalogChoices(resourceCatalog.snapshot, reference.resource.domain,
-        resourceScope.kind === 'ready' ? resourceScope.scope.context : ''));
+      const scopeRequired = scopeValue !== null || reference.resource.context !== '';
+      const choices = resourceChoicesForScope(resourceCatalog, resourceScope, reference.resource.domain, scopeRequired);
+      const result = resolveReferenceDrag(reference, choices);
       if (result.kind === 'rejected') { consoleActions.error('作者', new Error(result.reason)); return; }
     }
     const offered = templates.filter(template => template.referenceKind === reference.referenceKind);

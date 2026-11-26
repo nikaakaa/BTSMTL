@@ -3,15 +3,25 @@ import type { AdapterCatalogDomain, AdapterCatalogItem, readAdapterCatalog } fro
 import { resourceReferenceChoice, type ReferenceCatalog, type ResourceReferenceChoice } from './referenceSelection';
 import { consoleActions } from './store';
 
-export type AdapterCatalogSnapshot = { revision: string; domains: AdapterCatalogDomain[] };
+export type AdapterCatalogSnapshot = { readonly revision: string; readonly domains: readonly AdapterCatalogDomain[] };
 type CatalogResult = { kind: 'ready'; snapshot: AdapterCatalogSnapshot }
   | { kind: 'failed'; failure: { text: string; entryId: number | null } };
-type CatalogState = CatalogResult | { kind: 'unread' | 'loading' };
+export type CatalogState = CatalogResult | { kind: 'unread' | 'loading' };
 type CatalogReader = (revision: string | null) => Promise<ReturnType<typeof readAdapterCatalog>>;
 
 export const useAdapterCatalog = create<CatalogState>(() => ({ kind: 'unread' }));
 
+const choicesByCatalog = new WeakMap<AdapterCatalogSnapshot, Map<string, ReferenceCatalog<ResourceReferenceChoice>>>();
+
 export function resourceCatalogChoices(snapshot: AdapterCatalogSnapshot, domain: string, context: string): ReferenceCatalog<ResourceReferenceChoice> {
+  let choices = choicesByCatalog.get(snapshot);
+  if (choices === undefined) {
+    choices = new Map();
+    choicesByCatalog.set(snapshot, choices);
+  }
+  const key = JSON.stringify([domain, context]);
+  const cached = choices.get(key);
+  if (cached !== undefined) return cached;
   const values = new Map<string, AdapterCatalogItem[]>();
   for (const group of snapshot.domains.filter(group => group.domain === domain))
     for (const item of group.items.filter(item => item.context === context || item.context === ''))
@@ -22,8 +32,10 @@ export function resourceCatalogChoices(snapshot: AdapterCatalogSnapshot, domain:
     const conflict = selected.length > 1 ? `资源目录里有 ${selected.length} 条相同的「${selected[0].value}」，无法确定用哪一条。` : null;
     return selected.map(item => resourceReferenceChoice(item, conflict));
   });
-  return { kind: 'ready', referenceKind: domain, items,
-    invalidReason: '找不到这个资源，可能已改名、删除或不属于当前角色；原值没有改动。' };
+  const result = { kind: 'ready', referenceKind: domain, items,
+    invalidReason: '找不到这个资源，可能已改名、删除或不属于当前角色；原值没有改动。' } satisfies ReferenceCatalog<ResourceReferenceChoice>;
+  choices.set(key, result);
+  return result;
 }
 
 let snapshot: AdapterCatalogSnapshot | null = null;

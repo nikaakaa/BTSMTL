@@ -1,13 +1,13 @@
 import { createContext, useContext, useMemo } from 'react';
 import type { AdapterCatalogItem, ReferenceChoice } from '../../api/authoring';
 import type { ResourceReferenceMetadata } from '../../api/resourceRegistration';
-import { resourceCatalogChoices, useAdapterCatalog } from '../../state/adapterCatalog';
+import { useAdapterCatalog } from '../../state/adapterCatalog';
 import { useAuthoring } from '../../state/authoring';
 import { projectActions } from '../../state/project';
 import { consoleActions } from '../../state/store';
 import { Button } from '../../ui/controls';
 import { documentElementChoice, resourceReferenceChoice, type ReferenceCatalog, type ResourceObjectFieldSelection, type ResourceReferenceChoice } from '../../state/referenceSelection';
-import { useEffectiveScope, useResourceScope } from '../../state/resourceScope';
+import { resourceChoicesForScope, useEffectiveScope, useResourceScope } from '../../state/resourceScope';
 import type { JsonObject, JsonValue } from '../../state/skillJson';
 import { ReferencePicker } from './ReferencePicker';
 
@@ -54,17 +54,12 @@ function AdapterFieldPicker({ id, label, metadata, value, configuration, onChoos
   const catalog = useAdapterCatalog();
   const context = scope.kind === 'ready' ? scope.scope.context : '';
   const metadataReason = metadata.availability.available ? null : metadata.availability.reason;
-  const scopeReason = scope.kind === 'loading' ? '正在读取实际执行 Scope。' : scope.kind === 'unavailable' ? scope.reason : null;
   const makeChoice = (item: Pick<AdapterCatalogItem, 'value' | 'display' | 'adapter' | 'context'>, conflict: string | null) =>
     resourceReferenceChoice({ ...item, domain: metadata.domain }, conflict);
-  const choices = useMemo<ReferenceCatalog<ResourceReferenceChoice>>(() => {
-    if (metadataReason !== null) return { kind: 'unavailable', reason: metadataReason };
-    if (catalog.kind === 'failed') return { kind: 'unavailable', reason: catalog.failure.text };
-    if (catalog.kind !== 'ready') return { kind: 'unavailable', reason: '正在读取正式适配者目录。' };
-    if (scopeReason !== null && (metadata.selection === 'mapped' || scopeValue !== null))
-      return { kind: 'unavailable', reason: scopeReason };
-    return resourceCatalogChoices(catalog.snapshot, metadata.domain, context);
-  }, [catalog, context, metadataReason, metadata.domain, metadata.selection, scopeReason, scopeValue]);
+  const scopeRequired = metadata.selection === 'mapped' || scopeValue !== null;
+  const choices = useMemo<ReferenceCatalog<ResourceReferenceChoice>>(() => metadataReason === null
+    ? resourceChoicesForScope(catalog, scope, metadata.domain, scopeRequired)
+    : { kind: 'unavailable', reason: metadataReason }, [catalog, scope, metadataReason, metadata.domain, scopeRequired]);
   const objects: ResourceObjectFieldSelection | undefined = metadata.selection === 'asset' && metadata.objectType !== null && scope.kind === 'ready'
     ? { kind: 'available', scope: { adapter: scope.scope.adapter, context: scope.scope.context,
       domain: metadata.domain, objectType: metadata.objectType }, valueMember: 'value',
