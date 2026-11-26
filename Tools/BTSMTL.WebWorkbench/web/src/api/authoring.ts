@@ -684,12 +684,15 @@ export interface DocumentCreationCatalog {
   availability: QueryAvailability;
 }
 
+const readGraphParameterDraft = object({ inputsMember: text, outputsMember: text, valueTypes: array(text) });
+
 export interface DocumentCreationType {
   type: string;
   displayName: string;
   rootType: string;
   configuration: JsonObject;
   roles: StorageRoles;
+  graphParameters?: ReturnType<typeof readGraphParameterDraft>;
   // 宿主声明新建时可选同类参照文档，由宿主决定沿用哪些设置。
   reference: boolean;
 }
@@ -714,7 +717,8 @@ function readCreationOptions(sourceText: string): DocumentCreationCatalog {
   return { ...object({ stage: choice('creation-catalog'), availability: readAuthoringAvailability })(body),
     types: array((value, path) => {
       const item = authoringObject(value as JsonValue, path!);
-      return { ...object({ type: text, displayName: text, rootType: text, roles: readStorageRoles, reference: boolean })(item, path),
+      return { ...object({ type: text, displayName: text, rootType: text, roles: readStorageRoles, reference: boolean,
+        graphParameters: optional(readGraphParameterDraft) })(item, path),
         configuration: authoringObject(item.configuration, `${path}.configuration`) };
     })(body.types, 'CreationOptions.types') };
 }

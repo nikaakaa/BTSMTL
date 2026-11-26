@@ -19,6 +19,9 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
     internal const string TimelineBody = "TimelineBody";
     internal const string TimelineTrigger = "TimelineTrigger";
     const string SharedMacro = "macro";
+    const string MacroInputs = "inputDefinitions";
+    const string MacroOutputs = "outputDefinitions";
+    static readonly string[] s_MacroValueTypes = CompileValueTypes.All.Select(CompileValueTypes.Id).ToArray();
     static readonly (AuthoringDocumentKind Kind, string Label, Type Type, bool CanCreate)[] s_DocumentTypes =
     [
         (AuthoringDocumentKind.Graph, "图文档", typeof(BtsmtlGraphDocument), true),
@@ -58,12 +61,23 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         ["types"] = new JArray(s_DraftTypes.Select(type =>
         {
             var roles = StorageRoles(type.Type);
-            return new JObject
+            var configuration = new JObject { [roles["displayName"]] = "" };
+            var item = new JObject
             {
                 ["type"] = type.Id, ["displayName"] = type.Label, ["rootType"] = type.Type.FullName,
-                ["roles"] = JObject.FromObject(roles), ["reference"] = false,
-                ["configuration"] = new JObject { [roles["displayName"]] = "" }
+                ["roles"] = JObject.FromObject(roles), ["reference"] = false, ["configuration"] = configuration
             };
+            if (type.Id == SharedMacro)
+            {
+                configuration[MacroInputs] = new JArray();
+                configuration[MacroOutputs] = new JArray();
+                item["graphParameters"] = new JObject
+                {
+                    ["inputsMember"] = MacroInputs, ["outputsMember"] = MacroOutputs,
+                    ["valueTypes"] = new JArray(s_MacroValueTypes)
+                };
+            }
+            return item;
         }))
     }));
 
@@ -73,7 +87,8 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         if (type.Kind is null)
             throw new ArgumentException($"独立工作区没有文档创建类型「{input.Type}」。");
         var request = AuthoringJsonText.Parse(input.Parameters.GetRawText());
-        string? name = ((string?)request["configuration"]?[StorageRoles(type.Type)["displayName"]])?.Trim();
+        var configuration = (JObject?)request["configuration"];
+        string? name = ((string?)configuration?[StorageRoles(type.Type)["displayName"]])?.Trim();
         if (string.IsNullOrEmpty(name))
             throw new ArgumentException("请输入作者文档名称。");
 
@@ -84,7 +99,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         if (type.Kind == AuthoringDocumentKind.Graph)
         {
             const string entryId = "start";
-            var graph = input.Type == SharedMacro ? CreateMacro(name) : CreateGraph(name, [entryId]);
+            var graph = input.Type == SharedMacro ? CreateMacro(name, configuration!) : CreateGraph(name, [entryId]);
             identity = graph.Identity;
             if (input.Type != SharedMacro)
                 previewEntry = new PreviewQuickGraphEntrypoint(identity, entryId);
@@ -279,7 +294,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         return draft;
     }
 
-    static GraphDraft CreateMacro(string name)
+    static GraphDraft CreateMacro(string name, JObject configuration)
     {
         var input = BtsmtlMacroDefaults.DefaultInputPosition;
         var output = BtsmtlMacroDefaults.DefaultOutputPosition;
@@ -287,10 +302,40 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             [new(nameof(BtsmtlMacroInputNode), "子图输入", input.X, input.Y),
              new(nameof(BtsmtlMacroOutputNode), "子图输出", output.X, output.Y)]);
         draft.Value["Ownership"] = "Shared";
-        draft.Value["inputDefinitions"] = new JArray(BtsmtlMacroDefaults.CreateDefaultInputInterface()
-            .Select(port => BtsmtlGraphDocumentJson.WriteMacroParameter(port.Id, port.DisplayName, port.ValueTypeId)));
-        draft.Value["outputDefinitions"] = new JArray();
+        var inputs = DraftMacroParameters(configuration[MacroInputs], GraphAuthoringPortDirection.Input,
+            BtsmtlMacroDefaults.CreateDefaultInputInterface());
+        var outputs = DraftMacroParameters(configuration[MacroOutputs], GraphAuthoringPortDirection.Output, []);
+        draft.Value[MacroInputs] = new JArray(inputs.Select(Parameter));
+        draft.Value[MacroOutputs] = new JArray(outputs.Select(Parameter));
+        JObject outputNode = draft.Value["allNodes"]!.Cast<JObject>()
+            .Single(node => (string?)node["type"] == nameof(BtsmtlMacroOutputNode));
+        outputNode["_inputPortValues"] = new JObject(outputs.Select(port => new JProperty(port.Id, PortDefault(port))));
         return draft;
+
+        static JObject Parameter(GraphNodePort port) =>
+            BtsmtlGraphDocumentJson.WriteMacroParameter(port.Id, port.DisplayName, port.ValueTypeId);
+    }
+
+    static IReadOnlyList<GraphNodePort> DraftMacroParameters(JToken? value, GraphAuthoringPortDirection direction,
+        IReadOnlyList<GraphNodePort> fixedPorts)
+    {
+        if (value is null)
+            return fixedPorts;
+        if (value is not JArray parameters)
+            throw new ArgumentException("子图参数必须是列表。");
+        var ports = new List<GraphNodePort>(fixedPorts);
+        var names = fixedPorts.Select(port => port.DisplayName).ToHashSet(StringComparer.Ordinal);
+        foreach (JObject parameter in parameters.Cast<JObject>())
+        {
+            string? name = ((string?)parameter["name"])?.Trim();
+            if (string.IsNullOrEmpty(name) || !names.Add(name))
+                throw new ArgumentException("子图参数名称必须非空，且在同一方向内唯一。");
+            string? type = (string?)parameter["type"];
+            if (!s_MacroValueTypes.Contains(type, StringComparer.Ordinal))
+                throw new ArgumentException($"独立工作台没有子图值参数类型「{type}」。");
+            ports.Add(new GraphNodePort(direction, false, Guid.NewGuid().ToString("D"), name, type, ports.Count));
+        }
+        return ports;
     }
 
     static GraphDraft CreateGraphDraft(string name, string domain, IEnumerable<NodeSeed> seeds)

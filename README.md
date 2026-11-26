@@ -32,7 +32,7 @@
 "com.thirdperson.shared": "file:../../../../../BTSMTL/Packages/com.thirdperson.shared"
 ```
 
-Unity 通过各包原有 asmdef 编译同一份源码。3C 的 Assets 中不保留副本；角色资产、生成的 C# authoring、Workbench 角色装配、表现和产品发布入口仍由 3C 持有。
+Unity 通过各包原有 asmdef 编译同一份源码。3C 的 Assets 中不保留副本；3C 持有角色资产、技能作者文档、Workbench 角色装配、表现和产品发布入口。
 
 `com.btsmtl/Preview` 提供 Unity 预览的连接、播放控制、按面板尺寸采集画面和检查点框架。项目通过 `IPreviewProjectAdapter` 提供载入、单步、输入、提交帧与存读档，沿原游戏执行器输出实际观察。默认组件状态与可选 Animancer8 模块的恢复能力、限制和自检步骤见[预览播放器接入 skill](.agents/skills/btsmtl-preview/SKILL.md)。源码接入不代替项目实际构建、采用和恢复自检。
 
@@ -44,7 +44,7 @@ Unity 通过各包原有 asmdef 编译同一份源码。3C 的 Assets 中不保�
 
 `BtsmtlMacroGraph` 是通用事件图与领域图（如技能图）共用的子图资产，声明稳定身份、宿主准入、参数接口、输入／输出锚点及局部变量。`BtsmtlMacroCallNode`（JSON 字段 `m_Subgraph`）引用共享资产，或引用由所属图拥有的私有子图；`Compilation/Graphs/BtsmtlMacroCompilation` 按调用位置展开参数与调用帧，宿主继续确认节点和输入可用。共享子图的角色历史值可由调用方显式传入、接回并保存。
 
-领域经 `BtsmtlMacroHost` 子类声明准入，并可覆盖节点 Inspector、值输入、节点菜单与创建时锚点。作者通过 `ConfigureInterface` 及同一接口事务修改参数和调用端口；接口未变时不改写，事务只标脏实际写入的图，调用方资产不被连带改写。3C 技能的 C# authoring、正式导出与生成由 3C 持有。共享引用单独保存被调用图，私有子图随所属根重建和退役。`ConfigureCanvasGroups` 整体配置名称、范围、颜色及自动包围，分组随导出生成保存，只影响编辑画布。
+领域经 `BtsmtlMacroHost` 子类声明准入，并可覆盖节点 Inspector、值输入、节点菜单与创建时锚点。作者通过 `ConfigureInterface` 及同一接口事务修改参数和调用端口；接口未变时不改写，事务只标脏实际写入的图，调用方资产不被连带改写。3C 的技能作者 JSON、离线编译和运行资产发布由项目维护。共享引用单独保存被调用图，私有子图随所属根重建和退役。`ConfigureCanvasGroups` 整体配置名称、范围、颜色及自动包围，分组随导出生成保存，只影响编辑画布。
 
 ## Timeline 作者编辑与预览
 

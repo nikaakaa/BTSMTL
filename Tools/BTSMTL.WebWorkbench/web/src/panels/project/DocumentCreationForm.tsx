@@ -48,7 +48,13 @@ export function DocumentCreationForm({ onCreated, onCancel }: { onCreated(target
   const nameMember = selected.roles.displayName;
   const name = nameMember === undefined ? '' : String(configuration[nameMember] ?? '').trim();
   const withEntry = selected.roles.entryGraph !== undefined;
-  const ready = !busy && (nameMember === undefined || name.length > 0);
+  const parameters = selected.graphParameters;
+  const parameterGroups = parameters === undefined ? [] : [
+    { label: '输入', member: parameters.inputsMember },
+    { label: '输出', member: parameters.outputsMember },
+  ];
+  const ready = !busy && (nameMember === undefined || name.length > 0) && parameterGroups.every(group =>
+    (configuration[group.member] as DraftParameter[]).every(port => port.name.trim().length > 0));
   return <form className={styles.facts} onSubmit={event => {
     event.preventDefault();
     if (!ready) return;
@@ -77,6 +83,10 @@ export function DocumentCreationForm({ onCreated, onCancel }: { onCreated(target
       onChange={value => { const item = catalog.types.find(item => item.type === value)!; setType(item.type); setConfiguration(item.configuration); }} />
     {nameMember !== undefined && <TextInput autoFocus aria-label="名称" placeholder="名称" value={String(configuration[nameMember] ?? '')} disabled={busy}
       onChange={event => setConfiguration({ ...configuration, [nameMember]: event.currentTarget.value })} />}
+    {parameters !== undefined && parameterGroups.map(({ label, member }) =>
+      <DraftParameterFields key={member} label={label} ports={configuration[member] as DraftParameter[]}
+        valueTypes={parameters.valueTypes} disabled={busy}
+        onChange={ports => setConfiguration({ ...configuration, [member]: ports })} />)}
     {selected.reference && <Select label="参照" tip="新文档沿用参照文档中编排之外的设置" placeholder="不参照" value={reference} disabled={busy}
       options={references.map(document => ({ value: document.documentPath, label: document.name }))} onChange={setReference} />}
     {withEntry && <label><Checkbox label="同时创建入口图与 Timeline" checked={scaffold} onChange={setScaffold} />同时创建入口图与 Timeline</label>}
@@ -84,4 +94,27 @@ export function DocumentCreationForm({ onCreated, onCancel }: { onCreated(target
     <PanelBar><Button type="submit" disabled={!ready}>{busy ? '正在创建' : '创建'}</Button>
       <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>取消</Button></PanelBar>
   </form>;
+}
+
+type DraftParameter = { name: string; type: string };
+
+function DraftParameterFields({ label, ports, valueTypes, disabled, onChange }: {
+  label: string; ports: DraftParameter[]; valueTypes: string[];
+  disabled: boolean; onChange(ports: DraftParameter[]): void;
+}) {
+  const options = valueTypes.map(type => ({ value: type, label: type }));
+  const edit = (index: number, change: Partial<DraftParameter>) =>
+    onChange(ports.map((port, position) => position === index ? { ...port, ...change } : port));
+  return <section className={styles.facts} aria-label={label + '参数'}>
+    {ports.map((port, index) => <PanelBar key={index} wrap>
+      <TextInput aria-label={label + '参数名称'} placeholder={label + '参数名称'} disabled={disabled} value={port.name}
+        onChange={event => edit(index, { name: event.currentTarget.value })} />
+      <Select label={label + '参数类型'} disabled={disabled} value={port.type} options={options}
+        onChange={type => { if (type !== null) edit(index, { type }); }} />
+      <Button type="button" variant="ghost" disabled={disabled} aria-label={`删除${label}参数 ${index + 1}`}
+        onClick={() => onChange(ports.filter((_, position) => position !== index))}>删除</Button>
+    </PanelBar>)}
+    <Button type="button" variant="ghost" disabled={disabled}
+      onClick={() => onChange([...ports, { name: '', type: valueTypes[0] }])}>添加{label}参数</Button>
+  </section>;
 }
