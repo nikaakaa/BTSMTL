@@ -1,6 +1,6 @@
 import { JsonFloat, numberOf, parseSkillJson, stringifySkillJson, type JsonObject, type JsonValue } from '../state/skillJson';
 import type { GraphDefinition, LiveCommandResult, PlayerPreviewTarget } from './types';
-import { getJson, getText, postJson, postText, query } from './http';
+import { ApiError, getJson, getText, postJson, postText, query } from './http';
 import { readAuthoringAvailability, type AuthoringAvailability } from './authoringAvailability';
 import { readVariablesValue, type VariablesValue } from './variables';
 import { readQuickEntry } from './previewQuickRecords';
@@ -22,13 +22,11 @@ export type AuthoringEditingView = WorkspaceEditingView;
 
 const readAuthoringFile = object({ path: text, content: text });
 const readCreatedVariables = nullable(readVariablesValue);
-const readAuthoringSnapshotValue = object({ skill: text, revision: text,
-  files: array(readAuthoringFile), sourceFiles: array(readAuthoringFile), document: readWorkspaceDocumentInfo });
-const readAuthoringSnapshot = (value: unknown, path?: string) => {
-  const snapshot = readAuthoringSnapshotValue(value, path);
-  return { ...snapshot, files: Object.fromEntries(snapshot.files.map(file => [file.path, file.content])),
-    sourceFiles: Object.fromEntries(snapshot.sourceFiles.map(file => [file.path, file.content])) };
-};
+const readAuthoringFiles = array(readAuthoringFile);
+const readAuthoringFileMap = (value: unknown, path?: string) =>
+  Object.fromEntries(readAuthoringFiles(value, path).map(file => [file.path, file.content]));
+const readAuthoringSnapshot = object({ skill: text, revision: text,
+  files: readAuthoringFileMap, sourceFiles: readAuthoringFileMap, document: readWorkspaceDocumentInfo });
 export type AuthoringSnapshot = ReturnType<typeof readAuthoringSnapshot>;
 
 export type AuthoringTarget = Pick<WorkspaceDocumentInfo, 'kind' | 'documentPath'>;
@@ -484,7 +482,7 @@ export type DocumentExportKind = DocumentExport['kind'];
 export interface CompiledDocumentSaveResult {
   saved: true;
   compilationState: 'succeeded';
-  content: AuthoringSnapshot;
+  content: Pick<AuthoringSnapshot, 'files'>;
   documents: WorkspaceDocumentSnapshot[];
   compilation: CompilationReport;
   preview: PlayerContentRefreshReceipt | null;
@@ -495,7 +493,8 @@ const readSaved = (value: unknown, path = 'DocumentSave.saved'): true => {
   if (value !== true) throw new Error(`${path} 需要 true`);
   return value;
 };
-const savedContentFields = { saved: readSaved, content: readAuthoringSnapshot, documents: array(readWorkspaceDocumentSnapshot) };
+const readSaveProjection = object({ files: readAuthoringFileMap });
+const savedContentFields = { saved: readSaved, content: readSaveProjection, documents: array(readWorkspaceDocumentSnapshot) };
 const readInputSaveResult = object({
   ...savedContentFields, compilationState: choice('not-required'),
   inputs: array(object({ planId: text, path: text, revision: text })),
@@ -591,7 +590,7 @@ const readSavedContent = object(savedContentFields);
 const readCompilerFailure = object({ exitCode: number, output: text, error: text, outputPath: text, errorPath: text });
 
 function readSaveReceipt(value: unknown) {
-  const receipt = object({ saved: boolean, content: nullable(readAuthoringSnapshot), documents: array(readWorkspaceDocumentSnapshot) })(value);
+  const receipt = object({ saved: boolean, content: nullable(readSaveProjection), documents: array(readWorkspaceDocumentSnapshot) })(value);
   if (receipt.saved && receipt.content !== null)
     return { ...receipt, saved: true as const, content: receipt.content };
   if (!receipt.saved && receipt.content === null)
@@ -599,33 +598,55 @@ function readSaveReceipt(value: unknown) {
   throw new Error('DocumentSave.saved 与 content 不一致');
 }
 
-export const readDocumentSaveConflict = (value: unknown) => ({
+const readDocumentSaveConflict = (value: unknown) => ({
   ...readSaveReceipt(value), ...object({ code: text, message: text })(value),
 });
 
-function readSourceRejection(value: unknown) {
+function readRejectionDetail(value: unknown) {
   const { diagnostic } = object({ diagnostic: optional(opaque) })(value);
-  const detail = diagnostic === undefined
+  return diagnostic === undefined
     ? { message: object({ error: text })(value).error, errors: [] }
     : object({ message: text, errors: array(readSkillFormatError) })(diagnostic);
+}
+
+function readSourceRejection(value: unknown) {
+  const detail = readRejectionDetail(value);
   const { compilationState } = object({ compilationState: choice('not-started', 'not-required') })(value);
   if (compilationState === 'not-required') return { ...readSavedContent(value), compilationState, detail };
   return { ...readSaveReceipt(value), compilationState, detail };
 }
 
-export function readDocumentSaveRejection(value: unknown) {
+const failedCompilationFields = { ...savedContentFields, compilationState: choice('failed') };
+
+function readDocumentSaveRejection(value: unknown) {
   const { stage } = object({ stage: choice('source-rejected', 'compilation-failed',
-    'unity-publication-failed', 'unity-publication-rejected') })(value);
+    'compilation-rejected', 'compilation-diagnostics', 'node-compilation', 'runtime-unavailable',
+    'unity-publication-failed', 'unity-publication-rejected') })(value, 'DocumentSave');
   switch (stage) {
     case 'source-rejected': return { ...readSourceRejection(value), stage };
-    case 'compilation-failed': return { ...readSavedContent(value), ...readCompilerFailure(value), stage,
-      ...object({ compilationState: choice('failed') })(value) };
+    case 'compilation-failed': return { ...object(failedCompilationFields)(value), ...readCompilerFailure(value), stage };
+    case 'compilation-rejected': return { ...object(failedCompilationFields)(value), stage, detail: readRejectionDetail(value) };
+    case 'compilation-diagnostics': return { ...object({ ...failedCompilationFields, compilation: readCompilationReport })(value), stage };
+    case 'node-compilation': {
+      const { graphId, nodeId, error } = object({ graphId: text, nodeId: text, error: text })(value);
+      return { ...object(failedCompilationFields)(value), stage,
+        detail: { message: error, errors: [{ code: stage, message: error, graphId, nodeId }] } };
+    }
+    case 'runtime-unavailable': return { ...object({ ...savedContentFields, compilationState: choice('succeeded'),
+      compilation: readCompilationReport, runtimeState: choice('unavailable'), error: text })(value), stage };
     case 'unity-publication-failed': return { ...readSavedContent(value), ...readCompilerFailure(value), stage,
       ...object({ compilationState: choice('succeeded'), compilation: readCompilationReport, publicationState: choice('failed') })(value) };
     case 'unity-publication-rejected': return { ...readSavedContent(value), stage,
       ...object({ compilationState: choice('succeeded'), compilation: readCompilationReport, publicationState: choice('failed'), error: text })(value) };
   }
 }
+
+type DocumentSaveResponse =
+  | { kind: 'saved'; result: DocumentSaveResult }
+  | { kind: 'rejected'; result: ReturnType<typeof readDocumentSaveRejection> }
+  | { kind: 'conflict'; result: ReturnType<typeof readDocumentSaveConflict> }
+  | { kind: 'unchanged' }
+  | { kind: 'not-input-only'; error: string };
 
 export interface GraphEntryAuthoring {
   nodeType: string;
@@ -760,13 +781,28 @@ export const authoringApi = {
             ? { ...graph, programRevision: document.sourceRevision } : graph) : document.graphs,
         sources: document.sources.map(source => readAuthoringSnapshot(source)),
         elements: readWorkspaceDocumentElements(document.elements) })),
-  save: async (target: AuthoringTarget, request: DocumentSaveRequest): Promise<DocumentSaveResult> => {
-    const result = await postJson<unknown>(documentQueryPath(target.documentPath, 'apply'), request);
+  save: async (target: AuthoringTarget, request: DocumentSaveRequest): Promise<DocumentSaveResponse> => {
+    let result: unknown;
+    try {
+      result = await postJson<unknown>(documentQueryPath(target.documentPath, 'apply'), request);
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      if (error.status === 409) {
+        const payload: unknown = JSON.parse(error.raw);
+        const { stage } = object({ stage: optional(text) })(payload, 'DocumentSave');
+        if (stage === 'unchanged') return { kind: stage };
+        if (stage === 'not-input-only') return { kind: stage, error: object({ error: text })(payload, 'DocumentSave').error };
+        return { kind: 'conflict', result: readDocumentSaveConflict(payload) };
+      }
+      if (error.status === 400 || error.status === 422)
+        return { kind: 'rejected', result: readDocumentSaveRejection(JSON.parse(error.raw)) };
+      throw error;
+    }
     const { compilationState } = object({ compilationState: choice('not-required', 'succeeded') })(result, 'DocumentSave');
     switch (compilationState) {
-      case 'not-required': return readInputSaveResult(result, 'InputSave');
-      case 'succeeded': return { ...object({ ...savedContentFields, compilation: readCompilationReport,
-        preview: nullable(readContentRefreshReceipt) })(result, 'DocumentSave'), compilationState };
+      case 'not-required': return { kind: 'saved', result: readInputSaveResult(result, 'InputSave') };
+      case 'succeeded': return { kind: 'saved', result: { ...object({ ...savedContentFields, compilation: readCompilationReport,
+        preview: nullable(readContentRefreshReceipt) })(result, 'DocumentSave'), compilationState } };
     }
   },
   refreshStatus: (statusPath: string, signal?: AbortSignal) => getJson<PlayerContentRefreshReceipt>(statusPath, signal).then(readContentRefreshReceipt),

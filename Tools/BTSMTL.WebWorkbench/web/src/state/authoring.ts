@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import {
-  authoringApi, authoringOwner, authoringRootFiles, authoringTarget, authoringTargetKey, readDocumentSaveConflict, readDocumentSaveRejection, type AuthoringTarget, type ReferenceReplacementCompleted, type ReferenceReplacementPrepared, type ReferenceReplacementResult, type ElementTemplate,
+  authoringApi, authoringOwner, authoringRootFiles, authoringTarget, authoringTargetKey, type AuthoringTarget, type ReferenceReplacementCompleted, type ReferenceReplacementPrepared, type ReferenceReplacementResult, type ElementTemplate,
   type GraphTemplate, type InputPlanContext, type InputRevision, type InputSaveResult, type PlayerContentRefreshReceipt, type PlayerContentRefreshTarget,
   type ScenarioDraftRequest, type DocumentCreationRequest, type AuthoringGraph, type AuthoringGraphRelation, type AuthoringEditingView, type AuthoringElements,
   type DocumentDeleteResult, type AuthoringFormatError, type DocumentSaveResult, type AuthoringSnapshot,
@@ -115,6 +115,7 @@ export type SaveOutcome = SaveOutcomeMessage & (
   | { saved: boolean; compilationState: 'not-started'; preview: null }
   | { saved: true; compilationState: 'failed'; preview: null }
   | (SavedCompilation & { publicationState: 'failed'; preview: null })
+  | (SavedCompilation & { runtimeState: 'unavailable'; preview: null })
   | { saved: false | null; compilationState: null; preview: null }
 );
 
@@ -293,6 +294,10 @@ function inputSaveMessage(outcome: Pick<InputSaveResult, 'preview' | 'previewErr
       : `预览提交失败：${outcome.previewError}`,
     outcome.jobError === null ? null : `作业提交失败：${outcome.jobError}`,
   ].filter(item => item !== null).join('；');
+}
+
+function documentSaveLog<T extends { documents: WorkspaceDocumentInfo[]; content?: unknown }>({ documents, content: _content, ...receipt }: T) {
+  return JSON.stringify({ ...receipt, documents: documents.map(({ documentPath, revision }) => ({ documentPath, revision })) }, null, 2);
 }
 
 function acceptSaveJob(receipt: PlayerJobReceipt) {
@@ -1001,7 +1006,7 @@ export const authoringActions = {
     const viewport = useWorkbench.getState().playerViewport;
     const scene = editingView.scene;
     setDocument({ saving: true, inputRevision: { kind: 'catalog' }, saveRun: null }, target);
-    const accept = (receipts: WorkspaceDocumentSnapshot[], content: AuthoringSnapshot | null, lastSave: SaveOutcome) => {
+    const accept = (receipts: WorkspaceDocumentSnapshot[], content: Pick<AuthoringSnapshot, 'files'> | null, lastSave: SaveOutcome) => {
       const received = new Map(receipts.map(document => [document.documentPath, document]));
       if (!received.has(target.documentPath) && !editingView.writes.some(write => write.deleted && write.documentPath === target.documentPath))
         throw new Error(`保存回执没有返回当前文档 ${target.documentPath}。`);
@@ -1070,7 +1075,7 @@ export const authoringActions = {
           : projectTools ? '作者内容已保存；未请求编译与发布，运行未应用。' : '作者内容已保存。';
         accept(result.documents, null,
           { saved: true, compilationState: 'not-requested', runtimeState: projectTools ? 'pending' : 'unavailable', preview: null, ok: true, message, errors: [] });
-        consoleActions.log('info', '作者', `${target.documentPath}：${message}`, JSON.stringify(result));
+        consoleActions.log('info', '作者', `${target.documentPath}：${message}`, documentSaveLog(result));
         return true;
       }
       const jobBlocked = apply ? session.canStart() : null;
@@ -1078,12 +1083,63 @@ export const authoringActions = {
         selectedPreview(inputSource, parameters),
         jobBlocked === null ? session.prepareRun({ kind: 'selection' }) : Promise.resolve(undefined),
       ]) : [null, undefined] as const;
-      const result = await authoringApi.save(target, {
+      const reply = await authoringApi.save(target, {
         editingView,
         preview: selection?.kind === 'selected' ? selection.target : null,
         job,
         ...(operation === 'inputs' ? { inputsOnly: true } : {}),
       });
+      if (reply.kind === 'unchanged' || reply.kind === 'not-input-only') {
+        setDocument({ saving: false }, target);
+        if (reply.kind === 'not-input-only') consoleActions.log('info', '作者', `输入未自动保存。${reply.error}`);
+        return;
+      }
+      if (reply.kind === 'conflict') {
+        const { result: conflict } = reply;
+        const outcome = { ok: false, message: conflict.message, errors: [], preview: null } satisfies SaveOutcomeMessage & { preview: null };
+        if (conflict.saved) accept(conflict.documents, conflict.content,
+          { ...outcome, saved: true, compilationState: 'not-started' });
+        else setDocument({ saving: false, externalChange: true,
+          lastSave: { ...outcome, saved: false, compilationState: null } }, target);
+        consoleActions.log('error', '作者', conflict.message, documentSaveLog(conflict));
+        return;
+      }
+      if (reply.kind === 'rejected') {
+        const { result: rejection } = reply;
+        const errors = 'detail' in rejection ? rejection.detail.errors : [];
+        const outcome = { ok: false, errors, preview: null } as const;
+        let lastSave: SaveOutcome;
+        switch (rejection.compilationState) {
+          case 'not-required': {
+            const message = `已保存，输入方案严格读取拒绝。${rejection.detail.message}`;
+            lastSave = { ...outcome, saved: true, compilationState: 'not-required', previewError: null, jobError: null, message };
+            setDocument({ inputRevision: { kind: 'rejected', reason: message } }, target);
+            break;
+          }
+          case 'not-started':
+            lastSave = { ...outcome, saved: rejection.saved, compilationState: 'not-started',
+              message: `${rejection.saved ? '已保存' : '尚未保存'}，文档内容严格读取拒绝。${rejection.detail.message}` };
+            break;
+          case 'failed': {
+            const message = rejection.stage === 'compilation-failed' ? `已保存，编译失败（结束代码 ${rejection.exitCode}）`
+              : 'detail' in rejection ? `已保存，编译未通过。${rejection.detail.message}` : '已保存，编译诊断未通过';
+            lastSave = { ...outcome, saved: true, compilationState: 'failed', message };
+            break;
+          }
+          case 'succeeded':
+            lastSave = rejection.stage === 'runtime-unavailable'
+              ? { ...outcome, saved: true, compilationState: 'succeeded', compilation: rejection.compilation, runtimeState: 'unavailable',
+                message: `已保存且编译成功，运行不可用。${rejection.error}` }
+              : { ...outcome, saved: true, compilationState: 'succeeded', compilation: rejection.compilation, publicationState: 'failed',
+                message: `已保存且编译成功，Unity 资产发布失败。${rejection.error}` };
+            break;
+        }
+        if (rejection.saved) accept(rejection.documents, rejection.content, lastSave);
+        else setDocument({ saving: false, lastSave }, target);
+        consoleActions.log('error', '作者', lastSave.message, documentSaveLog(rejection));
+        return;
+      }
+      const { result } = reply;
       if (result.compilationState === 'not-required') {
         const preview = result.preview;
         const stage = preview?.stage;
@@ -1093,7 +1149,7 @@ export const authoringActions = {
         const currentSkill = accept(result.documents, result.content, { saved: true, compilationState: 'not-required', preview,
           previewError: result.previewError, jobError: result.jobError, ok: true, message, errors: [] });
         consoleActions.log(result.previewError !== null || result.jobError !== null || stage === 'rejected' || stage === 'not-applied'
-          ? 'error' : 'info', '作者', message, JSON.stringify(result));
+          ? 'error' : 'info', '作者', message, documentSaveLog(result));
         setDocument({ inputRevision: { kind: 'saved', items: result.inputs } }, target);
         if (apply && currentSkill) {
           if (result.job !== null && !controller.signal.aborted) acceptSaveJob(result.job);
@@ -1108,63 +1164,13 @@ export const authoringActions = {
       const outcome = savedOutcome(result, result.preview,
         selection === null ? '未请求运行应用' : selection.kind === 'unavailable' ? selection.reason : '');
       const currentSkill = accept(result.documents, result.content, outcome);
-      const savedDocuments = result.documents.map(({ documentPath, revision }) => ({ documentPath, revision }));
       consoleActions.log(outcome.ok ? 'info' : 'error', '作者', `${target.documentPath}：${outcome.message}`,
-        JSON.stringify({ ...outcome, documents: savedDocuments }, null, 2));
+        documentSaveLog({ ...outcome, documents: result.documents }));
       if (apply && currentSkill && result.preview !== null && !controller.signal.aborted) {
         consoleActions.log(outcome.ok ? 'info' : 'error', '预览', outcome.message, JSON.stringify(result.preview));
         void trackPreview({ save: result, receipt: result.preview, controller, viewport });
       }
     } catch (error) {
-      if (operation !== 'save' && error instanceof ApiError && [400, 422].includes(error.status)) {
-        const rejection = readDocumentSaveRejection(JSON.parse(error.raw));
-        const errors = rejection.stage === 'source-rejected' ? rejection.detail.errors : [];
-        const detail = rejection.stage === 'source-rejected' ? rejection.detail.message : rejection.error;
-        const message = rejection.stage === 'source-rejected'
-          ? `${rejection.saved ? '已保存' : '尚未保存'}，${rejection.compilationState === 'not-required' ? '输入方案' : '文档内容'}严格读取拒绝 ${errors.length || 1} 项：${detail}`
-          : rejection.stage === 'compilation-failed' ? `已保存，编译失败（结束代码 ${rejection.exitCode}）`
-            : `已保存且编译成功，Unity 资产发布失败：${detail}`;
-        const outcome = { ok: false, message, errors, preview: null } as const;
-        let lastSave: SaveOutcome;
-        if (rejection.stage === 'source-rejected') {
-          lastSave = rejection.compilationState === 'not-required'
-            ? { ...outcome, saved: true, compilationState: 'not-required', previewError: null, jobError: null }
-            : { ...outcome, saved: rejection.saved, compilationState: 'not-started' };
-        } else if (rejection.stage === 'compilation-failed') {
-          lastSave = { ...outcome, saved: true, compilationState: 'failed' };
-        } else {
-          lastSave = { ...outcome, saved: true, compilationState: 'succeeded', compilation: rejection.compilation,
-            publicationState: 'failed' };
-        }
-        if (rejection.content === null) setDocument({ saving: false, lastSave }, target);
-        else accept(rejection.documents, rejection.content, lastSave);
-        if (rejection.compilationState === 'not-required') setDocument({ inputRevision: { kind: 'rejected', reason: message } }, target);
-        consoleActions.log('error', '作者', message, [...errors.map(item => `${item.file ?? ''} ${item.path ?? ''}：${item.message}`),
-          detail, error.raw].filter(Boolean).join('\n'));
-        return;
-      }
-      // 输入自动保存时已无改动是正常空操作，不提示。
-      if (operation === 'inputs' && error instanceof ApiError && error.status === 409 &&
-        (JSON.parse(error.raw) as { stage?: string }).stage === 'unchanged') {
-        setDocument({ saving: false }, target);
-        return;
-      }
-      if (operation === 'inputs' && error instanceof ApiError && error.status === 409 &&
-        (JSON.parse(error.raw) as { stage?: string }).stage === 'not-input-only') {
-        setDocument({ saving: false }, target);
-        consoleActions.log('info', '作者', `输入未自动保存：${(JSON.parse(error.raw) as { error: string }).error}`, error.raw);
-        return;
-      }
-      if (operation !== 'save' && error instanceof ApiError && error.status === 409) {
-        const conflict = readDocumentSaveConflict(JSON.parse(error.raw));
-        const outcome = { ok: false, message: conflict.message, errors: [], preview: null } satisfies SaveOutcomeMessage & { preview: null };
-        if (conflict.saved) accept(conflict.documents, conflict.content,
-          { ...outcome, saved: true, compilationState: 'not-started' });
-        else setDocument({ saving: false, externalChange: true,
-          lastSave: { ...outcome, saved: false, compilationState: null } }, target);
-        consoleActions.log('error', '作者', conflict.message, error.raw);
-        return;
-      }
       const revisionConflict = error instanceof ApiError && error.status === 409;
       const sourceRejected = operation === 'save' && error instanceof ApiError && [400, 409, 422].includes(error.status);
       setDocument({ saving: false, ...(revisionConflict ? { externalChange: true } : {}), lastSave: {

@@ -42,6 +42,8 @@ pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
 
 组合项目宿主时，`MapAuthoringApi(documents, resources)` 挂载文档、目录、变量、引用替换和资源查询，另以 `MapAuthoringApi(contracts)`、`MapPublicationApi(publication)` 与 `MapPreviewInputApi(inputs)` 挂载合同、发布和输入操作。`MapPlayerApi(adapter, options)` 创建唯一的播放器队列、常驻池、Live、内容刷新和代码更新服务，返回 `Jobs/Live/Refreshes` 供组合；配方、启动参数、输入与原生位置解释来自项目适配。公共服务保存规范 JSON，不解释项目参数。适配接口位于不依赖 ASP.NET 的 `Authoring/`，公共请求位于 `Contracts/`，执行位于 Host 库的 `Player/`。`MapPreviewQuickApi(adapter, players?)` 另装配公共快速路线服务：输入日程、静态查询、推导、投影、定位、改时、条件发布与快档播放器调度位于 `Quick/`。`IPreviewQuickAdapter` 只提供语义编译结果、领域状态与输入换算、项目运行包。`IPreviewHost` 只提供宿主能力、来源及输入声明，`MapPreviewApi(host, players?)` 回报播放器能力。没有播放器适配或包体时，纯路线正常完成，画面、真实运行与代码更新入口隐藏；网页不向缺失的播放器路由轮询。项目宿主返回保存和编译回执后，状态显示编译结果和运行采用阶段。仅保存并编译时显示「运行待应用」。控制台记录编译回执以及各已保存文档的路径和修订。
 
+文档已经写盘、编译拒绝时，工具栏显示「已保存 · 编译未通过」。控制台提供原拒绝原因或编译诊断，可以基于已保存修订继续编辑和重试。编译已完成而当前文档无法应用到 Player 时，工具栏显示「运行不可用」。
+
 ## 从空工作区开始
 
 用 `Start.ps1 -Workspace <空目录>` 打开独立工作区。在 Project 中选「新建」→「作者文档」，选择「图文档」「共享子图」或「Timeline」，填写名称并创建。新建普通图自带 `start` 入口，启用「快速预览」即可运行草稿。给入口连接节点后，预览会按当前草稿重新执行。保存会同时写入图和它的变量声明。

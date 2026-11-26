@@ -169,10 +169,15 @@
 
 | 保存结果 | 必须处理的回执 |
 | --- | --- |
-| 技能内容成功 | HTTP 200，`saved:true,compilationState:"succeeded",content,compilation,preview,jobError`；`compilation` 含 `compilationKey,sourceRevision,artifactReceiptPath,reused` |
-| 仅输入闭包修改／场景方案 | HTTP 200，`saved:true,compilationState:"not-required",content,inputs,preview,job`；没有技能 `compilation` |
-| 作者格式或编译拒绝 | HTTP 422，`saved:true,content,stage,compilationState`，附 `diagnostic` 或原 `error/output/exitCode`；文件已经落盘，不能展示为“没有保存” |
-| 修订冲突 | HTTP 409；没有写盘，需重读后再编辑 |
+| 文档编译成功 | HTTP 200，`saved:true,compilationState:"succeeded",content,documents,compilation,preview`。`compilation` 含 `compilationKey,sourceRevision,artifactReceiptPath,artifactReused` |
+| 仅输入闭包修改／场景方案 | HTTP 200，`saved:true,compilationState:"not-required",content,documents,inputs,preview,job` |
+| 写盘前作者格式拒绝 | HTTP 400 或 422，`saved:false,stage:"source-rejected",compilationState:"not-started",content:null,documents:[]`，附 `diagnostic` 或 `error` |
+| 写盘后输入方案读取拒绝 | HTTP 422，`saved:true,stage:"source-rejected",compilationState:"not-required",content,documents`，附 `diagnostic` 或 `error` |
+| 写盘后编译失败 | HTTP 422，`saved:true,compilationState:"failed",content,documents`。`stage` 为 `compilation-failed`、`compilation-rejected`、`node-compilation` 或 `compilation-diagnostics`，分别携带进程输出、拒绝原因、节点身份或编译诊断报告 |
+| 编译成功后运行不可用 | HTTP 422，`saved:true,stage:"runtime-unavailable",compilationState:"succeeded",runtimeState:"unavailable",content,documents,compilation,error` |
+| 修订冲突 | HTTP 409，`code:"authoring-conflict"`。`saved:false` 时保留草稿，重读当前磁盘修订后继续编辑 |
+
+`documents[].files` 返回已保存原文。`content.files` 返回当前文档的网页投影，供前端恢复画布和保存期间继续进行的编辑。网页在 `saved:true` 时接收已保存修订，同时按回执阶段显示具体失败原因。
 
 内容刷新回执单独使用 `stage=accepted/adopted/failed/unavailable`，并提供 `statusPath`；通过 `GET /api/preview/refreshes/{id}` 继续读取原请求。只有实际载入 ACK 为 applied 才为 adopted。只改输入时，宿主更新引用本目录方案的实际输入修订后载入或提交作业；包含技能内容的保存不能直接以旧场景包自动启动新档案，回执会给出 `jobError`。
 

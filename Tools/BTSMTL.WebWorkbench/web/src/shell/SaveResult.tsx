@@ -28,15 +28,18 @@ function resultLabel(outcome: SaveOutcome): string {
   if (outcome.compilationState === 'not-requested') return outcome.runtimeState === 'pending' ? '已保存，运行未应用' : '已保存';
   if ('publicationState' in outcome && outcome.publicationState === 'failed') return '已编译，Unity 资产发布失败';
   const errors = submissionErrors(outcome);
-  if (outcome.compilationState === 'not-required')
+  if (outcome.compilationState === 'not-required') {
+    if (!outcome.ok) return '输入已保存 · 读取未通过';
     return ['输入已保存', ...errors, outcome.preview === null ? null : commandNames[outcome.preview.stage]]
       .filter(part => part !== null).join('；');
+  }
   if (outcome.compilationState === 'succeeded') {
     const compilation = outcome.compilation.artifactReused ? '已复用' : '已编译';
-    const runtime = outcome.preview === null ? '运行待应用' : previewNames[outcome.preview.stage];
+    const runtime = outcome.preview !== null ? previewNames[outcome.preview.stage]
+      : 'runtimeState' in outcome ? '运行不可用' : '运行待应用';
     return [`${compilation} · ${runtime}`, ...errors].join('；');
   }
-  return outcome.ok ? '已保存' : outcome.compilationState === 'failed' ? '编译未通过' : outcome.saved ? '已保存，尚未应用' : '保存未完成';
+  return outcome.ok ? '已保存' : outcome.compilationState === 'failed' ? '已保存 · 编译未通过' : outcome.saved ? '已保存，尚未应用' : '保存未完成';
 }
 
 function resultDetails(outcome: SaveOutcome): string {
@@ -49,7 +52,7 @@ function resultDetails(outcome: SaveOutcome): string {
   const { compilation, preview } = outcome;
   lines.push(...compilationDetails(compilation));
   if (preview === null) {
-    lines.push('本次保存的运行内容待应用');
+    if (outcome.ok) lines.push('本次保存的运行内容待应用');
     return lines.join('\n');
   }
   lines.push(`当前预览阶段：${preview.stage}（${previewNames[preview.stage]}）`);
