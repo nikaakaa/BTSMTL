@@ -16,7 +16,7 @@
 
 ## 分层与适配接口
 
-依赖只能从上往下：项目 Host → 项目适配 → BTSMTL 工作台（Host 库、Contracts、Authoring、网页）→ BTSMTL 核心。工作台源码与网页不出现项目类型名、SDK 名和项目字段名，由 DependencyGuard 在构建期检查项目名称、通用网页路由和作者字段归属。项目只经以下接口接入：
+依赖只能从上往下：项目 Host → 项目适配 → BTSMTL 工作台（Host 库、Contracts、Authoring、网页）→ BTSMTL 核心。项目用 `ProjectReference` 引用 [BTSMTL.WebWorkbench.csproj](BTSMTL.WebWorkbench.csproj)，从 `WorkbenchApplication.Create` 建立 Host，再挂载实际需要的作者、资源或预览接口。工作台源码与网页不出现项目类型名、SDK 名和项目字段名，由 DependencyGuard 在构建期检查项目名称、通用网页路由和作者字段归属。项目只经以下接口接入：
 
 | 接口 | 所在工程 | 项目提供 | 工作台挂载 |
 | --- | --- | --- | --- |
@@ -324,7 +324,7 @@ JPEG 的来源 SDK 帧与当前分页帧一致时，叠加使用分页中的姿�
 | `GET /api/resources/animations` | 无；Host 需配置 AnimationLibrary | `AnimationLibrary` 正式清单与内容 SHA256 |
 | `GET /api/resources/animations/file/{hash}` | 清单实际哈希；先读取清单 | glb，支持 Range 和 ETag |
 
-宿主扩展的 HTTP 接口与 Live 命令由宿主自行登记和记录，不进入本表。网页扩展在宿主构建时经 `BTSMTL_WORKBENCH_EXTENSIONS` 组合，入口模块默认导出 `WorkbenchExtension`（停靠面板、画面工具），只经 `@btsmtl/workbench`（[src/sdk.ts](web/src/sdk.ts)）使用工作台。扩展命令走同一个 Live `/commands`（`playerService.hostCommand`），回执附加字段原样保留给扩展解析；Player 状态附加字段在 `rawJson` 中。
+宿主扩展的 HTTP 接口与 Live 命令由宿主自行登记和记录，不进入本表。网页扩展在宿主构建时经 `BTSMTL_WORKBENCH_EXTENSIONS` 组合，入口模块默认导出 `WorkbenchExtension`（停靠面板、画面工具），只经 `@btsmtl/workbench`（[src/sdk.ts](web/src/sdk.ts)）使用工作台。通过源码包的 `web/tsconfig.extension.json` 取得 SDK 的 TypeScript 配置，运行和构建步骤见[网页扩展示例](README.md#接入网页扩展)。扩展命令走同一个 Live `/commands`（`playerService.hostCommand`），回执附加字段原样保留给扩展解析；Player 状态附加字段在 `rawJson` 中。
 
 `WS /api/preview/live/{id}/player?token=...` 是 Native Player 的回连入口，供宿主启动的 Player 使用，UI 使用 `/view`，不持有或转发该 token。
 

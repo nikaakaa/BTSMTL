@@ -92,6 +92,19 @@ pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
 | `src/ui/` | 基础控件、组件头、空状态、身份折叠、虚拟列表 |
 | `src/workers/` | 记录查询与格式化的 Worker |
 
+## 接入网页扩展
+
+[文档信息面板](Examples/Extensions/DocumentInfoPanel.tsx) 使用 `@btsmtl/workbench` 读取当前作者文档，显示文档名与保存修订。要运行示例，在解压目录的 PowerShell 中执行以下命令。
+
+```powershell
+$env:BTSMTL_WORKBENCH_EXTENSIONS = (Resolve-Path './Tools/BTSMTL.WebWorkbench/Examples/Extensions/DocumentInfoPanel.tsx').Path
+pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
+```
+
+在工具栏选择「布局」→「文档信息」，再从 Project 切换作者文档。面板随当前文档更新，保存后显示新的修订。
+
+编写自己的扩展时，复制[扩展的 TypeScript 配置](Examples/Extensions/tsconfig.json)，将 `extends` 指向源码包中 [web/tsconfig.extension.json](web/tsconfig.extension.json)，并在 `include` 中列出扩展源文件。依赖安装完成后，从 `web/` 目录运行 `npm exec -- tsc --noEmit -p ../Examples/Extensions/tsconfig.json` 可检查示例扩展。项目构建将 `-p` 后的路径换成自己的配置，通过 `BTSMTL_WORKBENCH_EXTENSIONS` 传入以分号分隔的绝对入口路径。每个入口默认导出一个 `WorkbenchExtension`。
+
 ## 面板
 
 | 类型 id | 标题 | 内容 |
