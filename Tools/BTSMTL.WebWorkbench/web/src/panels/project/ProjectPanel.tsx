@@ -120,11 +120,15 @@ export function ProjectPanel() {
   const elements = useAuthoringElements(projectTools && author && composition);
   const byKey = useMemo(() => new Map(nodes.map(node => [node.key, node])), [nodes]);
 
+  const pickingId = picking?.id;
+  useEffect(() => {
+    if (pickingId !== undefined) setSearch('');
+  }, [pickingId]);
+
   // 浏览引用字段时展开到当前值并选中它。
   const pickingValue = picking === null ? null : referenceValueKey(picking.value);
   useEffect(() => {
     if (picking === null) return;
-    setSearch('');
     const hit = nodes.find(node => node.entry?.kind === 'catalog' && matchesReferenceChoice(node.entry.choice, picking));
     const ancestors: string[] = [];
     for (let key = hit ? parents.get(hit.key) : undefined; key !== undefined; key = parents.get(key)) ancestors.push(key);
@@ -132,7 +136,7 @@ export function ProjectPanel() {
     setSelected(hit?.key ?? null);
     if (hit) setCurrent(ancestors[0] ?? hit.key);
     else if (roots.length) setCurrent(roots[0].key);
-  }, [picking?.id, pickingValue, picking?.configuration, nodes]);
+  }, [pickingId, pickingValue, picking?.configuration, nodes]);
 
   const perform = async (action: () => Promise<void>) => {
     setFailure(null);

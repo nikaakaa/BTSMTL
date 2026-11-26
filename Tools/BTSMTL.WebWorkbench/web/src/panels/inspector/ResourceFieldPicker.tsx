@@ -53,17 +53,18 @@ function AdapterFieldPicker({ id, label, metadata, value, configuration, onChoos
   const scope = useResourceScope(scopeValue);
   const catalog = useAdapterCatalog();
   const context = scope.kind === 'ready' ? scope.scope.context : '';
+  const metadataReason = metadata.availability.available ? null : metadata.availability.reason;
   const scopeReason = scope.kind === 'loading' ? '正在读取实际执行 Scope。' : scope.kind === 'unavailable' ? scope.reason : null;
   const makeChoice = (item: Pick<AdapterCatalogItem, 'value' | 'display' | 'adapter' | 'context'>, conflict: string | null) =>
     resourceReferenceChoice({ ...item, domain: metadata.domain }, conflict);
   const choices = useMemo<ReferenceCatalog<ResourceReferenceChoice>>(() => {
-    if (!metadata.availability.available) return { kind: 'unavailable', reason: metadata.availability.reason };
+    if (metadataReason !== null) return { kind: 'unavailable', reason: metadataReason };
     if (catalog.kind === 'failed') return { kind: 'unavailable', reason: catalog.failure.text };
     if (catalog.kind !== 'ready') return { kind: 'unavailable', reason: '正在读取正式适配者目录。' };
     if (scopeReason !== null && (metadata.selection === 'mapped' || scopeValue !== null))
       return { kind: 'unavailable', reason: scopeReason };
     return resourceCatalogChoices(catalog.snapshot, metadata.domain, context);
-  }, [catalog, context, metadata.availability, metadata.domain, metadata.selection, scopeReason, scopeValue]);
+  }, [catalog, context, metadataReason, metadata.domain, metadata.selection, scopeReason, scopeValue]);
   const objects: ResourceObjectFieldSelection | undefined = metadata.selection === 'asset' && metadata.objectType !== null && scope.kind === 'ready'
     ? { kind: 'available', scope: { adapter: scope.scope.adapter, context: scope.scope.context,
       domain: metadata.domain, objectType: metadata.objectType }, valueMember: 'value',
