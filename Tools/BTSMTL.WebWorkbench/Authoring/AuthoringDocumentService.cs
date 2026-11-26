@@ -106,7 +106,7 @@ public sealed class AuthoringDocumentService
     public async Task<JObject> Save(AuthoringDocumentEditingView request)
     {
         AuthoringDocumentWrite[] writes = Adapter.PrepareSave(Workspace, Writes(request), await m_Documents.Read(), request);
-        return View(await m_Documents.Save(writes, Reads(request)), writes);
+        return DocumentReceipts(await m_Documents.Save(writes, Reads(request)), writes);
     }
 
     public async Task<JObject> Save(AuthoringDocumentEditingView request,
@@ -116,7 +116,7 @@ public sealed class AuthoringDocumentService
         IReadOnlyList<AuthoringDocumentWrite> writes = Writes(request);
         IReadOnlyList<AuthoringDocumentSnapshot> documents = await m_Documents.Save(writes, Reads(request),
             (captured, view, requested) => writes = plan(captured, view, requested));
-        return View(documents, writes);
+        return DocumentReceipts(documents, writes);
     }
 
     public async Task<JObject> Variables(string ownerId, AuthoringDocumentEditingView request)
@@ -180,14 +180,20 @@ public sealed class AuthoringDocumentService
 
     public string DirectoryPath(string documentPath) => Path.GetFullPath(Path.Combine(m_Documents.Workspace, documentPath));
 
-    JObject View(IReadOnlyList<AuthoringDocumentSnapshot> documents, IReadOnlyList<AuthoringDocumentWrite> writes) => new()
+    JObject View(IReadOnlyList<AuthoringDocumentSnapshot> documents, IReadOnlyList<AuthoringDocumentWrite> writes)
     {
-        ["success"] = true,
-        ["documents"] = new JArray(documents.Where(document => writes.Any(write =>
-                string.Equals(write.DirectoryPath, document.DirectoryPath, StringComparison.OrdinalIgnoreCase)))
-            .Select(document => Describe(document, true))),
-        ["elements"] = Elements(documents, null)
-    };
+        JObject view = DocumentReceipts(documents, writes);
+        view["elements"] = Elements(documents, null);
+        return view;
+    }
+
+    JObject DocumentReceipts(IReadOnlyList<AuthoringDocumentSnapshot> documents, IReadOnlyList<AuthoringDocumentWrite> writes)
+    {
+        var written = writes.Select(write => write.DirectoryPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return new JObject { ["success"] = true,
+            ["documents"] = new JArray(documents.Where(document => written.Contains(document.DirectoryPath))
+                .Select(document => Describe(document, true))) };
+    }
 
     public JArray Elements(IReadOnlyList<AuthoringDocumentSnapshot> documents, string? kind) =>
         new(m_Documents.Elements(documents).Where(element => kind == null || element.Kind == kind).Select(Describe));

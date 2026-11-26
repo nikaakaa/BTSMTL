@@ -482,7 +482,7 @@ export type DocumentExportKind = DocumentExport['kind'];
 export interface CompiledDocumentSaveResult {
   saved: true;
   compilationState: 'succeeded';
-  content: Pick<AuthoringSnapshot, 'files'>;
+  content: Pick<AuthoringSnapshot, 'files'> | null;
   documents: WorkspaceDocumentSnapshot[];
   compilation: CompilationReport;
   preview: PlayerContentRefreshReceipt | null;
@@ -494,7 +494,8 @@ const readSaved = (value: unknown, path = 'DocumentSave.saved'): true => {
   return value;
 };
 const readSaveProjection = object({ files: readAuthoringFileMap });
-const savedContentFields = { saved: readSaved, content: readSaveProjection, documents: array(readWorkspaceDocumentSnapshot) };
+const saveReceiptFields = { content: nullable(readSaveProjection), documents: array(readWorkspaceDocumentSnapshot) };
+const savedContentFields = { saved: readSaved, ...saveReceiptFields };
 const readInputSaveResult = object({
   ...savedContentFields, compilationState: choice('not-required'),
   inputs: array(object({ planId: text, path: text, revision: text })),
@@ -589,14 +590,7 @@ const readSkillFormatError = object({
 const readSavedContent = object(savedContentFields);
 const readCompilerFailure = object({ exitCode: number, output: text, error: text, outputPath: text, errorPath: text });
 
-function readSaveReceipt(value: unknown) {
-  const receipt = object({ saved: boolean, content: nullable(readSaveProjection), documents: array(readWorkspaceDocumentSnapshot) })(value);
-  if (receipt.saved && receipt.content !== null)
-    return { ...receipt, saved: true as const, content: receipt.content };
-  if (!receipt.saved && receipt.content === null)
-    return { ...receipt, saved: false as const, content: null };
-  throw new Error('DocumentSave.saved 与 content 不一致');
-}
+const readSaveReceipt = object({ saved: boolean, ...saveReceiptFields });
 
 const readDocumentSaveConflict = (value: unknown) => ({
   ...readSaveReceipt(value), ...object({ code: text, message: text })(value),

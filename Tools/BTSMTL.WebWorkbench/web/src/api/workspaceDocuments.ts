@@ -47,8 +47,9 @@ const readChange = object({ documentPath: text, revision: text, document: option
 export type WorkspaceDocumentChange = ReturnType<typeof readChange>;
 const readChanges = object({ success: boolean, changes: array(readChange) });
 const readElements = object({ success: boolean, elements: readWorkspaceDocumentElements });
-export const readWorkspaceDocumentView = object({ success: boolean, documents: array(readWorkspaceDocumentSnapshot), elements: readWorkspaceDocumentElements });
-const readView = readWorkspaceDocumentView;
+const documentReceiptFields = { success: boolean, documents: array(readWorkspaceDocumentSnapshot) };
+const readSave = object(documentReceiptFields);
+export const readWorkspaceDocumentView = object({ ...documentReceiptFields, elements: readWorkspaceDocumentElements });
 const readEditingView = object({
   writes: array(object({ kind: choice(...workspaceDocumentKinds), documentPath: text, expectedRevision: text, files: readFiles,
     deleted: optional(boolean) })),
@@ -77,10 +78,10 @@ export const workspaceDocumentsApi = {
   elements: (kind?: WorkspaceDocumentElement['kind'], signal?: AbortSignal) =>
     getJson<unknown>(`/api/authoring/documents/elements${query({ kind })}`, signal).then(value => readElements(value).elements),
   editingView: (editingView: WorkspaceEditingView, signal?: AbortSignal) =>
-    postJson<unknown>('/api/authoring/documents/editing-view', editingView, signal).then(value => readView(value)),
+    postJson<unknown>('/api/authoring/documents/editing-view', editingView, signal).then(value => readWorkspaceDocumentView(value)),
   save: (editingView: Pick<WorkspaceEditingView, 'writes' | 'reads'> & Partial<Omit<WorkspaceEditingView, 'writes' | 'reads'>>,
     macroInterface: MacroInterfaceEdit | null = null) =>
     (macroInterface === null ? putJson<unknown>('/api/authoring/documents', editingView)
       : putJson<unknown>('/api/authoring/documents/macro-interface', { editingView, ...macroInterface }))
-      .then(value => readView(value)),
+      .then(value => readSave(value)),
 };

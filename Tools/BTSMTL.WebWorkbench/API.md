@@ -109,7 +109,7 @@
 | `POST /api/authoring/documents/changes?wait=20` | 不重复的 `[{documentPath, revision, includeContent?}]` | 返回 `{success, changes:[{documentPath, revision, document?}]}`，只列发生变化的文档；`includeContent` 为真时附现存文档的原文，修订为空字符串表示文档缺失，等待到期无变化返回空数组 |
 | `GET /api/authoring/documents/elements` | `kind?` | 文档种类的正式模板 |
 | `POST /api/authoring/documents/editing-view` | `editingView` | 按编辑视图解析后的文档快照，不写盘 |
-| `PUT /api/authoring/documents` | `editingView` | 只保存作者文档；修订冲突拒绝 |
+| `PUT /api/authoring/documents` | `editingView` | 保存作者文档，返回 `{success,documents}`；修订冲突拒绝 |
 | `POST /api/authoring/documents/apply?documentPath=` | `{editingView,preview?,job?}` | 保存并调用对应内容的编译，按需刷新 Live 或提交作业，见下文 |
 | `POST /api/authoring/documents/document?documentPath=` | `{offset?,limit?,graphId?,editingView?}` | 文档的图与引用关系，不要求先创建运行 |
 | `GET /api/authoring/documents/creation-options` | 无 | 创建类型、根类型、正式初始 configuration 与语义角色 |
@@ -165,7 +165,7 @@
 
 ### 保存、编译与采用
 
-`documents/apply` 的请求为 `{editingView,preview?,job?}`：`editingView.writes` 只需包含本次修改的文档，每份带读取时的 `expectedRevision`；可选 `preview` 为 `{requestId,liveId,projectParameters,channels}`；`projectParameters` 由适配解释；可选 `job` 是下文完整 `StartPlayerJobRequest`。
+`editingView.writes` 包含新建、修改和删除的文档。新建和修改发送完整文件，已存在的文档带读取时的 `expectedRevision`。`reads` 登记已打开文档的修订，提交事务按该修订核对磁盘。当前文档无修改时，可以通过读修订直接编译。`documents/apply` 接收 `{editingView,preview?,job?}`。可选 `preview` 为 `{requestId,liveId,projectParameters,channels}`，项目参数由适配解释。可选 `job` 使用完整的 `StartPlayerJobRequest`。
 
 | 保存结果 | 必须处理的回执 |
 | --- | --- |
@@ -177,7 +177,7 @@
 | 编译成功后运行不可用 | HTTP 422，`saved:true,stage:"runtime-unavailable",compilationState:"succeeded",runtimeState:"unavailable",content,documents,compilation,error` |
 | 修订冲突 | HTTP 409，`code:"authoring-conflict"`。`saved:false` 时保留草稿，重读当前磁盘修订后继续编辑 |
 
-`documents[].files` 返回已保存原文。`content.files` 返回当前文档的网页投影，供前端恢复画布和保存期间继续进行的编辑。网页在 `saved:true` 时接收已保存修订，同时按回执阶段显示具体失败原因。
+`documents[].files` 返回本次写入的文档原文，包括宿主因接口修改而更新的调用方。当前文档写入后，`content.files` 提供网页投影。当前文档仅以读修订参与编译时，`content` 为 `null`。网页在 `saved:true` 时接收已保存修订，同时按回执阶段显示具体失败原因。
 
 内容刷新回执单独使用 `stage=accepted/adopted/failed/unavailable`，并提供 `statusPath`；通过 `GET /api/preview/refreshes/{id}` 继续读取原请求。只有实际载入 ACK 为 applied 才为 adopted。只改输入时，宿主更新引用本目录方案的实际输入修订后载入或提交作业；包含技能内容的保存不能直接以旧场景包自动启动新档案，回执会给出 `jobError`。
 

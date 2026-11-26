@@ -952,21 +952,9 @@ export const authoringActions = {
     updateScope(query, { source });
   },
 
-  // 查询只带有改动、新建或删除的文档；未改动的只报修订，由宿主读盘（与原样写入等价）。
-  // 保存要逐文档回执，传 full 带上全部已打开文档。
-  editingView(full = false): AuthoringEditingView {
+  editingView(): AuthoringEditingView {
     const state = get();
-    const scene = selectedScene(useWorkbench.getState());
-    const writes = Object.entries(state.documents)
-      .filter(([, document]) => full || document.revision === null || documentDeleted(document) || isDocumentDirty(document))
-      .map(([path, document]) => documentWrite(path, document));
-    return {
-      writes,
-      reads: Object.entries(state.documents).flatMap(([documentPath, document]) =>
-        document.revision !== null ? [{ documentPath, revision: document.revision }] : []),
-      execution: state.execution,
-      ...(scene === undefined ? {} : { scene }),
-    };
+    return editingViewFor(state, pendingDrafts(state.documents));
   },
 
   async save(request: 'save' | 'compile' | 'apply' | 'inputs' | MacroInterfaceEdit = 'save', inputSource?: RunSource,
@@ -993,14 +981,10 @@ export const authoringActions = {
       consoleActions.error('变量保存', error);
       return;
     }
-    const editingView = authoringActions.editingView(true);
+    const drafts = pendingDrafts(documents);
+    const editingView = editingViewFor(current, drafts);
+    const submittedFiles = new Map(drafts.map(({ write, files }) => [write.documentPath, files]));
     const apply = operation === 'apply';
-    const submittedDocuments = new Map(editingView.writes.map(write => {
-      const document = documents[write.documentPath];
-      return [write.documentPath, { revision: document.revision,
-        files: workingFiles(document.files, document, document.rootFile),
-        history: new Set([...document.undo, ...document.redo]) }] as const;
-    }));
     previewController?.abort();
     const controller = previewController = new AbortController();
     const viewport = useWorkbench.getState().playerViewport;
@@ -1008,62 +992,72 @@ export const authoringActions = {
     setDocument({ saving: true, inputRevision: { kind: 'catalog' }, saveRun: null }, target);
     const accept = (receipts: WorkspaceDocumentSnapshot[], content: Pick<AuthoringSnapshot, 'files'> | null, lastSave: SaveOutcome) => {
       const received = new Map(receipts.map(document => [document.documentPath, document]));
-      if (!received.has(target.documentPath) && !editingView.writes.some(write => write.deleted && write.documentPath === target.documentPath))
-        throw new Error(`保存回执没有返回当前文档 ${target.documentPath}。`);
+      const missing = editingView.writes.find(write => !write.deleted && !received.has(write.documentPath));
+      if (missing !== undefined) throw new Error(`保存回执没有返回文档 ${missing.documentPath}。`);
       const currentScene = JSON.stringify(scene) === JSON.stringify(selectedScene(useWorkbench.getState()));
       const previousDocuments = useAuthoring.getState().documents;
-      const documents = { ...previousDocuments };
-      const savedFiles = new Map(receipts.flatMap(receipt => {
-        const submitted = submittedDocuments.get(receipt.documentPath);
-        if (submitted === undefined) return [];
-        const projected = receipt.documentPath === target.documentPath && content !== null ? content.files : submitted.files;
+      const nextDocuments = { ...previousDocuments };
+      const saved = new Map(receipts.flatMap(receipt => {
+        const path = receipt.documentPath;
+        const before = documents[path];
+        if (before === undefined || previousDocuments[path] === undefined) return [];
+        const submitted = submittedFiles.get(path) ?? before.files;
+        const projected = path === target.documentPath && content !== null ? content.files : submitted;
         const files = macroInterface === null && usesGraphModels(receipt) ? savedTimelineFiles(projected, receipt.files) : receipt.files;
-        return [[receipt.documentPath, files] as const];
+        return [[path, { receipt, files, submitted }] as const];
       }));
-      for (const receipt of receipts) {
-        const submitted = submittedDocuments.get(receipt.documentPath);
-        const current = documents[receipt.documentPath];
-        if (submitted === undefined) {
-          if (current !== undefined && current.revision !== receipt.revision)
-            documents[receipt.documentPath] = { ...current, externalChange: true };
+      for (const [path, current] of Object.entries(previousDocuments)) {
+        const before = documents[path];
+        if (before === undefined) {
+          const receipt = received.get(path);
+          if (receipt !== undefined && current.revision !== receipt.revision)
+            nextDocuments[path] = { ...current, externalChange: true };
           continue;
         }
-        const selected = receipt.documentPath === target.documentPath;
-        const files = savedFiles.get(receipt.documentPath)!;
-        const rebase = (document: Pick<Snapshot, 'edited' | 'removed' | 'addedPorts'>) =>
-          rebaseSavedEdits(current.files, submitted.files, files, document, current.rootFile);
-        const history = (items: Snapshot[]) => items.filter(item => !submitted.history.has(item)).map(item => {
+        const change = saved.get(path);
+        if (change === undefined && current.undo.length === 0 && current.redo.length === 0) continue;
+        const submittedHistory = new Set([...before.undo, ...before.redo]);
+        const history = (items: Snapshot[]) => items.filter(item => !submittedHistory.has(item)).map(item => {
           const owner = item.owner.documentPath;
-          const files = savedFiles.get(owner);
-          return files === undefined ? item : { ...item, ...rebaseSavedEdits(previousDocuments[owner].files,
-            submittedDocuments.get(owner)!.files, files, item, previousDocuments[owner].rootFile) };
+          const updated = saved.get(owner);
+          return updated === undefined ? item : { ...item, ...rebaseSavedEdits(previousDocuments[owner].files,
+            updated.submitted, updated.files, item, previousDocuments[owner].rootFile) };
         });
-        documents[receipt.documentPath] = {
+        const undo = history(current.undo);
+        const redo = history(current.redo);
+        if (change === undefined) {
+          nextDocuments[path] = { ...current, undo, redo };
+          continue;
+        }
+        const { receipt, files, submitted } = change;
+        nextDocuments[path] = {
           ...current, kind: receipt.kind, rootFile: receipt.rootFile, identity: receipt.identity, authoringType: receipt.authoringType ?? null, revision: receipt.revision,
           sourceIdentity: receipt.sourceIdentity, contentDomain: receipt.contentDomain, roles: receipt.roles, name: receipt.name,
           draftPreviewEntry: undefined, sourceRevision: null, documentRevision: null, files, sourceFiles: receipt.files, variables: null,
-          ...rebase(current), externalChange: false,
-          undo: history(current.undo), redo: history(current.redo), version: current.version + 1,
-          ...(selected ? { saving: false, lastSave: currentScene ? lastSave : { ...lastSave,
-            message: `${lastSave.message}；此回执对应保存时场景 ${scene?.path ?? '未选择'}，当前场景选择已改变` } } : { lastSave: null }),
+          ...rebaseSavedEdits(current.files, submitted, files, current, current.rootFile), externalChange: false,
+          undo, redo, version: current.version + 1, lastSave: null,
         };
       }
       // 已删除的文档没有回执；保存后仍处于删除状态的从网页移除。
-      const deleted = editingView.writes.filter(write => write.deleted && documents[write.documentPath] !== undefined &&
-        documentDeleted(documents[write.documentPath])).map(write => write.documentPath);
-      for (const path of deleted) delete documents[path];
+      const deleted = editingView.writes.filter(write => write.deleted && nextDocuments[write.documentPath] !== undefined &&
+        documentDeleted(nextDocuments[write.documentPath])).map(write => write.documentPath);
+      for (const path of deleted) delete nextDocuments[path];
+      const selected = nextDocuments[target.documentPath];
+      if (selected !== undefined) nextDocuments[target.documentPath] = { ...selected, saving: false,
+        lastSave: currentScene ? lastSave : { ...lastSave,
+          message: `${lastSave.message}。此回执对应保存时场景 ${scene?.path ?? '未选择'}，当前场景选择已改变` } };
       const state = useAuthoring.getState();
       const closed = state.target !== null && deleted.includes(state.target.documentPath);
       const directory = state.directory?.filter(document => !deleted.includes(document.documentPath))
         .map(document => received.get(document.documentPath) ?? document) ?? null;
-      set({ documents, directory, ...(closed ? { target: null } : {}) });
+      set({ documents: nextDocuments, directory, ...(closed ? { target: null } : {}) });
       if (closed) {
         loadController?.abort();
         useWorkbench.setState({ graphRequest: null, timelineRequest: null });
         selectionActions.select(null);
       }
       if (closed || (state.target !== null && received.has(state.target.documentPath))) publishDocument();
-      if (deleted.length !== 0 || receipts.some(document => submittedDocuments.get(document.documentPath)?.revision === null))
+      if (deleted.length !== 0 || receipts.some(document => documents[document.documentPath]?.revision === null))
         void authoringActions.listDocuments();
       return isActiveTarget(target) && currentScene && !controller.signal.aborted;
     };
@@ -1567,11 +1561,30 @@ function savedTimelineFiles(projected: Record<string, string>, saved: Record<str
 export const documentDeleted = (document: Pick<AuthoringDocument, 'rootFile' | 'removed'>) =>
   document.rootFile !== null && document.removed.includes(document.rootFile);
 
-function documentWrite(documentPath: string, document: AuthoringDocument): WorkspaceDocumentWrite {
+function pendingDrafts(documents: Readonly<Record<string, AuthoringDocument>>) {
+  return Object.entries(documents).filter(([, document]) => document.revision === null || isDocumentDirty(document))
+    .map(([path, document]) => {
+      const files = workingFiles(document.files, document, document.rootFile);
+      return { files, write: documentWrite(path, document, files) };
+    });
+}
+
+function editingViewFor(state: Pick<ReturnType<typeof get>, 'documents' | 'execution'>, drafts: ReturnType<typeof pendingDrafts>): AuthoringEditingView {
+  const scene = selectedScene(useWorkbench.getState());
+  return {
+    writes: drafts.map(({ write }) => write),
+    reads: Object.entries(state.documents).flatMap(([documentPath, document]) =>
+      document.revision !== null ? [{ documentPath, revision: document.revision }] : []),
+    execution: state.execution,
+    ...(scene === undefined ? {} : { scene }),
+  };
+}
+
+function documentWrite(documentPath: string, document: AuthoringDocument, projected?: Record<string, string>): WorkspaceDocumentWrite {
   if (documentDeleted(document))
     return { kind: document.kind, documentPath, expectedRevision: document.revision ?? '', files: {}, deleted: true };
   const files = { ...document.sourceFiles };
-  for (const [path, content] of Object.entries(workingFiles(document.files, document, document.rootFile)))
+  for (const [path, content] of Object.entries(projected ?? workingFiles(document.files, document, document.rootFile)))
     if (content !== document.files[path]) files[path] = content;
   for (const path of document.removed) delete files[path];
   return { kind: document.kind, documentPath, expectedRevision: document.revision ?? '', files };
