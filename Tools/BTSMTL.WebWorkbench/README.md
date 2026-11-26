@@ -2,6 +2,16 @@
 
 独立工作台在浏览器中读写本机的 BTSMTL 图、共享子图、Timeline 和变量声明。它用内置 Float32 运行时执行普通图入口，也能随时间游标显示 Timeline 片段图和标记图的端口结果。项目宿主可在同一工作台接入项目节点、FSM、资源、发布与 Player。前后端接入方式见[接口说明](API.md)。
 
+## 独立源码包
+
+在开发仓库中可按提交导出独立版源码。Git 读取指定提交，.NET SDK 求出独立宿主的项目引用和编译输入。导出包含网页、文档、示例、许可和 `SOURCE_REVISION`。启动脚本从 NuGet 和 npm 按项目配置安装依赖。
+
+```powershell
+./Tools/BTSMTL.WebWorkbench/ExportSource.ps1 -OutputPath ./.codex/tmp/BTSMTL-WebWorkbench-Source.zip
+```
+
+`-Revision` 可选择提交或标签，默认使用 `HEAD`。解压后按包内 README 启动即可。
+
 ## 环境
 
 - .NET 8 SDK 与运行时。
