@@ -164,7 +164,8 @@ static class StandaloneMacroAuthoring
             foreach (string file in StandaloneAuthoring.GraphFiles(owner.Kind, owner.Files.Keys))
             {
                 JObject graph = owner.Read(file);
-                var calls = CallNodes(graph).Where(node => (string?)node[BtsmtlGraphDocumentNode.CalleeMember] == target.Identity)
+                var calls = StandaloneSharedGraphs.CallNodes(graph)
+                    .Where(node => (string?)node[BtsmtlGraphDocumentNode.CalleeMember] == target.Identity)
                     .Select(node => (string)node["UID"]!).ToHashSet(StringComparer.Ordinal);
                 if (calls.Count == 0)
                     continue;
@@ -181,9 +182,6 @@ static class StandaloneMacroAuthoring
                 yield return (owner, files);
         }
     }
-
-    public static IEnumerable<JObject> CallNodes(JObject graph) =>
-        Nodes(graph).Where(node => (string?)node["type"] == CallType);
 
     static IEnumerable<JObject> Nodes(JObject graph) => ((JArray)graph["allNodes"]!).Cast<JObject>();
     static JObject Anchor(JObject graph, string type) => Nodes(graph).Single(node => (string?)node["type"] == type);

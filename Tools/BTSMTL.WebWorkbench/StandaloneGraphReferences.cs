@@ -9,7 +9,7 @@ static class StandaloneGraphReferences
     public static IEnumerable<JObject> Referrers(IReadOnlyList<AuthoringDocumentSnapshot> workspace, string identity)
     {
         foreach (var (owner, file, graph) in Graphs(workspace))
-            foreach (JObject call in StandaloneMacroAuthoring.CallNodes(graph))
+            foreach (JObject call in StandaloneSharedGraphs.CallNodes(graph))
             {
                 JToken? reference = call[BtsmtlGraphDocumentNode.CalleeMember];
                 if ((string?)reference != identity)
@@ -58,7 +58,7 @@ static class StandaloneGraphReferences
                 throw new ArgumentException($"变量声明「{variableOwner}」仍由「{owner.DocumentPath}/{file}」使用。");
             if (shared.Count == 0)
                 continue;
-            foreach (JObject call in StandaloneMacroAuthoring.CallNodes(graph))
+            foreach (JObject call in StandaloneSharedGraphs.CallNodes(graph))
             {
                 string? target = (string?)call[BtsmtlGraphDocumentNode.CalleeMember];
                 if (target is not null && shared.Contains(target))

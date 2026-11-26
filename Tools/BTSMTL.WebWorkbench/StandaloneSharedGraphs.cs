@@ -1,6 +1,7 @@
 using BTSMTL.Authoring.Graph;
 using BTSMTL.Authoring.Workspace;
 using BTSMTL.Compilation;
+using Newtonsoft.Json.Linq;
 
 namespace BTSMTL.WebWorkbench;
 
@@ -15,6 +16,10 @@ sealed class StandaloneSharedGraphs(IReadOnlyList<AuthoringDocumentSnapshot> wor
     public static bool IsShared(AuthoringDocumentSnapshot document) =>
         document.Kind == AuthoringDocumentKind.Graph && document.ContentDomain == "macro" &&
         (string?)document.Root["Ownership"] == "Shared";
+
+    public static IEnumerable<JObject> CallNodes(JObject graph) =>
+        ((JArray)graph["allNodes"]!).Cast<JObject>().Where(node =>
+            BtsmtlGraphDocumentViews.MacroNodeRole((string)node["type"]!) == CompileNodeRole.MacroCall);
 
     public IEnumerable<AuthoringDocumentSnapshot> Documents => m_Owners.Values;
 
@@ -43,7 +48,7 @@ sealed class StandaloneSharedGraphs(IReadOnlyList<AuthoringDocumentSnapshot> wor
     public HashSet<string> TransitiveCallers(string target)
     {
         var callersByTarget = Documents
-            .SelectMany(owner => StandaloneMacroAuthoring.CallNodes(owner.Root)
+            .SelectMany(owner => CallNodes(owner.Root)
                 .Select(node => (Caller: owner.Identity, Target: (string?)node[BtsmtlGraphDocumentNode.CalleeMember])))
             .Where(link => link.Target is not null)
             .ToLookup(link => link.Target!, link => link.Caller, StringComparer.Ordinal);
