@@ -22,6 +22,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', 'BTSMTL_WORKBENCH_');
   const entries = (env.BTSMTL_WORKBENCH_EXTENSIONS ?? '').split(';').map(item => item.trim()).filter(Boolean);
   return {
+    tsconfig: './tsconfig.json',
     plugins: [react(), hostExtensions(entries)],
     resolve: {
       alias: { '@btsmtl/workbench': '/src/sdk.ts' },
