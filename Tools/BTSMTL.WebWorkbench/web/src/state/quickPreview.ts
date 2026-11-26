@@ -40,10 +40,13 @@ export interface QuickPreviewState {
   documents: PreviewQuickDescription['documents'];
 }
 
-export const quickJobCancellable = (job: Job) => job.kind === 'starting' || job.kind === 'running' ||
-  (job.kind === 'settled' && job.reply.data?.stage === 'ready') ||
-  ((job.kind === 'failed' || job.kind === 'cancel-failed') && job.reply !== null &&
-    (!job.reply.data.completed || job.reply.data.stage === 'ready' || job.reply.data.cleanupErrors.length > 0));
+export const quickJobCancellable = (job: Job) => {
+  if (job.kind === 'starting' || job.kind === 'running') return true;
+  if (job.kind !== 'settled' && job.kind !== 'failed' && job.kind !== 'cancel-failed') return false;
+  const status = job.reply?.data;
+  return status != null &&
+    (!status.completed || (status.stage === 'ready' && status.player !== null) || status.cleanupErrors.length > 0);
+};
 
 const quickStageText: Record<string, string> = { planning: '正在生成', loading: '正在加载画面', ready: '画面就绪' };
 

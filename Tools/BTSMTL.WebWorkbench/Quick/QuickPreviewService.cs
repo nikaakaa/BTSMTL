@@ -426,7 +426,7 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
     // 已发送的载入等到原命令完成。只有无法确认采用结果时才释放播放器。
     async Task Cancel(QuickJob job)
     {
-        if (job.Status.Stage is "cancelled" or "failed")
+        if (job.Status is { Stage: "cancelled" or "failed" } or { Stage: "ready", Player: null })
             return;
         job.Update(status => status with { CancellationRequested = true });
         job.CancelSource.Cancel();

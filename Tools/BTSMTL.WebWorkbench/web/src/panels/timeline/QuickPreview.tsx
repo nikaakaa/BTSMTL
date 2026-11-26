@@ -375,7 +375,7 @@ export function QuickGraphRoute({ graph }: { graph: AuthoringGraph }) {
   const stale = useWorkbench(quickPlanStale);
   const seconds = useWorkbench(state => state.quickPreview.seconds);
   const name = useQuickName();
-  if (plan === null) return null;
+  if (plan === null || plan.sourceType === 'graphExecution') return null;
   const segments = plan.segments.filter(segment => segment.stateSource?.documentPath === graph.owner && segment.stateSource.graphId === graph.id && segment.start <= seconds && seconds < segment.end);
   return <PanelBar wrap><strong>快速预览{stale ? '（内容已变化）' : ''}</strong>{segments.length ? segments.map((segment, index) =>
     <Button key={index} variant="ghost" tip={`播放区间 ${segment.start}–${segment.end} ${unitName(plan.clock.unit)}；${segment.conditionDependencies.map(item => `${item.label}：${item.written ? '依赖条件写入' : '未写入，按默认值'}`).join('；')}`}
