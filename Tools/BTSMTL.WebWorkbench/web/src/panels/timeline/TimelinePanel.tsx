@@ -38,7 +38,7 @@ import { useActorsReceivedInput, useReceivedInput, type ReceivedInput, type Rece
 import { archive } from '../../state/archive';
 import { cachedFrame } from '../../state/frames';
 import { animationReferenceKind, readAnimationDrop, useAnimationLibrary } from '../../state/resources';
-import { acceptsReferenceDrag, readReferenceDrop } from '../../state/referenceSelection';
+import { acceptsReferenceDrag, readReferenceDrop, type ReferenceCatalog } from '../../state/referenceSelection';
 import { useTimelineResourceCatalog } from '../../state/resourceScope';
 import { cloneJson, fpRaw, setIn, type JsonObject } from '../../state/skillJson';
 import { Empty } from '../../ui/blocks';
@@ -1639,7 +1639,8 @@ const TrackLine = memo(function TrackLine({ elements, row, nest, toggleCurves }:
       </TrackHead>
     }>
       {visible.map(clip => <Clip key={clip.key} elements={elements} clip={clip} kind={row.trackKind} mix={mixes.get(clip.key)!}
-        documentId={row.timeline.documentId} segmentId={segment.id} trackId={row.track.id} owner={segment.owner} author={author} />)}
+        documentId={row.timeline.documentId} segmentId={segment.id} trackId={row.track.id} owner={segment.owner} author={author}
+        animationCatalog={animationCatalog} />)}
       {curves > 0 && elements && <ClipCurves row={row} elements={elements} mixes={mixes} author={author} height={curves} />}
       {markers.map(marker => {
         const markerId = marker.selectId.split('/')[1];
@@ -1682,16 +1683,16 @@ function Positioned({ start, end, className, children, style, tip }: {
   );
 }
 
-const Clip = memo(function Clip({ elements, clip, kind, mix, documentId, segmentId, trackId, owner, author }: {
+const Clip = memo(function Clip({ elements, clip, kind, mix, documentId, segmentId, trackId, owner, author, animationCatalog: catalog }: {
   elements: AuthoringElements | null;
   clip: ClipInstance; kind: TrackKind; mix: ClipMix; documentId: string; segmentId: string; trackId: string;
   owner?: string; author: boolean;
+  animationCatalog: ReferenceCatalog;
 }) {
   useAuthoring(state => authoringDocument(state).version);
   const source = author && elements ? clipSnapSource(elements, documentId, clip.clip.id)?.source : null;
   const animation = source?.choiceKind === animationReferenceKind ? source : null;
   const library = useAnimationLibrary(animation !== null);
-  const catalog = useTimelineResourceCatalog(documentId, animationReferenceKind);
   const resource = animation && library.kind === 'ready'
     ? library.library.clips.find(item => item.value === animation.value) : undefined;
   const choices = animation && catalog.kind === 'ready' ? catalog.items.filter(item => item.value === animation.value) : [];

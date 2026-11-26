@@ -54,6 +54,8 @@ pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1 -AnimationLibrary ./Tools/BTSMT
 
 在 Project 的「资源」下打开「动画」，选择「示例摆臂」。检查器可以播放，也可输入秒数。打开同一个素材的 [0.5 秒地址](http://127.0.0.1:5367/?resource=example-arm-swing&time=0.5) 会直接绘制该时刻。项目的可填动画引用由宿主目录提供。
 
+Project 首屏从工作区文档目录和已配置的动画清单展示内容。资源引用与素材检查器读取适配者资源目录；需要主动重新读取时，打开「Project 更多操作」中的「刷新资源目录」。同一 Timeline 轨道的片段共用该轨道的动画候选。
+
 ## 从空工作区开始
 
 用 `Start.ps1 -Workspace <空目录>` 打开独立工作区。在 Project 中选「新建」→「作者文档」，选择「图文档」「共享子图」或「Timeline」，填写名称并创建。新建普通图自带 `start` 入口，启用「快速预览」即可运行草稿。给入口连接节点后，预览会按当前草稿重新执行。保存会同时写入图和它的变量声明。

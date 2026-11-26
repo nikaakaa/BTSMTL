@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { executionScopeDomain, resourceRegistrationApi, scopeQueryKey, type AuthoringScope, type ScopeQuery } from '../api/resourceRegistration';
 import { authoringApi } from '../api/authoring';
 import { adapterCatalogCache, resourceCatalogChoices, useAdapterCatalog } from './adapterCatalog';
@@ -73,8 +73,10 @@ export function useTimelineResourceCatalog(documentId: string, domain: string): 
   const { document } = useCurrentDocument(timelinePath(documentId));
   const scope = useResourceScope(useEffectiveScope((document as JsonObject | null)?.m_AuthoringScope as string | null ?? null).value);
   const catalog = useAdapterCatalog();
-  if (scope.kind !== 'ready') return { kind: 'unavailable', reason: scope.kind === 'loading' ? '正在读取 Timeline 的执行 Scope。' : scope.reason };
-  if (catalog.kind === 'failed') return { kind: 'unavailable', reason: catalog.failure.text };
-  if (catalog.kind !== 'ready') return { kind: 'unavailable', reason: '正在读取正式适配者资源目录。' };
-  return resourceCatalogChoices(catalog.snapshot, domain, scope.scope.context);
+  return useMemo(() => {
+    if (scope.kind !== 'ready') return { kind: 'unavailable', reason: scope.kind === 'loading' ? '正在读取 Timeline 的执行 Scope。' : scope.reason };
+    if (catalog.kind === 'failed') return { kind: 'unavailable', reason: catalog.failure.text };
+    if (catalog.kind !== 'ready') return { kind: 'unavailable', reason: '正在读取正式适配者资源目录。' };
+    return resourceCatalogChoices(catalog.snapshot, domain, scope.scope.context);
+  }, [scope, catalog, domain]);
 }

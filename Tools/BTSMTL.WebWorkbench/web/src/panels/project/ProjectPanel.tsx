@@ -48,7 +48,6 @@ export function ProjectPanel() {
   const documentCreation = useAuthoring(state => state.workspaceFeatures?.documentCreation === true);
   useEffect(() => { if (directory === null) void authoringActions.listDocuments(); }, [directory]);
   const catalog = useAdapterCatalog();
-  useEffect(() => { void adapterCatalogCache.ensure(authoringApi.catalog); }, []);
   const { field, browsing } = useReferenceSelection(useShallow(state => ({ field: state.field, browsing: state.browsing })));
   const picking = browsing && field?.catalog != null ? field : null;
   const pickingCatalog = picking?.catalog;
@@ -236,7 +235,7 @@ export function ProjectPanel() {
   const status = selectedNode ? `${selectedNode.location ? `${selectedNode.location}/` : ''}${selectedNode.label}`
     : query !== '' ? `找到 ${found.length} 项` : folder ? folder.key.startsWith('files:') ? folder.key.slice(6) : folder.label : '';
   const pendingReason = pickingCatalog?.kind === 'unavailable' ? pickingCatalog.reason : directory === null ? '正在读取作者内容'
-    : catalog.kind === 'loading' || catalog.kind === 'unread' ? '正在读取资源目录' : null;
+    : pickingCatalog?.kind === 'ready' && (catalog.kind === 'loading' || catalog.kind === 'unread') ? '正在读取资源目录' : null;
 
   return <div ref={root} className={styles.root}>
     <PanelBar>
