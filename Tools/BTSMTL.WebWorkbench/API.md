@@ -175,7 +175,7 @@
 
 内容刷新回执单独使用 `stage=accepted/adopted/failed/unavailable`，并提供 `statusPath`；通过 `GET /api/preview/refreshes/{id}` 继续读取原请求。只有实际载入 ACK 为 applied 才为 adopted。只改输入时，宿主更新引用本目录方案的实际输入修订后载入或提交作业；包含技能内容的保存不能直接以旧场景包自动启动新档案，回执会给出 `jobError`。
 
-作者库写入由跨进程文件锁串行（工作区根 `.transaction.lock`），Unity Editor 与 Host 同时保存时后到者等待，持锁超过 30 秒报错；引用、私有图与 Timeline 的新增删除应放在同一次 `editingView` 中提交。
+作者库写入由工作区根目录的 `.transaction.lock` 串行。Unity Editor 与 Host 同时保存时后到者等待，锁等待超过 30 秒报错。引用、私有图与 Timeline 的新增删除应放在同一次 `editingView` 中提交。若提交日志已写入而文件仍无法替换，保存及随后的读取返回 `503 authoring-commit-pending`，消息指出待提交的文件。文件可写后，首次读写会在原事务锁内补完保存，再给出完整的作者视图。
 
 独立宿主的作者图投影可携带 `entryAuthoring`。其 `nodeType` 描述入口节点类型，普通图的 `addContract` 给出新增入口的默认执行合同，Timeline 图使用 `null` 表示固定入口。新增普通图入口时，网页在同一次编辑中写入 `EntryDeclarations`、对应节点及布局。预览继续按当前编辑视图里的声明选择入口。普通图的已选入口被移除后，快预览选择声明列表的首项。
 

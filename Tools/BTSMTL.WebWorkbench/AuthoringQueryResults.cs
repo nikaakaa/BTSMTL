@@ -51,6 +51,7 @@ public static class AuthoringQueryResults
             return Result(format.Result(), 422);
         (string code, int status) = exception switch
         {
+            AuthoringCommitPendingException => ("authoring-commit-pending", 503),
             Newtonsoft.Json.JsonException => ("authoring-json-syntax", 422),
             InvalidDataException or IOException => ("source-asset", 422),
             ArgumentException => ("authoring-request", 400),

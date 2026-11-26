@@ -28,6 +28,12 @@ public sealed class AuthoringReadRevision
     public string Revision { get; }
 }
 
+public sealed class AuthoringCommitPendingException : IOException
+{
+    public AuthoringCommitPendingException(string path, Exception error)
+        : base($"作者事务尚未完成。处理文件 '{path}' 时失败。处理该文件后，重新读取作者库会继续提交。{error.Message}", error) { }
+}
+
 // 作者数据的跨文件整体提交。同一作者根目录（Authoring）每个进程一个实例：读取持有读锁，提交持有写锁；
 // 进程内锁之外再持有根目录锁文件，Unity Editor、Host 与 CLI 之间同样读写互斥。
 // 新内容先全部写到目标旁的同卷临时文件，再写事务日志，逐个原子替换后删除日志。中途失败时只向前完成，不回滚。
@@ -49,6 +55,7 @@ public sealed class AuthoringCommits
     AuthoringCommits(string root)
     {
         Root = root;
+        JournalPath = Path.Combine(root, JournalName);
         string lockPath = Path.Combine(root, LockName);
         m_Lock = new AuthoringReaderWriterLock(lockPath);
         using (AuthoringProcessLock.Acquire(lockPath, false))
@@ -59,7 +66,7 @@ public sealed class AuthoringCommits
     }
 
     public string Root { get; }
-    string JournalPath => Path.Combine(Root, JournalName);
+    string JournalPath { get; }
 
     public static AuthoringCommits For(string root) =>
         s_Roots.GetOrAdd(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
@@ -71,7 +78,13 @@ public sealed class AuthoringCommits
         return BitConverter.ToString(hash.ComputeHash(Utf8.GetBytes(content))).Replace("-", "").ToLowerInvariant();
     }
 
-    public Task<T> Read<T>(Func<Task<T>> action) => m_Lock.Read(action);
+    public async Task<T> Read<T>(Func<Task<T>> action)
+    {
+        var result = await m_Lock.Read(async () => File.Exists(JournalPath)
+            ? (Ready: false, Value: default(T))
+            : (Ready: true, Value: await action()));
+        return result.Ready ? result.Value : await Write(action);
+    }
 
     public Task<T> Write<T>(Func<Task<T>> action) => m_Lock.Write(() =>
     {
@@ -129,7 +142,7 @@ public sealed class AuthoringCommits
         Complete(entries);
     }
 
-    // Host 启动时与每次提交前调用：按残留日志完成剩余替换。
+    // 恢复持久化的作者事务需要独占工作区；读取也必须等恢复完成。
     void Recover()
     {
         if (!File.Exists(JournalPath))
@@ -139,25 +152,35 @@ public sealed class AuthoringCommits
 
     void Complete(IReadOnlyList<JournalEntry> entries)
     {
-        foreach (JournalEntry entry in entries)
+        string path = JournalName;
+        try
         {
-            string target = Path.Combine(Root, entry.Target);
-            if (entry.Pending == null)
+            foreach (JournalEntry entry in entries)
             {
+                path = entry.Target;
+                string target = Path.Combine(Root, path);
+                if (entry.Pending == null)
+                {
+                    if (File.Exists(target))
+                        File.Delete(target);
+                    continue;
+                }
+                string pending = Path.Combine(Root, entry.Pending);
+                // 临时文件已不在说明此前已替换完成。
+                if (!File.Exists(pending))
+                    continue;
                 if (File.Exists(target))
-                    File.Delete(target);
-                continue;
+                    File.Replace(pending, target, null);
+                else
+                    File.Move(pending, target);
             }
-            string pending = Path.Combine(Root, entry.Pending);
-            // 临时文件已不在说明此前已替换完成。
-            if (!File.Exists(pending))
-                continue;
-            if (File.Exists(target))
-                File.Replace(pending, target, null);
-            else
-                File.Move(pending, target);
+            path = JournalName;
+            File.Delete(JournalPath);
         }
-        File.Delete(JournalPath);
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            throw new AuthoringCommitPendingException(path, error);
+        }
     }
 
     string Inside(string path)
