@@ -109,14 +109,18 @@ useWorkbench.subscribe((state, previous) => {
 });
 
 // 资源截图标记：资源面板按指定时刻实际绘制后写入，切换片段或时刻时先删除。
-export function writeResourceReady(values: {
+export function writeResourceReady(panelId: string, values: {
   identity: string; revision: string; library: string; source: string; time: number;
 } | null) {
   const data = root();
   if (!values) {
-    delete data.resourceImageReady;
+    if (data.resourcePanel === panelId) {
+      delete data.resourcePanel;
+      delete data.resourceImageReady;
+    }
     return;
   }
+  data.resourcePanel = panelId;
   data.resourceIdentity = values.identity;
   data.resourceRevision = values.revision;
   data.resourceLibrary = values.library;

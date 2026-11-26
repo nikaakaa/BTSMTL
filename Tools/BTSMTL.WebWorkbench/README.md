@@ -44,6 +44,16 @@ pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
 
 打开多个文档时，保存提交新建、修改和删除的文档。已打开文档的修订仍参与冲突检查。只编译已保存的当前文档时，宿主按提交的修订读取原文。文档已经写盘、编译拒绝时，工具栏显示「已保存 · 编译未通过」。控制台提供原拒绝原因或编译诊断，可以基于已保存修订继续编辑和重试。编译已完成而当前文档无法应用到 Player 时，工具栏显示「运行不可用」。
 
+### 播放动画素材
+
+源码包带有原创的「示例摆臂」。从解压目录用随包的清单启动工作台。
+
+```powershell
+pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1 -AnimationLibrary ./Tools/BTSMTL.WebWorkbench/Examples/AnimationLibrary/library.json
+```
+
+在 Project 的「资源」下打开「动画」，选择「示例摆臂」。检查器可以播放，也可输入秒数。打开同一个素材的 [0.5 秒地址](http://127.0.0.1:5367/?resource=example-arm-swing&time=0.5) 会直接绘制该时刻。项目的可填动画引用由宿主目录提供。
+
 ## 从空工作区开始
 
 用 `Start.ps1 -Workspace <空目录>` 打开独立工作区。在 Project 中选「新建」→「作者文档」，选择「图文档」「共享子图」或「Timeline」，填写名称并创建。新建普通图自带 `start` 入口，启用「快速预览」即可运行草稿。给入口连接节点后，预览会按当前草稿重新执行。保存会同时写入图和它的变量声明。
@@ -142,7 +152,7 @@ pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
 | 地址 | 含义 |
 | --- | --- |
 | `/?run=<id>&frame=<序号>&select=<种类:身份>&panel=<类型 id>` | 打开运行的第几帧（帧序号从 0 起），选中对象，激活该类型面板 |
-| `/?panel=resources&resource=<身份>&time=<秒>` | 打开动画资源片段的指定时刻 |
+| `/?resource=<身份>&time=<秒>` | 在检查器绘制动画素材的指定时刻 |
 
 页面加载时恢复地址，状态变化后以 `history.replaceState` 回写。`panel` 激活该类型第一个实例所在页签，没有实例时在默认位置打开一个；`select` 种类为 `node`、`edge`、`clip`、`track`、`actor`。
 

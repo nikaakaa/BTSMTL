@@ -1,0 +1,28 @@
+{
+  "schema": "btsmtl-web-animation-library/1",
+  "complete": true,
+  "file": "swing-demo.glb",
+  "sha256": "2169f86eba487eadf7ed5084403586aef9ee18c00a1ab9e6f8902f81f5abcef1",
+  "sourceSha256": "2169f86eba487eadf7ed5084403586aef9ee18c00a1ab9e6f8902f81f5abcef1",
+  "clips": [
+    {
+      "name": "示例摆臂",
+      "category": "独立示例",
+      "animationIndex": 0,
+      "duration": 1,
+      "exportedDuration": 1,
+      "frameRate": 30,
+      "unityAsset": "",
+      "provenance": {
+        "description": "随源码包提供的原始 GLB"
+      },
+      "resource": {
+        "identity": "example-arm-swing",
+        "guid": "",
+        "localFileId": "",
+        "contentRevision": "2169f86eba487eadf7ed5084403586aef9ee18c00a1ab9e6f8902f81f5abcef1"
+      },
+      "value": null
+    }
+  ]
+}

@@ -169,7 +169,7 @@ export interface PlayerSlice {
 export interface ResourceSlice {
   identity: string | null;
   time: number;
-  playing: boolean;
+  playingPanelId: string | null;
 }
 
 // ── selection ──
@@ -263,7 +263,7 @@ export const useWorkbench = create<WorkbenchState>()(() => ({
 
   playerBuilds: null, lives: [], liveId: null, live: null, viewerOpen: false, playerViewport: null, ...initialPlayerTarget, capturing: false,
 
-  identity: null, time: 0, playing: false,
+  identity: null, time: 0, playingPanelId: null,
 
   selection: null, canvasSelections: {}, timelineSelections: {}, graphRequest: null, timelineRequest: null,
 
@@ -398,14 +398,20 @@ export const inputRootKey = (root: FrozenInputTimeline) =>
   JSON.stringify([root.actorId, root.programId, root.programRevision, root.planId, root.planRevision, root.schemeIndex]);
 
 export const resourceActions = {
-  select(identity: string | null) {
-    set({ identity, time: 0, playing: false });
+  inspect(identity: string, time = 0) {
+    set({ selection: { kind: 'resource', id: identity }, identity, time, playingPanelId: null });
   },
-  setTime(time: number) {
-    set({ time });
+  seek(identity: string, time: number) {
+    set({ identity, time, playingPanelId: null });
   },
-  setPlaying(playing: boolean) {
-    set({ playing });
+  play(identity: string, time: number, panelId: string) {
+    set({ identity, time, playingPanelId: panelId });
+  },
+  advance(panelId: string, seconds: number, duration: number) {
+    const state = getState();
+    if (state.playingPanelId !== panelId) return;
+    const time = Math.min(duration, state.time + seconds);
+    set({ time, playingPanelId: time === duration ? null : panelId });
   },
 };
 

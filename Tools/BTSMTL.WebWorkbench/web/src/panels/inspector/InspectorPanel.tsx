@@ -4,6 +4,7 @@ import { authoringApi, type ReferenceChoice } from '../../api/authoring';
 import { adapterCatalogCache, useAdapterCatalog } from '../../state/adapterCatalog';
 import { catalogEntryKey, projectCatalogItems } from '../../state/projectTree';
 import { CatalogDetails } from '../project/CatalogDetails';
+import { AnimationPreview } from '../project/AnimationPreview';
 import type { Availability, ExecutionCall, Field, Frame, GraphDefinition, HostRecord, RouteFrame } from '../../api/types';
 import { usePanelParams } from '../../shell/panel';
 import {
@@ -656,17 +657,19 @@ function ResourceInspector({ identity }: { identity: string }) {
     <>
       <Head icon={<TrackIcon kind="anim" />} name={clip.name} sub={`动画 · ${clip.category}`} />
       <Fold title="动画" defaultOpen>
-        <Value label="Unity 来源" value={clip.unityAsset} />
+        <AnimationPreview library={library} clip={clip} />
+        {clip.unityAsset && <Value label="Unity 来源" value={clip.unityAsset} />}
         <Value label="素材时长（秒）" value={clip.duration.toFixed(3)} />
         <Value label="glb 时长（秒）" value={clip.exportedDuration.toFixed(3)} />
         <Value label="源帧率" value={String(clip.frameRate)} />
         <Value label="来源说明" mono={false} value={clip.provenance.description} />
       </Fold>
       <IdentityFold fields={[
-        { displayName: '资源身份', value: clip.resource.identity }, { displayName: 'GUID', value: clip.resource.guid },
-        { displayName: 'Local file ID', value: clip.resource.localFileId },
+        { displayName: '资源身份', value: clip.resource.identity },
+        ...(clip.resource.guid ? [{ displayName: 'GUID', value: clip.resource.guid }] : []),
+        ...(clip.resource.localFileId ? [{ displayName: 'Local file ID', value: clip.resource.localFileId }] : []),
         { displayName: '来源资产 SHA-256', value: clip.resource.contentRevision },
-        { displayName: '来源 Blend SHA-256', value: library.sourceSha256 }, { displayName: 'glb SHA-256', value: library.sha256 },
+        { displayName: '来源文件 SHA-256', value: library.sourceSha256 }, { displayName: 'glb SHA-256', value: library.sha256 },
       ]} />
     </>
   );

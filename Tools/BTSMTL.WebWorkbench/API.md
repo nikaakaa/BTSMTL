@@ -331,6 +331,8 @@ JPEG 的来源 SDK 帧与当前分页帧一致时，叠加使用分页中的姿�
 | `GET /api/resources/animations` | 无；Host 需配置 AnimationLibrary | `AnimationLibrary` 正式清单与内容 SHA256 |
 | `GET /api/resources/animations/file/{hash}` | 清单实际哈希；先读取清单 | glb，支持 Range 和 ETag |
 
+Project 按清单中的 `resource.identity` 组织和打开素材。地址的 `resource` 与 `time` 选择检查器要绘制的素材身份和秒数。作者字段的可用引用仍取宿主目录。
+
 宿主扩展的 HTTP 接口与 Live 命令由宿主自行登记和记录，不进入本表。网页扩展在宿主构建时经 `BTSMTL_WORKBENCH_EXTENSIONS` 组合，入口模块默认导出 `WorkbenchExtension`（停靠面板、画面工具），只经 `@btsmtl/workbench`（[src/sdk.ts](web/src/sdk.ts)）使用工作台。通过源码包的 `web/tsconfig.extension.json` 取得 SDK 的 TypeScript 配置，运行和构建步骤见[网页扩展示例](README.md#接入网页扩展)。扩展命令走同一个 Live `/commands`（`playerService.hostCommand`），回执附加字段原样保留给扩展解析；Player 状态附加字段在 `rawJson` 中。
 
 `WS /api/preview/live/{id}/player?token=...` 是 Native Player 的回连入口，供宿主启动的 Player 使用，UI 使用 `/view`，不持有或转发该 token。

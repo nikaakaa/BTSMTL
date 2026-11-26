@@ -9,7 +9,8 @@ import { projectActions } from '../../state/project';
 import { projectContents } from '../../state/projectContents';
 import { authoringRoots, catalogEntryKey, catalogRoots, executionScopeNames, flatten, projectGraphKey, projectResourceKey, type ProjectNode } from '../../state/projectTree';
 import { authoringFileReference, documentElementChoice, matchesReferenceChoice, referenceValueKey, useReferenceSelection, writeReferenceDrag, type ReferenceDragChoice } from '../../state/referenceSelection';
-import { consoleActions, selectionActions } from '../../state/store';
+import { useAnimationLibrary } from '../../state/resources';
+import { consoleActions, resourceActions, selectionActions } from '../../state/store';
 import { usePanelApi } from '../../shell/panel';
 import { panelInfo } from '../../shell/panelTypes';
 import { openPanel } from '../../shell/layout';
@@ -51,10 +52,11 @@ export function ProjectPanel() {
   const { field, browsing } = useReferenceSelection(useShallow(state => ({ field: state.field, browsing: state.browsing })));
   const picking = browsing && field?.catalog != null ? field : null;
   const pickingCatalog = picking?.catalog;
+  const animation = useAnimationLibrary(picking === null);
 
   const { tree: contents } = projectContents(documents);
-  const authoring = useMemo(() => authoringRoots(directory ?? [], contents, documentTypes),
-    [directory, contents, documentTypes]);
+  const authoring = useMemo(() => authoringRoots(directory ?? [], contents, documentTypes,
+    animation.kind === 'ready' ? animation.library.clips : []), [directory, contents, documentTypes, animation]);
   const documentReferences = useMemo(() => {
     const references = new Map<string, { kind: string; choice: ReferenceDragChoice }>();
     for (const element of elementCatalog.items) {
@@ -156,6 +158,10 @@ export function ProjectPanel() {
     switch (entry.kind) {
       case 'document': void perform(() => projectActions.openDocument(entry.document.documentPath, 'inspect')); return;
       case 'content': if (entry.node.target !== null) void perform(() => projectActions.inspect(entry.node.target!)); return;
+      case 'animation':
+        resourceActions.inspect(entry.identity);
+        openPanel('inspector');
+        return;
       case 'catalog':
         selectionActions.select({ kind: 'catalog', id: catalogEntryKey(entry.choice.targets[0]) });
         openPanel('inspector');

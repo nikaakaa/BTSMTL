@@ -1,4 +1,5 @@
 import type { AdapterCatalogDomain, AdapterCatalogItem } from '../api/authoring';
+import type { AnimationClip } from '../api/types';
 import { executionScopeDomain } from '../api/resourceRegistration';
 import type { DocumentType, WorkspaceDocumentInfo } from '../api/workspaceDocuments';
 import type { ContentNode } from './projectContents';
@@ -8,6 +9,7 @@ export type ProjectEntry =
   | { kind: 'document'; document: WorkspaceDocumentInfo }
   | { kind: 'content'; node: ContentNode }
   | { kind: 'catalog'; choice: ResourceReferenceChoice }
+  | { kind: 'animation'; identity: string }
 
 export interface ProjectNode {
   key: string;
@@ -53,7 +55,8 @@ function byDomain(documents: WorkspaceDocumentInfo[], location: string, color: s
       items.map(document => documentNode(document, opened.get(document.documentPath), `${location}/${domain}`, color)), `${items.length}`));
 }
 
-export function authoringRoots(directory: readonly WorkspaceDocumentInfo[], contents: readonly ContentNode[], types: readonly DocumentType[]): ProjectNode[] {
+export function authoringRoots(directory: readonly WorkspaceDocumentInfo[], contents: readonly ContentNode[],
+  types: readonly DocumentType[], animations: readonly AnimationClip[]): ProjectNode[] {
   const opened = new Map(contents.flatMap(root => root.target?.kind === 'item' ? [[root.target.item.owner, root] as const] : []));
   const byKind = new Map<WorkspaceDocumentInfo['kind'], WorkspaceDocumentInfo[]>();
   for (const document of directory) {
@@ -73,6 +76,14 @@ export function authoringRoots(directory: readonly WorkspaceDocumentInfo[], cont
     const children = id === 'curve' || id === 'profile' ? byDomain(documents, location, color, opened)
       : documents.map(document => documentNode(document, opened.get(document.documentPath), location, color));
     resources.push(folder(`${projectResourceKey}/${id}`, displayName, '资源', children, `${documents.length}`));
+  }
+  if (animations.length > 0) {
+    const location = '资源/动画';
+    const children = animations.map((clip): ProjectNode => ({
+      key: `animation:${clip.resource.identity}`, label: clip.name, detail: clip.category, location,
+      color: colors.resource, entry: { kind: 'animation', identity: clip.resource.identity }, children: [],
+    }));
+    resources.push(folder(`${projectResourceKey}/animations`, '动画', '资源', children, String(children.length)));
   }
   return [
     folder(projectGraphKey, '图', '', graphs),

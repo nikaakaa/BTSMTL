@@ -8,7 +8,7 @@ import { isPanelType } from './panelTypes';
 import { setAddressPanel } from './readiness';
 import { shellBridge } from './shellBridge';
 
-// 地址同步（D8）：/?run=&frame=&select=&panel=，不选运行时为 /?skill=&select=，资源为 /?panel=resources&resource=&time=。
+// 地址同步（D8）：/?run=&frame=&select=&panel=，不选运行时为 /?skill=&select=，资源为 /?resource=&time=。
 // 加载时恢复，状态变化时用 replaceState 回写。
 
 const selectionKinds: SelectionKind[] = ['node', 'edge', 'clip', 'track', 'actor', 'resource', 'catalog', 'content', 'scene'];
@@ -31,6 +31,11 @@ export function isRestoringRunAddress() {
 
 // 外壳就绪后激活地址指定的面板；没有打开的实例时在默认位置打开。
 export function applyPanelAddress() {
+  if (initial.get('resource')) {
+    openPanel('inspector');
+    setAddressPanel('inspector');
+    return;
+  }
   const panel = initial.get('panel');
   if (!panel || !isPanelType(panel) || panel === 'player' && !getState().host?.player.available) return;
   openPanel(panel);
@@ -61,9 +66,8 @@ export function applyStateAddress() {
   }
   const resource = initial.get('resource');
   if (resource) {
-    resourceActions.select(resource);
     const time = Number(initial.get('time') ?? '0');
-    if (Number.isFinite(time) && time >= 0) resourceActions.setTime(time);
+    resourceActions.inspect(resource, Number.isFinite(time) && time >= 0 ? time : 0);
   }
   restored = true;
   if (rememberAddress) timer ??= setTimeout(write, writeDelay);
@@ -88,8 +92,7 @@ function write() {
   if (state.selection) params.set('select', `${state.selection.kind}:${state.selection.id}`);
   const panel = activePanelType();
   if (panel) params.set('panel', panel);
-  // 资源只在看资源面板时写入；不经运行直接编辑文档 JSON 时地址也不带资源面板自动选中的片段。
-  if (state.identity && panel === 'resources') {
+  if (state.identity && state.selection?.kind === 'resource' && state.selection.id === state.identity) {
     params.set('resource', state.identity);
     params.set('time', String(Number(state.time.toFixed(4))));
   }
