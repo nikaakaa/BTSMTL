@@ -126,6 +126,8 @@
 
 目录与查询另有 `GET /api/authoring/catalog` 及 `POST /api/authoring/types/describe`、`/scopes/read`、`/resources/objects`、`/documents/queries/variables`、`/documents/variables/edit`，请求合同见 `Contracts/SkillAuthoringContracts.cs`。合同查询由 BTSMTL 挂载并交 `IAuthoringContractAdapter`，作用域与对象候选交 `IAuthoringResourceAdapter`。`GET /api/authoring/catalog` 的条目只含 `value/display/context/revision`，条目 `data` 由引用、范围与资源对象等单项查询给出；带上已读 `revision` 且未变化时 `changed:false`、`domains:null`。
 
+导出成功后，`fileName` 和 `downloadUrl` 描述主下载，`files` 列出可独立下载的配套文件。宿主提供 ZIP 时，包内条目使用 `files` 给出的相对路径，解压后可保留编译产物的目录结构。
+
 3C 的 `/api/authoring/abilities/runtime/read` 与 `/configure` 由项目 Host 挂载，供 Unity 原生发布绑定读取、回写运行资产目标。
 
 `inputs/fragments.operation` 仅为 `hold` 或 `press`。`hold` 使用给定起止秒数，`press` 的终点由宿主取起点加一个正式 tick。前端沿返回的身份、节点类型和完整片段写入，不另造按键位映射。

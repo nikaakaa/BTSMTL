@@ -39,7 +39,7 @@ export function ExportPanel() {
       ]} />
       <p>{purpose === 'authoring'
         ? '保留作者树、UID、布局、Timeline 和输入方案，供继续编辑。包含本次编辑视图，不保存文档。'
-        : '按本次编辑视图编译运行数据，下载编译清单及其配套内容文件。不保存其它作者内容。'}</p>
+        : '按当前编辑视图编译运行数据，支持导出草稿和保存后的修订。'}</p>
     </section>}
     <div className={styles.results}>
       {[...operations].reverse().map(operation => <ExportResult key={operation.id} operation={operation} />)}
@@ -56,10 +56,9 @@ function ExportResult({ operation }: { operation: ExportOperation }) {
           <div role="status" className={styles.note}>本次{purposeNames[operation.result.kind]}已准备好。</div>
           <dl className={styles.scope}><dt>内容修订</dt><dd>{operation.result.sourceRevision}</dd></dl>
           <a className={styles.download} href={operation.result.downloadUrl} download={operation.result.fileName}>
-            {operation.result.kind === 'authoring' ? '下载作者内容' : '下载运行编译清单'} · {operation.result.fileName}
+            {operation.result.kind === 'authoring' ? '下载作者内容' : '下载运行数据'} · {operation.result.fileName}
           </a>
           {operation.result.kind === 'runtime' && <>
-            <p className={styles.note}>运行清单需要配套内容文件；清单本身不包含可直接运行的完整闭包。</p>
             <Fold title={`配套文件（${operation.result.files.length}）`}>
               <div className={styles.files}>{operation.result.files.map(file => <a key={file.path} href={file.downloadUrl} download>
                 {file.path}
