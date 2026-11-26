@@ -4,7 +4,7 @@ namespace BTSMTL.WebWorkbench;
 
 public static class WorkbenchApplication
 {
-    public static WebApplication Create(string[] args)
+    public static WebApplication Create(string[] args, Action<WebApplicationBuilder>? configure = null)
     {
         var builder = WebApplication.CreateBuilder(args);
         builder.Services.ConfigureHttpJsonOptions(options =>
@@ -13,6 +13,7 @@ public static class WorkbenchApplication
             options.SerializerOptions.AllowOutOfOrderMetadataProperties = true;
             options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
         });
+        configure?.Invoke(builder);
         var app = builder.Build();
         app.UseExceptionHandler(handler => handler.Run(async context =>
         {

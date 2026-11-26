@@ -113,6 +113,26 @@ Project 首屏从工作区文档目录和已配置的动画清单展示内容。
 | `src/ui/` | 基础控件、组件头、空状态、身份折叠、虚拟列表 |
 | `src/workers/` | 记录查询与格式化的 Worker |
 
+## 接入 .NET 宿主
+
+[宿主示例](Examples/Host/Program.cs)在创建服务前注册项目自己的依赖，再用 `MapStandaloneWorkbench(workspace)` 挂载图、共享子图、Timeline、变量与 Float32 快预览。独立版也调用这个入口。示例自己的 `/api/example-host` 返回注册的项目名。
+
+从源码包根目录构建网页并启动示例。
+
+```powershell
+$workbench = (Resolve-Path './Tools/BTSMTL.WebWorkbench').Path
+$workspace = Join-Path (Get-Location).Path 'example-authoring'
+New-Item -ItemType Directory -Force -Path $workspace | Out-Null
+npm --prefix "$workbench/web" ci --ignore-scripts
+npm --prefix "$workbench/web" run build
+dotnet run --project "$workbench/Examples/Host/WorkbenchExampleHost.csproj" --no-launch-profile -- --contentRoot $workbench --Workspace $workspace --urls http://127.0.0.1:5370
+```
+
+打开[示例宿主](http://127.0.0.1:5370)，从 Project 新建图或 Timeline。保存后重新打开文档，使用「快速预览」执行所选入口。要使用随包的动画素材，在启动命令末尾添加 `--AnimationLibrary "$workbench/Examples/AnimationLibrary/library.json"`。
+
+将示例移到自己的仓库时，把 `ProjectReference` 改为源码包中的 [BTSMTL.WebWorkbench.Standalone.csproj](Standalone/BTSMTL.WebWorkbench.Standalone.csproj) 路径。需要接入项目的文档、资源、编译发布或 Player 时，按业务需求挂载[对应适配接口](API.md#分层与适配接口)。
+
+
 ## 接入网页扩展
 
 [文档信息面板](Examples/Extensions/DocumentInfoPanel.tsx) 使用 `@btsmtl/workbench` 读取当前作者文档，显示文档名与保存修订。要运行示例，在解压目录的 PowerShell 中执行以下命令。
