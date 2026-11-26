@@ -303,6 +303,7 @@ export interface SemanticReferenceLocation extends ReferenceLocation {
 }
 
 export type ProjectReferrer = (ReferenceLocation & { identity: string }) |
+  (ReferenceLocation & { identity: string; graphId: string; nodeId: string }) |
   (SemanticReferenceLocation & { targets: ReferenceChoiceTarget[] });
 
 export type DocumentDeletionReference = ReferenceLocation & {

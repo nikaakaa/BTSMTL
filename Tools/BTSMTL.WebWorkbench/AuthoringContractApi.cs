@@ -14,14 +14,21 @@ public static partial class AuthoringApi
             AuthoringQueryResults.ReadAsync(context, new { input.Offset, input.Limit }, () => adapter.Profile(documentPath, input)));
         app.MapPost("/api/authoring/documents/queries/references", (string documentPath, SkillAuthoringPageQuery input, HttpContext context) =>
             AuthoringQueryResults.ReadAsync(context, new { input.Offset, input.Limit }, () => adapter.References(documentPath, input)));
-        app.MapPost("/api/authoring/documents/queries/referrers", (string documentPath, SkillAuthoringReferenceQuery input, HttpContext context) =>
-            AuthoringQueryResults.ReadAsync(context, new { input.Identity, input.Target, input.Offset, input.Limit }, () => adapter.Referrers(documentPath, input)));
+        app.MapAuthoringReferrersApi(adapter.Referrers);
         app.MapPost("/api/authoring/documents/queries/project", (string documentPath, SkillAuthoringProjectQuery input, HttpContext context) =>
             AuthoringQueryResults.ReadAsync(context, new { input.Offset, input.Limit, input.Snapshot }, () => adapter.Project(documentPath, input)));
         app.MapPost("/api/authoring/documents/queries/reference-curves", (string documentPath, SkillAuthoringReferenceQuery input, HttpContext context) =>
             AuthoringQueryResults.ReadAsync(context, new { input.Identity }, () => adapter.ReferenceCurves(documentPath, input)));
         app.MapPost("/api/authoring/documents/queries/blackboards", (string documentPath, SkillAuthoringPageQuery input, HttpContext context) =>
             AuthoringQueryResults.ReadAsync(context, new { input.GraphId, input.Offset, input.Limit }, () => adapter.Blackboards(documentPath, input)));
+    }
+
+    public static void MapAuthoringReferrersApi(this WebApplication app,
+        Func<string, SkillAuthoringReferenceQuery, Task<AuthoringQueryResult>> referrers)
+    {
+        app.MapPost("/api/authoring/documents/queries/referrers", (string documentPath, SkillAuthoringReferenceQuery input, HttpContext context) =>
+            AuthoringQueryResults.ReadAsync(context, new { input.Identity, input.Target, input.Offset, input.Limit },
+                () => referrers(documentPath, input)));
     }
 
     public static void MapAuthoringEditorApi(this WebApplication app,

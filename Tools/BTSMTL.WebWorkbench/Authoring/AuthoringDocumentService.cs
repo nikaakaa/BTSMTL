@@ -12,10 +12,12 @@ public sealed class AuthoringDocumentService
 {
     readonly AuthoringDocumentRepository m_Documents;
 
-    public AuthoringDocumentService(string workspace, IAuthoringDocumentAdapter adapter)
+    public AuthoringDocumentService(string workspace, IAuthoringDocumentAdapter adapter,
+        Action<IReadOnlyList<AuthoringDocumentSnapshot>, IReadOnlyList<AuthoringDocumentSnapshot>,
+            IReadOnlyList<AuthoringDocumentWrite>>? validateEdit = null)
     {
         Adapter = adapter;
-        m_Documents = new AuthoringDocumentRepository(workspace, adapter.DeclaredElements);
+        m_Documents = new AuthoringDocumentRepository(workspace, adapter.DeclaredElements, validateEdit);
     }
 
     public IAuthoringDocumentAdapter Adapter { get; }

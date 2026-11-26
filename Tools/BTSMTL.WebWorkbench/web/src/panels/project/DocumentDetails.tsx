@@ -15,7 +15,9 @@ export const keyOf = (item: ProjectItem) => JSON.stringify([item.owner, item.kin
 export function DocumentDetails({ item, items, stamp, onChanged }: { item: ProjectItem; items: ProjectItem[]; stamp: string; onChanged(): void }) {
   const documentTypes = useAuthoring(state => state.documentTypes);
   const documents = useAuthoring(state => state.documents);
-  const projectTools = useAuthoring(state => state.workspaceFeatures?.projectTools === true);
+  const features = useAuthoring(state => state.workspaceFeatures);
+  const showReferences = features?.projectTools === true || (features?.sharedGraphReferrers === true &&
+    item.kind === 'graph' && 'contentDomain' in item && item.contentDomain === 'macro' && item.ownership === 'Shared');
   // 文档类型目录与文档列表随作者仓库异步读回；读回前（如打开时恢复了上次选中的文档）先不显示类型名。
   const kindName = (value: ProjectItem) => value.kind === 'input-plan' ? '输入方案'
     : documentTypes.find(type => type.id === (value.kind === 'document' ? documents[value.owner]?.kind : value.kind))?.displayName ?? '';
@@ -32,7 +34,7 @@ export function DocumentDetails({ item, items, stamp, onChanged }: { item: Proje
   const documentRoot = useAuthoring(state => state.documents[item.owner]?.rootFile === item.file);
   const canRename = item.kind !== 'variables' && !(item.kind === 'timeline' && item.input);
   useEffect(() => {
-    if (!projectTools) return;
+    if (!showReferences) return;
     const controller = new AbortController();
     setReferrers(null);
     setDeletion(null);
@@ -41,7 +43,7 @@ export function DocumentDetails({ item, items, stamp, onChanged }: { item: Proje
       if (!isAbort(error)) setFailure({ text: '引用者读取失败', entryId: consoleActions.error('Project', error) });
     });
     return () => controller.abort();
-  }, [item.owner, item.identity, stamp, projectTools]);
+  }, [item.owner, item.identity, stamp, showReferences]);
   const perform = async (action: () => Promise<void>, refresh = true) => {
     setBusy(true);
     setFailure(null);
@@ -53,7 +55,7 @@ export function DocumentDetails({ item, items, stamp, onChanged }: { item: Proje
     <PanelBar>
       <Button variant="ghost" disabled={busy} onClick={() => void perform(() => projectActions.open(item))}>打开</Button>
       {canRename && <Button variant="ghost" disabled={busy} onClick={() => setRenaming(!renaming)}>重命名</Button>}
-      {projectTools && (item.kind === 'document' ? <Button variant="ghost" disabled={busy || pendingDocument}
+      {showReferences && (item.kind === 'document' ? <Button variant="ghost" disabled={busy || pendingDocument}
         tip={pendingDocument ? `等待此${typeName}的读取或保存完成` : '删除整个文档目录；宿主会检查磁盘修订、外部引用、运行授予和共享内容'}
         onClick={() => void perform(async () => {
           setDeletion(null);
@@ -98,7 +100,7 @@ export function DocumentDetails({ item, items, stamp, onChanged }: { item: Proje
       </div>)}
     </>}
     {/* 引用者默认收起只显示数量，展开再看明细，不把检查器下方的配置挤走。 */}
-    {projectTools && !deletion && <Fold title="引用者" name="引用者" summary={referrers === null ? '读取中'
+    {showReferences && !deletion && <Fold title="引用者" name="引用者" summary={referrers === null ? '读取中'
       : `${referrers.items.length} 项${referrers.complete ? '' : ' · 查询未完整'}`}>
     {referrers?.complete && referrers.items.length === 0 && <div className={styles.note}>没有引用者</div>}
     {referrers?.unresolved.map((issue, index) => <div key={index} className={styles.facts}>

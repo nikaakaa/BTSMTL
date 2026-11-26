@@ -32,7 +32,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         .Where(type => type.CanCreate).Select(type => (type.Kind.Id, type.Kind, type.Label, type.Type))
         .Append((SharedMacro, AuthoringDocumentKind.Graph, "共享子图", typeof(BtsmtlGraphDocument))).ToArray();
 
-    public StandaloneAuthoring(string workspace) => Documents = new(workspace, this);
+    public StandaloneAuthoring(string workspace) => Documents = new(workspace, this, StandaloneGraphReferences.ValidateRemovals);
 
     public AuthoringDocumentService Documents { get; }
 
@@ -163,6 +163,23 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             }
             return PrepareSave(Documents.Workspace, planned.Values.ToArray(), captured, request);
         });
+    }
+
+    public async Task<AuthoringQueryResult> Referrers(string path, SkillAuthoringReferenceQuery input)
+    {
+        AuthoringQueryPage.Require(input.Offset, input.Limit);
+        if (string.IsNullOrEmpty(input.Identity) || input.Target is not null)
+            throw new ArgumentException("独立工作台的引用者查询需要共享子图身份。");
+        IReadOnlyList<AuthoringDocumentSnapshot> workspace = await Documents.Capture(input.EditingView);
+        AuthoringDocumentSnapshot target = FindDocument(workspace, path);
+        if (!StandaloneSharedGraphs.IsShared(target) || target.Identity != input.Identity)
+            throw new ArgumentException($"共享子图「{input.Identity}」不属于「{path}」。");
+        JObject page = AuthoringQueryPage.Slice(StandaloneGraphReferences.Referrers(workspace, target.Identity), input.Offset, input.Limit);
+        page["identity"] = target.Identity;
+        page["target"] = null;
+        page["complete"] = true;
+        page["unresolved"] = new JArray();
+        return new(page);
     }
 
     public JToken VariableTypeChoices() => AuthoringVariableChoices.Describe([], []);
@@ -407,6 +424,9 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         kind == AuthoringDocumentKind.Graph ? [kind.RootFile] : kind == AuthoringDocumentKind.Timeline
             ? files.Where(file => file.StartsWith("graphs/", StringComparison.Ordinal) && file.EndsWith(".json", StringComparison.Ordinal)) : [];
 
+    internal static string DocumentName(AuthoringDocumentSnapshot document) =>
+        (string)document.Root[document.Kind == AuthoringDocumentKind.Timeline ? "m_Name" : "name"]!;
+
     static AuthoringGraphProjection ProjectGraph(AuthoringDocumentSnapshot document, string file, JObject? layout,
         BtsmtlGraphVariableKinds variableKinds, StandaloneSharedGraphs sharedGraphs, List<object> relations)
     {
@@ -416,7 +436,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         var projection = new AuthoringGraphProjection(AuthoringGraphProjection.DocumentActor, graph.AuthoringId,
             graph.ContentRevision, graph.AuthoringId, graph.Name, graph.IsMacro ? "Subgraph" : (string?)stored["Role"], [], [], [], [])
         {
-            Owner = document.DocumentPath, OwnerName = (string)(document.Root[document.Kind == AuthoringDocumentKind.Timeline ? "m_Name" : "name"])!, File = file,
+            Owner = document.DocumentPath, OwnerName = DocumentName(document), File = file,
             AuthoringPath = route, ContentDomain = graph.ContentDomain, Domains = graph.Domains.ToArray(),
             VariableOwnerId = graph.VariableOwnerId,
             MacroInterface = StandaloneSharedGraphs.IsShared(document) ? StandaloneMacroAuthoring.DescribeInterface(graph) : null,

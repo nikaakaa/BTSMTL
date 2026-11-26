@@ -106,7 +106,8 @@ public static partial class AuthoringApi
     static readonly JsonSerializerOptions s_Json = new(JsonSerializerDefaults.Web) { IncludeFields = true };
 
     public static void MapAuthoringApi(this WebApplication app, AuthoringDocumentService documents,
-        IAuthoringResourceAdapter? resources = null, bool projectTools = true, bool documentCreation = false)
+        IAuthoringResourceAdapter? resources = null, bool projectTools = true, bool documentCreation = false,
+        bool sharedGraphReferrers = false)
     {
         string workspace = documents.Workspace;
         AuthoringCommits commits = AuthoringCommits.For(workspace);
@@ -118,7 +119,8 @@ public static partial class AuthoringApi
                 catalog["features"] = new JObject
                 {
                     ["projectTools"] = projectTools, ["animationLibrary"] = animationLibrary,
-                    ["documentCreation"] = projectTools || documentCreation
+                    ["documentCreation"] = projectTools || documentCreation,
+                    ["sharedGraphReferrers"] = sharedGraphReferrers
                 };
                 return catalog;
             }));

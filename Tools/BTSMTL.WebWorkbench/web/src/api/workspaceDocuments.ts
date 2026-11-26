@@ -14,7 +14,8 @@ const documentFields = {
 };
 const readDocumentType = object({ id: choice(...workspaceDocumentKinds), displayName: text, rootType: nullable(text), directory: text, rootFile: nullable(text) });
 export type DocumentType = ReturnType<typeof readDocumentType>;
-const readWorkspaceFeatures = object({ projectTools: boolean, animationLibrary: boolean, documentCreation: boolean });
+const readWorkspaceFeatures = object({ projectTools: boolean, animationLibrary: boolean, documentCreation: boolean,
+  sharedGraphReferrers: optional(boolean) });
 export type WorkspaceFeatures = ReturnType<typeof readWorkspaceFeatures>;
 const readDocumentTypes = object({ types: array(readDocumentType), features: readWorkspaceFeatures });
 export const readWorkspaceDocumentInfo = object(documentFields);

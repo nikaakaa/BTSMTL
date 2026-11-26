@@ -246,16 +246,21 @@ namespace BTSMTL.Authoring.Workspace
             _ => Array.Empty<AuthoringDocumentElement>();
         readonly AuthoringDocumentCache m_Cache;
         readonly Func<AuthoringDocumentSnapshot, IEnumerable<AuthoringDocumentElement>> m_DeclaredElements;
+        readonly Action<IReadOnlyList<AuthoringDocumentSnapshot>, IReadOnlyList<AuthoringDocumentSnapshot>,
+            IReadOnlyList<AuthoringDocumentWrite>> m_ValidateEdit;
 
         // 只组合内存编辑视图的调用方（如持锁宿主启动的编译子进程）不触碰磁盘，不能在构造时抢占跨进程作者锁。
         AuthoringCommits Commits => AuthoringCommits.For(Workspace);
 
         public AuthoringDocumentRepository(string workspace,
-            Func<AuthoringDocumentSnapshot, IEnumerable<AuthoringDocumentElement>> declaredElements = null)
+            Func<AuthoringDocumentSnapshot, IEnumerable<AuthoringDocumentElement>> declaredElements = null,
+            Action<IReadOnlyList<AuthoringDocumentSnapshot>, IReadOnlyList<AuthoringDocumentSnapshot>,
+                IReadOnlyList<AuthoringDocumentWrite>> validateEdit = null)
         {
             Workspace = Path.GetFullPath(workspace);
             m_Cache = AuthoringDocumentCache.For(Workspace);
             m_DeclaredElements = declaredElements;
+            m_ValidateEdit = validateEdit;
         }
 
         public string Workspace { get; }
@@ -390,6 +395,7 @@ namespace BTSMTL.Authoring.Workspace
             if (plan != null)
                 writes = plan(captured, Edit(captured, writes), writes);
             IReadOnlyList<AuthoringDocumentSnapshot> edited = Edit(captured, writes);
+            m_ValidateEdit?.Invoke(captured, edited, writes);
             var roots = new HashSet<(string, string)>();
             var contents = new HashSet<(string, string)>();
             foreach (AuthoringDocumentSnapshot document in edited)
