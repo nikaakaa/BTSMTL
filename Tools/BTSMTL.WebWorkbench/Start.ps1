@@ -26,7 +26,7 @@ try {
         Pop-Location
     }
     try {
-        dotnet build (Join-Path $PSScriptRoot 'BTSMTL.WebWorkbench.csproj') --configuration Release --disable-build-servers /nr:false /p:UseSharedCompilation=false /m:1 /p:UseArtifactsOutput=true "/p:ArtifactsPath=$buildArtifacts"
+        dotnet build (Join-Path $PSScriptRoot 'Standalone/BTSMTL.WebWorkbench.Standalone.csproj') --configuration Release --disable-build-servers /nr:false /p:UseSharedCompilation=false /m:1 /p:UseArtifactsOutput=true "/p:ArtifactsPath=$buildArtifacts"
         $buildExit = $LASTEXITCODE
     } finally {
         dotnet build-server shutdown
@@ -37,7 +37,7 @@ try {
     $serviceArguments = @('--urls', "http://127.0.0.1:$Port", '--contentRoot', $PSScriptRoot,
         '--Workspace', [IO.Path]::GetFullPath($Workspace))
     if ($AnimationLibrary) { $serviceArguments += @('--AnimationLibrary', [IO.Path]::GetFullPath($AnimationLibrary)) }
-    dotnet (Join-Path $buildArtifacts 'bin/BTSMTL.WebWorkbench/release/BTSMTL.WebWorkbench.dll') @serviceArguments
+    dotnet (Join-Path $buildArtifacts 'bin/BTSMTL.WebWorkbench.Standalone/release/BTSMTL.WebWorkbench.Standalone.dll') @serviceArguments
     if ($LASTEXITCODE -ne 0) {
         throw '网页工作台服务退出，原因见上方日志。'
     }

@@ -4,13 +4,6 @@ using BTSMTL.Timeline;
 
 namespace BTSMTL.WebWorkbench;
 
-readonly record struct QuickPreviewGraphObservation(OrchestrationTime End, PreviewQuickGraphExecution Result);
-
-interface IQuickPreviewGraphExecution
-{
-    QuickPreviewGraphObservation Observe(PreviewQuickEntry entry, OrchestrationTime end, CancellationToken cancellation);
-}
-
 sealed record QuickPreviewCompilation(IPreviewQuickCompiledContent Content,
     IReadOnlyDictionary<string, OrchestrationStaticQuery> Queries, QuickPreviewProgramPublication Publication, OrchestrationStaticQuery? Query,
     int Machine, TimelineContentUnit? Standalone, PreviewQuickMachine[] Machines)

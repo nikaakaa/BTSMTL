@@ -14,7 +14,7 @@
 
 ## 环境
 
-- .NET 8 SDK 与运行时。
+- .NET 10 SDK，包含运行独立工作台所需的 ASP.NET Core 运行时。
 - Node.js 22.12 或更高版本（附带 npm）。网页构建和 DependencyGuard 使用 `web/package-lock.json` 锁定的依赖。
 - PowerShell 7，用于运行下方启动脚本。
 

@@ -79,3 +79,10 @@ public interface IPreviewQuickCompiledContent
     IReadOnlyList<PreviewQuickProgramInput> Programs { get; }
     PreviewQuickPublication Publish(PreviewQuickPublishRequest request);
 }
+
+public readonly record struct QuickPreviewGraphObservation(OrchestrationTime End, PreviewQuickGraphExecution Result);
+
+public interface IQuickPreviewGraphExecution
+{
+    QuickPreviewGraphObservation Observe(PreviewQuickEntry entry, OrchestrationTime end, CancellationToken cancellation);
+}

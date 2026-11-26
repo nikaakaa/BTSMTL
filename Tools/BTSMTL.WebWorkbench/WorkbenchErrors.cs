@@ -2,7 +2,7 @@ using BTSMTL.Authoring.Workspace;
 
 namespace BTSMTL.WebWorkbench;
 
-static class WorkbenchErrors
+public static class WorkbenchErrors
 {
     // 格式错误逐项写出所在文档、元素与字段，作者能直接看到要改哪一处。
     public static string Explain(Exception error) => error is AuthoringJsonFormatException format
