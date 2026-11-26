@@ -31,9 +31,11 @@ function resultLabel(outcome: SaveOutcome): string {
   if (outcome.compilationState === 'not-required')
     return ['输入已保存', ...errors, outcome.preview === null ? null : commandNames[outcome.preview.stage]]
       .filter(part => part !== null).join('；');
-  if (outcome.compilationState === 'succeeded')
-    return [`${outcome.compilation.artifactReused ? '已复用' : '已编译'} · ${outcome.preview === null ? '未预览' : previewNames[outcome.preview.stage]}`,
-      ...errors].join('；');
+  if (outcome.compilationState === 'succeeded') {
+    const compilation = outcome.compilation.artifactReused ? '已复用' : '已编译';
+    const runtime = outcome.preview === null ? '运行待应用' : previewNames[outcome.preview.stage];
+    return [`${compilation} · ${runtime}`, ...errors].join('；');
+  }
   return outcome.ok ? '已保存' : outcome.compilationState === 'failed' ? '编译未通过' : outcome.saved ? '已保存，尚未应用' : '保存未完成';
 }
 
@@ -47,7 +49,7 @@ function resultDetails(outcome: SaveOutcome): string {
   const { compilation, preview } = outcome;
   lines.push(...compilationDetails(compilation));
   if (preview === null) {
-    lines.push('当前预览：未提交，未取得实际采用回执');
+    lines.push('本次保存的运行内容待应用');
     return lines.join('\n');
   }
   lines.push(`当前预览阶段：${preview.stage}（${previewNames[preview.stage]}）`);

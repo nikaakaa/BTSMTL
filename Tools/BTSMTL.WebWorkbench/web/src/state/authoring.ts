@@ -1108,7 +1108,9 @@ export const authoringActions = {
       const outcome = savedOutcome(result, result.preview,
         selection === null ? '未请求运行应用' : selection.kind === 'unavailable' ? selection.reason : '');
       const currentSkill = accept(result.documents, result.content, outcome);
-      consoleActions.log(outcome.ok ? 'info' : 'error', '作者', `${target.documentPath}：${outcome.message}`, JSON.stringify(result, null, 2));
+      const savedDocuments = result.documents.map(({ documentPath, revision }) => ({ documentPath, revision }));
+      consoleActions.log(outcome.ok ? 'info' : 'error', '作者', `${target.documentPath}：${outcome.message}`,
+        JSON.stringify({ ...outcome, documents: savedDocuments }, null, 2));
       if (apply && currentSkill && result.preview !== null && !controller.signal.aborted) {
         consoleActions.log(outcome.ok ? 'info' : 'error', '预览', outcome.message, JSON.stringify(result.preview));
         void trackPreview({ save: result, receipt: result.preview, controller, viewport });
