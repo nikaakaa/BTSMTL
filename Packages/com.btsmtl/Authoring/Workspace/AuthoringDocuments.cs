@@ -194,14 +194,20 @@ namespace BTSMTL.Authoring.Workspace
                 if (!m_Documents.TryGetValue(directory, out var cached) || !Matches(files, cached.Files))
                 {
                     var stamps = files.ToDictionary(file => file.FullName, Stamp, StringComparer.Ordinal);
+                    var previousStamps = cached.Files;
                     AuthoringDocumentSnapshot previous = cached.Snapshot?.IsValueCreated == true ? cached.Snapshot.Value : null;
                     m_Documents[directory] = cached = (stamps, new Lazy<AuthoringDocumentSnapshot>(() =>
                     {
                         var contents = new Dictionary<string, string>(stamps.Count, StringComparer.Ordinal);
-                        foreach (var file in stamps.Keys.Select(path => (Path: path,
-                                     Relative: Path.GetRelativePath(directory, path).Replace('\\', '/')))
+                        foreach (var file in stamps.Select(item => (Path: item.Key,
+                                     Relative: Path.GetRelativePath(directory, item.Key).Replace('\\', '/'), Stamp: item.Value))
                                  .OrderBy(file => file.Relative, StringComparer.Ordinal))
-                            contents.Add(file.Relative, File.ReadAllText(file.Path, Encoding.UTF8));
+                        {
+                            string text = previous != null && previousStamps.TryGetValue(file.Path, out var stamp) && stamp == file.Stamp
+                                ? previous.Files[file.Relative]
+                                : File.ReadAllText(file.Path, Encoding.UTF8);
+                            contents.Add(file.Relative, text);
+                        }
                         return new AuthoringDocumentSnapshot(kind, workspace, directory, contents, previous);
                     }));
                 }
