@@ -130,18 +130,16 @@ pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
 
 | 类型 id | 标题 | 内容 |
 | --- | --- | --- |
-| `player` | 画面 | 播放器推流画面，Game 视图式工具条、点选、输入转发与 Statistics 小窗 |
-| `viewport` | 逻辑视图 | 当前帧的角色根、碰撞几何、扫掠与接触 |
+| `player` | 画面 | 具备 Player 能力的宿主可显示实时画面和档案 JPEG。档案的 Gizmos 使用同帧相机和角色根记录 |
 | `resources` | Project | 内容（按类型列出的根文档及其图／Timeline）、场景（各 Unity 场景的当前发布按名字列出，旧修订与临时包收进历史）、动画资源；选中对象的详情与运行设置在检查器 |
-| `graph` | 节点图 | 当前帧的实际路线、已发生节点、经过连线与端口值 |
+| `graph` | 节点图 | 编辑作者图，查看预览路线、已发生节点、经过连线与端口值 |
 | `inspector` | 检查器 | 选中对象的字段，身份信息统一在底部折叠 |
-| `frames` | 帧记录 | 当前帧或固定帧的分区记录 |
 | `timeline` | Timeline | 作者 Timeline、预览输入轨道、标尺、游标；快档／真档默认看输入方案的路线视图（输入轨、路线动态轨与按全局时间摆开的各次播放） |
 | `query` | 记录查询 | 按条件查询整条运行的记录 |
 | `export` | 内容导出 | 当前内容的导出操作与结果 |
 | `console` | 控制台 | 请求失败与运行消息 |
 
-`viewport`、`graph`、`inspector`、`frames` 可开多个实例，实例 id 为"类型 id-序号"。宿主项目面板不在本表：宿主构建时经 `BTSMTL_WORKBENCH_EXTENSIONS` 给出扩展入口，面板类型追加在内置面板之后，画面工具显示在画面工具条；未给出时工作台不含任何宿主面板。布局保存在浏览器本地，主工具栏 Layout 菜单可恢复默认布局或打开面板。
+`graph` 和 `inspector` 可开多个实例，实例 id 为「类型 id-序号」。宿主构建时通过 `BTSMTL_WORKBENCH_EXTENSIONS` 注册扩展面板和画面工具。布局保存在浏览器本地，工具栏的「布局」菜单可恢复默认布局或打开面板。检查器打开 GLB 动画素材时加载 Three.js。
 
 ## 外观与文字
 
@@ -156,14 +154,17 @@ pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
 | 地址 | 含义 |
 | --- | --- |
 | `/?run=<id>&frame=<序号>&select=<种类:身份>&panel=<类型 id>` | 打开运行的第几帧（帧序号从 0 起），选中对象，激活该类型面板 |
+| `/?document=<工作区相对路径>` | 打开作者根文档，例如 `Graphs/example-shared-calls` |
 | `/?resource=<身份>&time=<秒>` | 在检查器绘制动画素材的指定时刻 |
 
 页面加载时恢复地址，状态变化后以 `history.replaceState` 回写。`panel` 激活该类型第一个实例所在页签，没有实例时在默认位置打开一个；`select` 种类为 `node`、`edge`、`clip`、`track`、`actor`。
 
 就绪标记写在 `<html>` 的 `data-*` 属性上，只有可见面板参与判断，帧或资源变化时先删除 `image-ready`：
 
-- 运行：`data-preview-run`、`-frame`、`-frame-index`、`-consistency`、`-content`、`-rendered`、`-image-ready`。帧号与可选的一致性值直接取当前通用帧的 `hostFrame`、`consistency.value`，不要求逻辑通道；未提供一致性值时不写 `preview-consistency`。Timeline、节点图与 `panel` 指定的面板按当前帧实际绘制完成后一次写入；`preview-rendered` 由逻辑视图按实际画出的内容填写。
-- 资源：`data-resource-identity`、`-revision`、`-library`、`-source`、`-time`、`-image-ready`，资源面板按指定时刻绘制后写入。
+- 档案写入 `data-preview-run`、`-frame`、`-frame-index`、`-content`、`-scene-revision`、`-input-source`、`-input-mode`、`-archive-job` 和 `-image-ready`，有值时一并写入 `-consistency` 与 `-input-revision`。帧号与一致性值取自当前帧的 `hostFrame`、`consistency.value`。指定 `panel=player` 时，就绪还要求画面面板解码并绘制目标帧的 JPEG。
+- 素材检查器绘制指定时刻后写入 `data-resource-panel`、`-identity`、`-revision`、`-library`、`-source`、`-time` 和 `-image-ready`。
+
+作者工具栏在当前文档载入后写入 `data-authoring-document`，值为工作区相对路径。
 
 运行按实际已记录的来源分别报告 `data-preview-execution-kind`、`-execution-identity`、`-player-build`、`-editor-assembly-mvid`；各项为空时不写对应属性。3C `Tools/CharacterWorkbench/CapturePreview.ps1` 用无头浏览器打开上述地址并核对其所需属性。
 

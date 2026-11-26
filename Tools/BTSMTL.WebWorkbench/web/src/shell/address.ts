@@ -8,7 +8,7 @@ import { isPanelType } from './panelTypes';
 import { setAddressPanel } from './readiness';
 import { shellBridge } from './shellBridge';
 
-// 地址同步（D8）：/?run=&frame=&select=&panel=，不选运行时为 /?skill=&select=，资源为 /?resource=&time=。
+// 地址同步（D8）：/?run=&frame=&select=&panel=，作者文档为 /?document=&select=，资源为 /?resource=&time=。
 // 加载时恢复，状态变化时用 replaceState 回写。
 
 const selectionKinds: SelectionKind[] = ['node', 'edge', 'clip', 'track', 'actor', 'resource', 'catalog', 'content', 'scene'];
@@ -37,7 +37,11 @@ export function applyPanelAddress() {
     return;
   }
   const panel = initial.get('panel');
-  if (!panel || !isPanelType(panel) || panel === 'player' && !getState().host?.player.available) return;
+  if (!panel || !isPanelType(panel)) return;
+  if (panel === 'player') {
+    const { hostAvailable, host } = getState();
+    if (hostAvailable !== null && !host?.player.available) return;
+  }
   openPanel(panel);
   setAddressPanel(panel);
 }

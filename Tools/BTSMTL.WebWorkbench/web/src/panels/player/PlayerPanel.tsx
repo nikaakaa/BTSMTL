@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { Matrix4 } from 'three';
 import type { CameraCommand, PlayerState, VideoFrame } from '../../api/types';
 import { clockPosition, positionValue, samePreviewLoad, type LivePlayer } from '../../api/playerRecords';
 import type { PreviewQuickFrame } from '../../api/previewQuickRecords';
@@ -396,16 +395,19 @@ function Stage({ stageRef, ready, orbit, overlay, stats, captureEnabled }: {
     context.clearRect(0, 0, canvas.width, canvas.height);
     if (!overlayRef.current || !('kind' in frame) || archiveOverlayReason(frame) !== null) return;
     const color = panelWindow.getComputedStyle(canvas).getPropertyValue('--logic-receiver').trim();
-    const camera = frame.cameras[0];
-    const m = new Matrix4().fromArray(camera.projection).multiply(new Matrix4().fromArray(camera.worldToCamera)).elements;
+    const { projection, worldToCamera } = frame.cameras[0];
+    const screenX = cameraProjectionRow(projection, worldToCamera, 0);
+    const screenY = cameraProjectionRow(projection, worldToCamera, 1);
+    const clipW = cameraProjectionRow(projection, worldToCamera, 3);
     const { width, height } = frame.metadata;
     context.font = '12px Consolas, monospace';
     context.lineWidth = 2;
     context.strokeStyle = context.fillStyle = color;
     for (const actor of frame.presentation?.actors ?? []) {
       const [x, y, z] = actor.worldRoot.position;
-      const cx = m[0] * x + m[4] * y + m[8] * z + m[12], cy = m[1] * x + m[5] * y + m[9] * z + m[13];
-      const cw = m[3] * x + m[7] * y + m[11] * z + m[15];
+      const cx = screenX[0] * x + screenX[1] * y + screenX[2] * z + screenX[3];
+      const cy = screenY[0] * x + screenY[1] * y + screenY[2] * z + screenY[3];
+      const cw = clipW[0] * x + clipW[1] * y + clipW[2] * z + clipW[3];
       if (cw <= 0) continue;
       const sx = (cx / cw + 1) / 2 * width, sy = (1 - cy / cw) / 2 * height;
       context.beginPath();
@@ -578,6 +580,16 @@ function currentPicture(): Picture | null {
   const state = getState();
   if (state.runId === null) return state.viewerOpen && state.liveId !== null ? playerService.latestVideo() : null;
   return state.archiveImage?.kind === 'frame' ? state.archiveImage : null;
+}
+
+function cameraProjectionRow(projection: readonly number[], worldToCamera: readonly number[], row: 0 | 1 | 3): readonly [number, number, number, number] {
+  const a = projection[row], b = projection[row + 4], c = projection[row + 8], d = projection[row + 12];
+  return [
+    a * worldToCamera[0] + b * worldToCamera[1] + c * worldToCamera[2] + d * worldToCamera[3],
+    a * worldToCamera[4] + b * worldToCamera[5] + c * worldToCamera[6] + d * worldToCamera[7],
+    a * worldToCamera[8] + b * worldToCamera[9] + c * worldToCamera[10] + d * worldToCamera[11],
+    a * worldToCamera[12] + b * worldToCamera[13] + c * worldToCamera[14] + d * worldToCamera[15],
+  ];
 }
 
 function archiveOverlayReason(image: ArchiveImage | null): string | null {

@@ -84,6 +84,10 @@ function defaultPosition(type: PanelType): AddPanelPositionOptions | undefined {
     if (player) return { referenceGroup: player.group, direction: type === 'graph' ? 'right' : 'left' };
   }
   switch (type) {
+    case 'player': {
+      const timeline = instances('timeline')[0];
+      return timeline ? { referenceGroup: timeline.group, direction: 'above' } : undefined;
+    }
     case 'inspector': return { direction: 'right' };
     case 'timeline': case 'query': case 'console': return { direction: 'below' };
     default: return undefined;
@@ -297,8 +301,7 @@ export function syncPlayerPanels(available: boolean) {
   // 宿主状态确定后才同步；补回画面时不抢激活，避免覆盖地址或用户选中的同组页签。
   if (available) {
     if (instances('player').length > 0) return;
-    const timeline = instances('timeline')[0];
-    addInstance('player', 1, defaultPosition('player') ?? (timeline ? { referenceGroup: timeline.group, direction: 'above' } : undefined), true);
+    addInstance('player', 1, defaultPosition('player'), true);
   } else for (const panel of instances('player')) api.removePanel(panel);
 }
 

@@ -111,6 +111,7 @@ function DocumentAuthoringStatus() {
     const document = authoringDocument(current);
     const documents = Object.values(current.documents);
     return { open: current.author && current.target !== null, documentPath: current.target?.documentPath, revision: document.revision,
+      ready: document.documentGraphs !== null && !document.loading,
       deleting: documentDeleted(document),
       dirty: documents.reduce((count, owner) => count + Object.keys(owner.edited).length + owner.removed.length, 0),
       removed: documents.reduce((count, owner) => count + owner.removed.length, 0),
@@ -161,7 +162,7 @@ function DocumentAuthoringStatus() {
   const dirty = state.dirty;
   const lastSave = state.lastSave;
   return (
-    <div className={styles.authoring}>
+    <div className={styles.authoring} data-authoring-document={state.ready ? state.documentPath : undefined}>
       <Button variant="ghost" aria-label="撤销" className={styles.iconButton} disabled={!state.undoDepth} tip="撤销（Ctrl+Z）"
         onClick={() => authoringActions.undo()}><UndoIcon /></Button>
       <Button variant="ghost" aria-label="重做" className={styles.iconButton} disabled={!state.redoDepth} tip="重做（Ctrl+Y／Ctrl+Shift+Z）"
