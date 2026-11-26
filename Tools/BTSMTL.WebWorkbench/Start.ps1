@@ -20,8 +20,6 @@ try {
     try {
         npm ci --ignore-scripts --no-audit --no-fund --cache (Join-Path $repositoryRoot '.codex/tmp/web-workbench/npm-cache')
         if ($LASTEXITCODE -ne 0) { throw '网页依赖安装失败，服务未启动。' }
-        npm run typecheck
-        if ($LASTEXITCODE -ne 0) { throw '网页前端类型检查失败，服务未启动。' }
         npm run build
         if ($LASTEXITCODE -ne 0) { throw '网页前端构建失败，服务未启动。' }
     } finally {

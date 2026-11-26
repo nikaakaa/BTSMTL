@@ -5,7 +5,7 @@
 安装 .NET 8 SDK 和运行时、Node.js 22.12 或更新版本与 PowerShell 7。在解压目录运行以下命令。
 
 ```powershell
-./Tools/BTSMTL.WebWorkbench/Start.ps1
+pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
 ```
 
 在浏览器打开 [本地工作台](http://127.0.0.1:5367)。在 Project 中双击「共享子图调用示例」并打开快速预览。在工具栏切换 `start` 与 `alternate`，比较输出分别为 `true` 和 `false`。新建文档与参数接口的操作见[工作台说明](Tools/BTSMTL.WebWorkbench/README.md)，接入自己的宿主见[接口说明](Tools/BTSMTL.WebWorkbench/API.md)。

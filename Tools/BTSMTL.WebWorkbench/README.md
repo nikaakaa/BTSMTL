@@ -16,14 +16,14 @@
 
 - .NET 8 SDK 与运行时。
 - Node.js 22.12 或更高版本（附带 npm）。网页构建和 DependencyGuard 使用 `web/package-lock.json` 锁定的依赖。
-- PowerShell，用于运行下方启动脚本。
+- PowerShell 7，用于运行下方启动脚本。
 
 ## 启动
 
 在仓库根目录运行以下命令。
 
 ```powershell
-./Tools/BTSMTL.WebWorkbench/Start.ps1
+pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
 ```
 
 脚本依次安装锁定的网页依赖、检查 TypeScript、构建网页和 .NET 服务，全部成功后监听本机端口。浏览器打开 [本地工作台](http://127.0.0.1:5367)，终端中按 `Ctrl+C` 停止。`-Port` 指定端口，`-AnimationLibrary` 传入正式网页动画清单。npm 缓存与 .NET 构建产物位于 `.codex/tmp/web-workbench/`。
