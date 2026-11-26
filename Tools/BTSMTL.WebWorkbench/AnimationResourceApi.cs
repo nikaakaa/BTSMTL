@@ -23,7 +23,7 @@ public static class AnimationResourceApi
                     ? Results.StatusCode(StatusCodes.Status304NotModified)
                     : Results.Content(snapshot.Json, "application/json", System.Text.Encoding.UTF8);
             }
-            catch (Exception error) when (error is IOException or System.Text.Json.JsonException)
+            catch (Exception error) when (error is IOException or InvalidDataException or System.Text.Json.JsonException)
             {
                 return Results.UnprocessableEntity(new { code = "web_animation_library_invalid", message = error.Message });
             }

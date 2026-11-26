@@ -43,10 +43,12 @@ let pending: Promise<CatalogResult> | null = null;
 
 function refresh(read: CatalogReader): Promise<CatalogResult> {
   const run = async (): Promise<CatalogResult> => {
-    useAdapterCatalog.setState({ kind: 'loading' }, true);
+    const current = useAdapterCatalog.getState();
+    if (current.kind !== 'ready') useAdapterCatalog.setState({ kind: 'loading' }, true);
     try {
       const response = await read(snapshot?.revision ?? null);
       if (response.changed) snapshot = { revision: response.revision, domains: response.domains };
+      else if (current.kind === 'ready') return current;
       const result = { kind: 'ready' as const, snapshot: snapshot! };
       useAdapterCatalog.setState(result, true);
       return result;
