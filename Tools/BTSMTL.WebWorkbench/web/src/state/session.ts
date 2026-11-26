@@ -156,10 +156,12 @@ export const session = {
         consoleActions.log('warn', 'connection', '当前工作台未接入运行宿主');
         return;
       }
-      if (host.description!.player.available)
+      const description = host.description!;
+      if (description.player.available)
         void playerApi.images().then(images => connectionActions.setImages(images.description),
           error => consoleActions.error('connection', error));
-      else consoleActions.log('warn', 'connection', host.description!.player.reason!);
+      else if (description.modes.some(mode => mode.id === 'real'))
+        consoleActions.log('warn', 'connection', description.player.reason!);
       await refresh();
     } catch (error) {
       connectionActions.setConnected(false, error instanceof Error ? error.message : String(error));
