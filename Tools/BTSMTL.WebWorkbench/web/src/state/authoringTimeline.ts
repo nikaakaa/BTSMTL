@@ -1,7 +1,7 @@
 // Timeline 作者操作与查询使用当前文档，包括还没保存的改动。
 import { create } from 'zustand';
 import { authoringApi, type ClipCurveChannel, type ClipTemplate, type ReferenceCurves, type AuthoringElements, type TrackOverlap } from '../api/authoring';
-import { authoringActions, currentDocument, findTimelineClip, get, markersCollide, referencedFiles, timelinePath, tracksOf } from './authoring';
+import { authoringActions, currentDocument, findTimelineClip, get, graphPath, markersCollide, referencedFiles, timelinePath, tracksOf } from './authoring';
 import { JsonFloat, cloneJson, fpRaw, fpSeconds, getIn, numberOf, sortedObject, type JsonObject } from './skillJson';
 import { consoleActions } from './store';
 
@@ -31,7 +31,7 @@ export function clipTemplatesFor(elements: AuthoringElements, documentId: string
     template.contract.domains.includes(domain) && clip.contract.domains.includes(domain));
 }
 
-type CopiedClip = { clip: JsonObject; documentPath: string; hasLocalReferences: boolean };
+type CopiedClip = { clip: JsonObject; documentPath: string; localFiles: readonly string[] };
 const useClipClipboard = create<{ source: CopiedClip | null }>()(() => ({ source: null }));
 
 export function copyTimelineClip(documentId: string, clipId: string) {
@@ -39,14 +39,18 @@ export function copyTimelineClip(documentId: string, clipId: string) {
   const document = currentDocument(timelinePath(documentId));
   const clip = document ? findTimelineClip(document as JsonObject, clipId) : null;
   if (!target || !clip) return false;
-  useClipClipboard.setState({ source: { clip: cloneJson(clip), documentPath: target.documentPath,
-    hasLocalReferences: referencedFiles(clip).length > 0 } });
+  const localFiles = new Set(referencedFiles(clip));
+  if (typeof clip.m_AssetTree === 'string' && clip.m_AssetTree !== '') localFiles.add(graphPath(clip.m_AssetTree));
+  useClipClipboard.setState({ source: { clip: cloneJson(clip), documentPath: target.documentPath, localFiles: [...localFiles] } });
   return true;
 }
 
 function pasteIssue(source: CopiedClip, templates: readonly ClipTemplate[]): string | null {
-  if (source.hasLocalReferences && source.documentPath !== get().target?.documentPath) return '片段引用了原文档的内容，只能粘贴到原文档';
-  return templates.some(template => template.kind === source.clip.ContractKind) ? null : '此轨道或执行域不接受该片段类型';
+  const { target, files, edited, removed } = get();
+  if (source.localFiles.length > 0 && source.documentPath !== target?.documentPath) return '片段引用了原文档的内容，只能粘贴到原文档';
+  if (!templates.some(template => template.kind === source.clip.ContractKind)) return '此轨道或执行域不接受该片段类型';
+  const missing = source.localFiles.find(path => removed.includes(path) || !(Object.hasOwn(files, path) || Object.hasOwn(edited, path)));
+  return missing === undefined ? null : `片段引用的文件「${missing}」已不在当前文档中。撤销删除或重新复制片段。`;
 }
 
 export const useClipPasteIssue = (templates: readonly ClipTemplate[]) =>

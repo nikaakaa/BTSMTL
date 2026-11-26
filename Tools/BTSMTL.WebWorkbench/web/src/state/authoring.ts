@@ -1256,7 +1256,7 @@ export const authoringActions = {
   deleteTracks(documentId: string, trackIds: string[]) {
     const removed = new Set(trackIds);
     const source = currentDocument(timelinePath(documentId));
-    const seeds = source ? tracksOf(source).filter(track => removed.has(track.m_AuthoringId as string)).flatMap(referencedFiles) : [];
+    const seeds = source ? referencedFiles(tracksOf(source).filter(track => removed.has(track.m_AuthoringId as string))) : [];
     authoringActions.edit(timelinePath(documentId), document => {
       (document as JsonObject).m_Tracks = tracksOf(document).filter(track => !removed.has(track.m_AuthoringId as string));
     });
@@ -1278,8 +1278,9 @@ export const authoringActions = {
   deleteClips(documentId: string, clipIds: string[]) {
     const removed = new Set(clipIds);
     const source = currentDocument(timelinePath(documentId));
-    const seeds = source ? tracksOf(source).flatMap(track => [...track.m_Clips as JsonObject[], ...(track.m_Markers as JsonObject[] | undefined) ?? []])
-      .filter(item => removed.has(item.m_AuthoringId as string)).flatMap(referencedFiles) : [];
+    const seeds = source ? referencedFiles(tracksOf(source)
+      .flatMap(track => [...track.m_Clips as JsonObject[], ...(track.m_Markers as JsonObject[] | undefined) ?? []])
+      .filter(item => removed.has(item.m_AuthoringId as string))) : [];
     authoringActions.edit(timelinePath(documentId), document => {
       for (const track of tracksOf(document)) {
         track.m_Clips = (track.m_Clips as JsonObject[]).filter(clip => !removed.has(clip.m_AuthoringId as string));
@@ -1642,17 +1643,25 @@ const fileIdOf = (path: string) => /^(?:graphs|timelines)\/(.+)\.json$/.exec(pat
 // 文件自身与所属关系的身份字段不算引用。
 const selfKeys = new Set(['AuthoringId', 'OwnerGraphId', 'OwnerNodeId']);
 
-function collectIds(value: JsonValue | undefined, ids: ReadonlySet<string>, out: Set<string>) {
+function collectIds(value: JsonValue | undefined, ids: Pick<ReadonlySet<string>, 'has'>, out: Set<string>) {
   if (typeof value === 'string') { if (ids.has(value)) out.add(value); return; }
   if (value === null || typeof value !== 'object' || value instanceof JsonFloat) return;
   if (Array.isArray(value)) { for (const item of value) collectIds(item, ids, out); return; }
   for (const [key, item] of Object.entries(value)) if (!selfKeys.has(key)) collectIds(item, ids, out);
 }
 
+function privateFilesById(paths: readonly string[]) {
+  return new Map(paths.flatMap(path => {
+    const id = fileIdOf(path);
+    return id === null ? [] : [[id, path] as const];
+  }));
+}
+
 export function referencedFiles(value: JsonValue): string[] {
-  const out = new Set<string>();
-  collectIds(value, new Set(livePaths().map(fileIdOf).filter((id): id is string => id !== null)), out);
-  return [...out];
+  const files = privateFilesById(livePaths());
+  const references = new Set<string>();
+  collectIds(value, files, references);
+  return Array.from(references, id => files.get(id)!);
 }
 
 function livePaths(): string[] {
@@ -1660,19 +1669,21 @@ function livePaths(): string[] {
   return [...new Set([...Object.keys(state.files), ...Object.keys(state.edited)])].filter(path => !state.removed.includes(path));
 }
 
-// seeds 为删掉的元素引用到的文件身份；沿引用找出它们的专属内容，排除仍被其它文件引用的部分。
-function orphanFiles(seeds: string[]): string[] {
+// 沿已移除元素的引用查找专属文件，保留仍被其它文件引用的部分。
+function orphanFiles(seeds: readonly string[]): string[] {
   const paths = livePaths();
-  const byId = new Map(paths.flatMap(path => { const id = fileIdOf(path); return id ? [[id, path] as const] : []; }));
-  const ids = new Set(byId.keys());
+  const byId = privateFilesById(paths);
   const candidates = new Set<string>();
-  const queue = seeds.filter(id => ids.has(id));
+  const queue = seeds.flatMap(path => {
+    const id = fileIdOf(path);
+    return id !== null && byId.get(id) === path ? [id] : [];
+  });
   while (queue.length) {
     const id = queue.pop()!;
     if (candidates.has(id)) continue;
     candidates.add(id);
     const found = new Set<string>();
-    collectIds(currentDocument(byId.get(id)!) ?? null, ids, found);
+    collectIds(currentDocument(byId.get(id)!) ?? null, byId, found);
     queue.push(...found);
   }
   const kept = new Set<string>();
@@ -1691,7 +1702,8 @@ function orphanFiles(seeds: string[]): string[] {
 }
 
 // 删除不再被引用的专属文件及其布局。
-export function dropOrphans(seeds: string[]) {
+export function dropOrphans(seeds: readonly string[]) {
+  if (seeds.length === 0) return;
   const orphans = orphanFiles(seeds);
   if (!orphans.length) return;
   const graphs = orphans.filter(path => path.startsWith('graphs/')).map(path => fileIdOf(path)!);

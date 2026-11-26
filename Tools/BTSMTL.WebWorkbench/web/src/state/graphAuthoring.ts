@@ -154,8 +154,9 @@ export const graphAuthoring = {
   // 移除：槽位清空，原图不再被引用就删除。
   removeOwnedGraph(slot: GraphSlot) {
     if (slot.value === null) return;
+    const files = referencedFiles(slot.value);
     graphAuthoring.setSlotValues(slot.graphId, slot.owner, [{ keys: slot.keys, value: null }]);
-    dropOrphans([slot.value]);
+    dropOrphans(files);
   },
 
   setSlotValues(graphId: string, owner: SlotOwner, changes: readonly JsonMutation[]) {
@@ -196,8 +197,8 @@ export const graphAuthoring = {
       : entries.every(entry => removed.has(entry.nodeId)) ? entries.slice(0, 1) : [];
     const retained = protectedEntries.filter(entry => removed.delete(entry.nodeId)).map(entry => entry.nodeId);
     if (removed.size === 0) return retained;
-    const seeds = source ? nodesOf(source).flatMap(node => removed.has(nodeId(node)) ? referencedFiles(node)
-      : connectionsOf(node).filter(connection => removed.has(connectionTarget(connection))).flatMap(referencedFiles)) : [];
+    const seeds = source ? referencedFiles(nodesOf(source).flatMap(node => removed.has(nodeId(node)) ? [node]
+      : connectionsOf(node).filter(connection => removed.has(connectionTarget(connection))))) : [];
     editGraphWithLayout(graphId, document => {
       replaceNodes(document, nodesOf(document).filter(node => !removed.has(nodeId(node))));
       for (const node of nodesOf(document)) replaceConnections(node, connectionsOf(node).filter(connection => !removed.has(connectionTarget(connection))));
@@ -280,7 +281,7 @@ export const graphAuthoring = {
   disconnect(graphId: string, connectionIds: string[]) {
     const removed = new Set(connectionIds);
     const source = currentDocument(graphPath(graphId));
-    const seeds = source ? nodesOf(source).flatMap(connectionsOf).filter(connection => removed.has(connectionId(connection))).flatMap(referencedFiles) : [];
+    const seeds = source ? referencedFiles(nodesOf(source).flatMap(connectionsOf).filter(connection => removed.has(connectionId(connection)))) : [];
     authoringActions.edit(graphPath(graphId), document => {
       for (const node of nodesOf(document)) replaceConnections(node, connectionsOf(node).filter(connection => !removed.has(connectionId(connection))));
     });
