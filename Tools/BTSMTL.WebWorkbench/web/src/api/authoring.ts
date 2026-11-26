@@ -4,7 +4,7 @@ import { getJson, getText, postJson, postText, query } from './http';
 import { readAuthoringAvailability, type AuthoringAvailability } from './authoringAvailability';
 import { readVariablesValue, type VariablesValue } from './variables';
 import { readQuickEntry } from './previewQuickRecords';
-import { readStorageRoles, readWorkspaceDocumentElements, readWorkspaceDocumentInfo, readWorkspaceDocumentSnapshot, workspaceDocumentKinds, type StorageRoles, type WorkspaceDocumentElement, type WorkspaceDocumentInfo, type WorkspaceDocumentSnapshot, type WorkspaceEditingView } from './workspaceDocuments';
+import { readStorageRoles, readWorkspaceDocumentElements, readWorkspaceDocumentInfo, readWorkspaceDocumentSnapshot, workspaceDocumentKinds, type MacroParameter, type StorageRoles, type WorkspaceDocumentElement, type WorkspaceDocumentInfo, type WorkspaceDocumentSnapshot, type WorkspaceEditingView } from './workspaceDocuments';
 import { readExecutionScopeSelection, readObjectSelectionMetadata, readResourceReferenceMetadata,
   type ResourceObjectCapability, type ResourceReferenceMetadata } from './resourceRegistration';
 import { array, boolean, choice, hosted, nullable, number, object, opaque, optional, readPlayerCommandResult, readPlayerJobReceipt, readPreviewContentIdentity, text,
@@ -642,6 +642,7 @@ export interface AuthoringGraph extends GraphDefinition {
   variableOwnerId: string | null;
   declaredOwner: { graphId: string; nodeId: string } | null;
   entryAuthoring?: GraphEntryAuthoring | null;
+  macroInterface?: { inputs: MacroParameter[]; outputs: MacroParameter[]; valueTypes: string[] } | null;
 }
 
 export interface AuthoringGraphRelation {

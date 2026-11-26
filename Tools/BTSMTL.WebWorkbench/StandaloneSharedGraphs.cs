@@ -7,11 +7,14 @@ namespace BTSMTL.WebWorkbench;
 sealed class StandaloneSharedGraphs(IReadOnlyList<AuthoringDocumentSnapshot> workspace)
 {
     readonly Dictionary<string, AuthoringDocumentSnapshot> m_Owners = workspace
-        .Where(document => document.Kind == AuthoringDocumentKind.Graph && document.ContentDomain == "macro" &&
-            (string?)document.Root["Ownership"] == "Shared")
+        .Where(IsShared)
         .ToDictionary(document => document.Identity, StringComparer.Ordinal);
     readonly Dictionary<string, BtsmtlGraphDocument> m_Graphs = new(StringComparer.Ordinal);
     readonly Dictionary<string, GraphNodePort[]> m_Ports = new(StringComparer.Ordinal);
+
+    public static bool IsShared(AuthoringDocumentSnapshot document) =>
+        document.Kind == AuthoringDocumentKind.Graph && document.ContentDomain == "macro" &&
+        (string?)document.Root["Ownership"] == "Shared";
 
     public IEnumerable<AuthoringDocumentSnapshot> Documents => m_Owners.Values;
 

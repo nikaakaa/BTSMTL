@@ -14,6 +14,9 @@ public sealed record AuthoringGraphEdge(string Id, string Kind, string Invocatio
 public sealed record AuthoringGraphAvailability(string Channel, bool Available, bool Complete, string Reason);
 public sealed record AuthoringGraphOwner(string GraphId, string NodeId);
 public sealed record AuthoringGraphEntryOptions(string NodeType, int? AddContract);
+public sealed record AuthoringMacroParameter(string? Id, string Name, string Type);
+public sealed record AuthoringGraphMacroInterface(AuthoringMacroParameter[] Inputs, AuthoringMacroParameter[] Outputs,
+    string[] ValueTypes);
 
 public sealed record AuthoringGraphProjection(string ActorId, string ProgramId, string ProgramRevision, string Id,
     string? DisplayName, string? Role, List<AuthoringGraphNode> Nodes, List<AuthoringGraphPort> Ports,
@@ -29,6 +32,7 @@ public sealed record AuthoringGraphProjection(string ActorId, string ProgramId, 
     public string[]? Domains { get; init; }
     public string? VariableOwnerId { get; init; }
     public AuthoringGraphEntryOptions? EntryAuthoring { get; init; }
+    public AuthoringGraphMacroInterface? MacroInterface { get; init; }
 
     public void AddFlow(JArray sourceNodes, Func<JObject, AuthoringGraphNode> describeNode,
         Func<JObject, IEnumerable<AuthoringGraphPort>> describePorts, Func<JToken, string> sourcePath)

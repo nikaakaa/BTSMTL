@@ -58,6 +58,9 @@ export function readWorkspaceEditingView(value: unknown): WorkspaceEditingView {
   return { ...view, ...(scene == null ? {} : { scene }) };
 }
 
+export type MacroParameter = { id?: string; name: string; type: string };
+export type MacroInterfaceEdit = { documentPath: string; inputs: MacroParameter[]; outputs: MacroParameter[] };
+
 export const workspaceDocumentsApi = {
   types: (signal?: AbortSignal) => getJson<unknown>('/api/authoring/documents/types', signal)
     .then(value => readDocumentTypes(value)),
@@ -73,6 +76,9 @@ export const workspaceDocumentsApi = {
     getJson<unknown>(`/api/authoring/documents/elements${query({ kind })}`, signal).then(value => readElements(value).elements),
   editingView: (editingView: WorkspaceEditingView, signal?: AbortSignal) =>
     postJson<unknown>('/api/authoring/documents/editing-view', editingView, signal).then(value => readView(value)),
-  save: (editingView: Pick<WorkspaceEditingView, 'writes' | 'reads'> & Partial<Omit<WorkspaceEditingView, 'writes' | 'reads'>>) =>
-    putJson<unknown>('/api/authoring/documents', editingView).then(value => readView(value)),
+  save: (editingView: Pick<WorkspaceEditingView, 'writes' | 'reads'> & Partial<Omit<WorkspaceEditingView, 'writes' | 'reads'>>,
+    macroInterface: MacroInterfaceEdit | null = null) =>
+    (macroInterface === null ? putJson<unknown>('/api/authoring/documents', editingView)
+      : putJson<unknown>('/api/authoring/documents/macro-interface', { editingView, ...macroInterface }))
+      .then(value => readView(value)),
 };

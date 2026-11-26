@@ -80,6 +80,16 @@ public sealed class AuthoringDocumentService
         return View(await m_Documents.Save(writes, Reads(request)), writes);
     }
 
+    public async Task<JObject> Save(AuthoringDocumentEditingView request,
+        Func<IReadOnlyList<AuthoringDocumentSnapshot>, IReadOnlyList<AuthoringDocumentSnapshot>,
+            IReadOnlyList<AuthoringDocumentWrite>, IReadOnlyList<AuthoringDocumentWrite>> plan)
+    {
+        IReadOnlyList<AuthoringDocumentWrite> writes = Writes(request);
+        IReadOnlyList<AuthoringDocumentSnapshot> documents = await m_Documents.Save(writes, Reads(request),
+            (captured, view, requested) => writes = plan(captured, view, requested));
+        return View(documents, writes);
+    }
+
     public async Task<JObject> Variables(string ownerId, AuthoringDocumentEditingView request)
     {
         IReadOnlyList<AuthoringDocumentSnapshot> view = await Capture(request);

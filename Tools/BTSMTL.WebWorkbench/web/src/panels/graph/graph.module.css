@@ -47,7 +47,8 @@
 }
 
 /* 黑板浮层：贴在画布右上，内容滚动 */
-.blackboard {
+.blackboard,
+.macroInterface {
   position: absolute;
   z-index: 20;
   top: 8px;
@@ -60,6 +61,16 @@
   border: 1px solid var(--line);
   border-radius: var(--radius);
   box-shadow: var(--popup-shadow);
+}
+
+.macroInterface {
+  width: min(460px, calc(100% - 16px));
+}
+
+.macroInterface section + section {
+  border-top: 1px solid var(--line);
+  margin-top: 8px;
+  padding-top: 8px;
 }
 
 .blackboardBody {

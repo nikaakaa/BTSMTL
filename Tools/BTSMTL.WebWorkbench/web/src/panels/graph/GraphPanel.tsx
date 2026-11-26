@@ -40,6 +40,7 @@ import { BlackboardFields } from '../inspector/FieldEditors';
 import { RouteStore, type RouteHistory } from './routeStore';
 import { QuickEntryButton, QuickGraphRoute, useQuickPlan } from '../timeline/QuickPreview';
 import { ObservationRecords } from '../records/records';
+import { MacroInterfaceEditor } from './MacroInterfaceEditor';
 import styles from './graph.module.css';
 
 interface Params {
@@ -279,6 +280,14 @@ function GraphView({ graphs, defaultGraph, params, setParams }: {
       : selectedEdge !== undefined && isEdgeOccurrence(record) && record.edgeId === selectedEdge.id)),
   [currentRoute, graph, binding, observedCallKey, selectedNode, selectedEdge]);
   const [blackboard, setBlackboard] = useState(false);
+  const [interfaceGraph, setInterfaceGraph] = useState<string | null>(null);
+  const canEditInterface = useAuthoring(state => state.author && ownsAuthoringGraph(state, graph.id));
+  const interfaceReady = useAuthoring(state => {
+    const document = authoringDocument(state);
+    return document.sourceRevision !== null && !document.saving;
+  });
+  const macroInterface = canEditInterface ? graph.macroInterface : null;
+  const showInterface = macroInterface != null && interfaceGraph === key;
   // 只有一个所属文档时不重复写文档名。
   const owners = new Set([...hierarchy.graphs.values()].map(item => item.owner));
   const graphOptions = [...hierarchy.graphs].map(([value, item]) => ({ value,
@@ -358,13 +367,20 @@ function GraphView({ graphs, defaultGraph, params, setParams }: {
             tip={`${pin ? '解除固定，按当前帧选择调用' : '固定这次实际调用，拖动时间游标时保留其身份'}\n${callLabel(shownCall)}`}
             onClick={togglePin}>固定调用</Button>}
           <FitButton />
-          <Button variant="ghost" pressed={blackboard} tip="本图的黑板变量与声明" onClick={() => setBlackboard(!blackboard)}>黑板</Button>
+          {macroInterface != null && <Button variant="ghost" pressed={showInterface} disabled={!interfaceReady}
+            onClick={() => setInterfaceGraph(showInterface ? null : key)}>参数接口</Button>}
+          <Button variant="ghost" pressed={blackboard} tip="本图的黑板变量与声明" onClick={() => {
+            setInterfaceGraph(null);
+            setBlackboard(!blackboard);
+          }}>黑板</Button>
           <MenuButton label="显示设置" caret entries={settings}>显示设置</MenuButton>
         </PanelBar>
         <QuickGraphRoute graph={graph} />
         {/* 图名只在面包屑里出现一次；黑板浮层贴在画布右上 */}
         <div className={styles.stage}>
-          {blackboard && <BlackboardPanel graph={graph} onClose={() => setBlackboard(false)} />}
+          {showInterface && <MacroInterfaceEditor documentPath={graph.owner} definition={macroInterface}
+            onClose={() => setInterfaceGraph(null)} />}
+          {blackboard && !showInterface && <BlackboardPanel graph={graph} onClose={() => setBlackboard(false)} />}
           <AuthoredCanvas graph={graph} call={observedCall}
             route={currentRoute} hierarchy={hierarchy} enter={enter} trail={trail} params={params} setParams={setParams} />
           {!quickMode && params.observations && (selectedNode !== undefined || selectedEdge !== undefined) &&

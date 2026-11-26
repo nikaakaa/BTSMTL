@@ -369,7 +369,9 @@ namespace BTSMTL.Authoring.Workspace
             string domain, string sourceIdentity) => EnumerateElements(documents, domain, sourceIdentity).First();
 
         public Task<IReadOnlyList<AuthoringDocumentSnapshot>> Save(IReadOnlyList<AuthoringDocumentWrite> writes,
-            IReadOnlyList<AuthoringDocumentRead> reads) => Commits.Write(() =>
+            IReadOnlyList<AuthoringDocumentRead> reads,
+            Func<IReadOnlyList<AuthoringDocumentSnapshot>, IReadOnlyList<AuthoringDocumentSnapshot>,
+                IReadOnlyList<AuthoringDocumentWrite>, IReadOnlyList<AuthoringDocumentWrite>> plan = null) => Commits.Write(() =>
         {
             writes = Prepare(writes);
             IReadOnlyList<AuthoringDocumentSnapshot> captured = Capture();
@@ -385,6 +387,8 @@ namespace BTSMTL.Authoring.Workspace
                 if (actual != read.Value)
                     throw new InvalidOperationException($"作者文档 '{read.Key}' 已在读取后变化，期望修订 {read.Value}、实际 {actual}。");
             }
+            if (plan != null)
+                writes = plan(captured, Edit(captured, writes), writes);
             IReadOnlyList<AuthoringDocumentSnapshot> edited = Edit(captured, writes);
             var roots = new HashSet<(string, string)>();
             var contents = new HashSet<(string, string)>();

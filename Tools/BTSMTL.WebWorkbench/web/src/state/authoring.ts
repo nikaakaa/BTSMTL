@@ -8,7 +8,7 @@ import {
   type DocumentDeleteResult, type AuthoringFormatError, type DocumentSaveResult, type AuthoringSnapshot,
 } from '../api/authoring';
 import { ApiError, isAbort } from '../api/http';
-import { workspaceDocumentsApi, type DocumentType, type StorageRoles, type WorkspaceDocumentElement, type WorkspaceDocumentInfo, type WorkspaceDocumentSnapshot, type WorkspaceDocumentWrite, type WorkspaceFeatures } from '../api/workspaceDocuments';
+import { workspaceDocumentsApi, type DocumentType, type MacroInterfaceEdit, type StorageRoles, type WorkspaceDocumentElement, type WorkspaceDocumentInfo, type WorkspaceDocumentSnapshot, type WorkspaceDocumentWrite, type WorkspaceFeatures } from '../api/workspaceDocuments';
 import type { VariablesQuery, VariablesValue } from '../api/variables';
 import { playerApi } from '../api/player';
 import { resourceRegistrationApi, scopeQueryKey, type AuthoringScope, type ScopeQuery } from '../api/resourceRegistration';
@@ -969,10 +969,13 @@ export const authoringActions = {
     };
   },
 
-  async save(operation: 'save' | 'compile' | 'apply' | 'inputs' = 'save', inputSource?: RunSource,
+  async save(request: 'save' | 'compile' | 'apply' | 'inputs' | MacroInterfaceEdit = 'save', inputSource?: RunSource,
              parameters?: Readonly<Record<string, unknown>>) {
+    const operation = typeof request === 'string' ? request : 'save';
+    const macroInterface = typeof request === 'string' ? null : request;
     const state = get();
     const active = state.target;
+    if (macroInterface !== null && active?.documentPath !== macroInterface.documentPath) return;
     const dirtyPath = active === null && operation === 'save'
       ? Object.keys(state.documents).find(path => isDocumentDirty(state.documents[path])) : undefined;
     const target = dirtyPath === undefined ? active : authoringOwner(dirtyPath);
@@ -1010,14 +1013,21 @@ export const authoringActions = {
       const currentScene = JSON.stringify(scene) === JSON.stringify(selectedScene(useWorkbench.getState()));
       const previousDocuments = useAuthoring.getState().documents;
       const documents = { ...previousDocuments };
-      const savedFiles = new Map(receipts.map(receipt => {
-        const projected = receipt.documentPath === target.documentPath && content !== null
-          ? content.files : submittedDocuments.get(receipt.documentPath)!.files;
-        return [receipt.documentPath, usesGraphModels(receipt) ? savedTimelineFiles(projected, receipt.files) : receipt.files];
+      const savedFiles = new Map(receipts.flatMap(receipt => {
+        const submitted = submittedDocuments.get(receipt.documentPath);
+        if (submitted === undefined) return [];
+        const projected = receipt.documentPath === target.documentPath && content !== null ? content.files : submitted.files;
+        const files = macroInterface === null && usesGraphModels(receipt) ? savedTimelineFiles(projected, receipt.files) : receipt.files;
+        return [[receipt.documentPath, files] as const];
       }));
       for (const receipt of receipts) {
-        const submitted = submittedDocuments.get(receipt.documentPath)!;
+        const submitted = submittedDocuments.get(receipt.documentPath);
         const current = documents[receipt.documentPath];
+        if (submitted === undefined) {
+          if (current !== undefined && current.revision !== receipt.revision)
+            documents[receipt.documentPath] = { ...current, externalChange: true };
+          continue;
+        }
         const selected = receipt.documentPath === target.documentPath;
         const files = savedFiles.get(receipt.documentPath)!;
         const rebase = (document: Pick<Snapshot, 'edited' | 'removed' | 'addedPorts'>) =>
@@ -1053,19 +1063,20 @@ export const authoringActions = {
         selectionActions.select(null);
       }
       if (closed || (state.target !== null && received.has(state.target.documentPath))) publishDocument();
-      if (deleted.length !== 0 || receipts.some(document => submittedDocuments.get(document.documentPath)!.revision === null))
+      if (deleted.length !== 0 || receipts.some(document => submittedDocuments.get(document.documentPath)?.revision === null))
         void authoringActions.listDocuments();
       return isActiveTarget(target) && currentScene && !controller.signal.aborted;
     };
     try {
       if (operation === 'save') {
-        const result = await workspaceDocumentsApi.save(editingView);
+        const result = await workspaceDocumentsApi.save(editingView, macroInterface);
         const projectTools = current.workspaceFeatures?.projectTools === true;
-        const message = projectTools ? '作者内容已保存；未请求编译与发布，运行未应用。' : '作者内容已保存。';
+        const message = macroInterface !== null ? '共享子图接口已保存。'
+          : projectTools ? '作者内容已保存；未请求编译与发布，运行未应用。' : '作者内容已保存。';
         accept(result.documents, null,
           { saved: true, compilationState: 'not-requested', runtimeState: projectTools ? 'pending' : 'unavailable', preview: null, ok: true, message, errors: [] });
         consoleActions.log('info', '作者', `${target.documentPath}：${message}`, JSON.stringify(result));
-        return;
+        return true;
       }
       const jobBlocked = apply ? session.canStart() : null;
       const [selection, job] = apply ? await Promise.all([
