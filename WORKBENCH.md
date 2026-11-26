@@ -8,4 +8,6 @@
 pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
 ```
 
+启动脚本按随包提供的 npm 和 NuGet 锁文件还原依赖，构建完成后启动服务。
+
 在浏览器打开 [本地工作台](http://127.0.0.1:5367)。在 Project 中双击「共享子图调用示例」并打开快速预览。在工具栏切换 `start` 与 `alternate`，比较输出分别为 `true` 和 `false`。新建文档与参数接口的操作见[工作台说明](Tools/BTSMTL.WebWorkbench/README.md)，接入自己的宿主见[接口说明](Tools/BTSMTL.WebWorkbench/API.md)。

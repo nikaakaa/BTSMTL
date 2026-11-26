@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net10.0": {
+      "Newtonsoft.Json": {
+        "type": "Transitive",
+        "resolved": "13.0.3",
+        "contentHash": "HrC5BXdl00IP9zeV+0Z848QWPAoCr9P3bDEZguI+gkLcBKAOxix/tLEAAHC+UvDNPv4a2d18lOReHMOagPa+zQ=="
+      },
+      "btsmtl.authoring": {
+        "type": "Project",
+        "dependencies": {
+          "BTSMTL.Orchestration.Contracts": "[1.0.0, )",
+          "BTSMTL.Timeline.Runtime": "[1.0.0, )",
+          "Newtonsoft.Json": "[13.0.3, )"
+        }
+      },
+      "btsmtl.authoring.workspace": {
+        "type": "Project",
+        "dependencies": {
+          "Newtonsoft.Json": "[13.0.3, )"
+        }
+      },
+      "btsmtl.compilation": {
+        "type": "Project",
+        "dependencies": {
+          "BTSMTL.Authoring": "[1.0.0, )",
+          "BTSMTL.Foundation": "[1.0.0, )",
+          "BTSMTL.Orchestration.Contracts": "[1.0.0, )",
+          "BTSMTL.Orchestration.Runtime": "[1.0.0, )",
+          "BTSMTL.Timeline.Runtime": "[1.0.0, )"
+        }
+      },
+      "btsmtl.foundation": {
+        "type": "Project"
+      },
+      "btsmtl.orchestration.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "BTSMTL.Foundation": "[1.0.0, )"
+        }
+      },
+      "btsmtl.orchestration.runtime": {
+        "type": "Project",
+        "dependencies": {
+          "BTSMTL.Foundation": "[1.0.0, )",
+          "BTSMTL.Orchestration.Contracts": "[1.0.0, )"
+        }
+      },
+      "BTSMTL.Timeline.Runtime": {
+        "type": "Project",
+        "dependencies": {
+          "BTSMTL.Foundation": "[1.0.0, )",
+          "BTSMTL.Orchestration.Contracts": "[1.0.0, )",
+          "BTSMTL.Orchestration.Runtime": "[1.0.0, )"
+        }
+      },
+      "btsmtl.webworkbench": {
+        "type": "Project",
+        "dependencies": {
+          "BTSMTL.WebWorkbench.Authoring": "[1.0.0, )",
+          "BTSMTL.WebWorkbench.Contracts": "[1.0.0, )"
+        }
+      },
+      "btsmtl.webworkbench.authoring": {
+        "type": "Project",
+        "dependencies": {
+          "BTSMTL.Authoring.Workspace": "[1.0.0, )",
+          "BTSMTL.Compilation": "[1.0.0, )",
+          "BTSMTL.WebWorkbench.Contracts": "[1.0.0, )",
+          "Newtonsoft.Json": "[13.0.3, )"
+        }
+      },
+      "btsmtl.webworkbench.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "BTSMTL.Authoring": "[1.0.0, )"
+        }
+      }
+    }
+  }
+}

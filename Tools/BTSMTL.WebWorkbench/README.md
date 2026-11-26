@@ -4,7 +4,7 @@
 
 ## 独立源码包
 
-在开发仓库中可按提交导出独立版源码。Git 读取指定提交，.NET SDK 求出独立宿主的项目引用和编译输入。导出包含网页、文档、示例、许可和 `SOURCE_REVISION`。启动脚本从 NuGet 和 npm 按项目配置安装依赖。
+在开发仓库中可按提交导出独立版源码。Git 读取指定提交，.NET SDK 求出独立宿主的项目引用和编译输入。导出包含网页、文档、示例、许可、依赖锁文件和 `SOURCE_REVISION`。
 
 ```powershell
 ./Tools/BTSMTL.WebWorkbench/ExportSource.ps1 -OutputPath ./.codex/tmp/BTSMTL-WebWorkbench-Source.zip
@@ -26,7 +26,7 @@
 pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
 ```
 
-脚本依次安装锁定的网页依赖、检查 TypeScript、构建网页和 .NET 服务，全部成功后监听本机端口。浏览器打开 [本地工作台](http://127.0.0.1:5367)，终端中按 `Ctrl+C` 停止。`-Port` 指定端口，`-AnimationLibrary` 传入正式网页动画清单。npm 缓存与 .NET 构建产物位于 `.codex/tmp/web-workbench/`。
+脚本用 `npm ci` 安装锁定的网页依赖，检查 TypeScript 并构建网页。随后 .NET 按独立宿主和源码生成器各自的 `packages.lock.json` 锁定还原并编译。依赖声明与锁文件不一致时，还原会报错并停止启动。全部成功后服务监听本机端口。浏览器打开 [本地工作台](http://127.0.0.1:5367)，终端中按 `Ctrl+C` 停止。`-Port` 指定端口，`-AnimationLibrary` 传入正式网页动画清单。npm 缓存与 .NET 构建产物位于 `.codex/tmp/web-workbench/`。
 
 默认工作区是 [Examples](Examples)。保存会写回这里的 JSON。需要保留原样时，把 `Examples` 复制到自己的目录，再用 `-Workspace <路径>` 打开副本。工作区文档由 `Graphs/<目录>/graph.json`、`Timelines/<目录>/timeline.json` 和 `Variables/<目录>/variables.json` 发现。保存时若提示作者事务尚未完成，处理消息中指出的文件错误后重开文档。工作台会先完成已开始的保存，再读出结果。
 

@@ -26,7 +26,7 @@ try {
         Pop-Location
     }
     try {
-        dotnet build (Join-Path $PSScriptRoot 'Standalone/BTSMTL.WebWorkbench.Standalone.csproj') --configuration Release --disable-build-servers /nr:false /p:UseSharedCompilation=false /m:1 /p:UseArtifactsOutput=true "/p:ArtifactsPath=$buildArtifacts"
+        dotnet build (Join-Path $PSScriptRoot 'Standalone/BTSMTL.WebWorkbench.Standalone.csproj') --configuration Release --disable-build-servers /nr:false /p:UseSharedCompilation=false /p:RestoreLockedMode=true /m:1 /p:UseArtifactsOutput=true "/p:ArtifactsPath=$buildArtifacts"
         $buildExit = $LASTEXITCODE
     } finally {
         dotnet build-server shutdown
