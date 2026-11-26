@@ -8,7 +8,6 @@ using BTSMTL.Timeline;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.Text.Json.Nodes;
-using ThirdPersonSimulation;
 
 namespace BTSMTL.WebWorkbench;
 
@@ -98,7 +97,7 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
                 item.Revision != declarationRevision);
         }).ToArray();
         string revision = dependencies.Length == 0 ? document.Revision :
-            StableHash.Compute([document.Revision, .. dependencies.Select(item => item.Revision)]).Value;
+            AuthoringCommits.Revision(string.Join('\n', [document.Revision, .. dependencies.Select(item => item.Revision)]));
         var snapshot = new PreviewQuickDocument(document.Kind.Id, document.DocumentPath, document.Identity,
             document.Revision, savedRevision, document.Revision != savedRevision);
         string kind = root is PreviewQuickWebRoot ? "webEditingView" : "authoringDocument";

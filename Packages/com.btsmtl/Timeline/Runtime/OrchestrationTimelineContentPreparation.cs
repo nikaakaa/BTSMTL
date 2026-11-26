@@ -313,6 +313,17 @@ namespace BTSMTL.Timeline.Runtime
             return new OrchestrationTimelinePreparedEntries(clips, markers, clipPrograms, markerPrograms, metadata.ToArray());
         }
 
+        public static bool TryPrepareFloat32Root(TimelinePreviewRootIdentity identity,
+            TimelineRuntimePreparedContent prepared, OrchestrationTimelinePlaybackMode mode,
+            OrchestrationTimelinePreparedEntries entries,
+            ReadOnlySpan<OrchestrationProgram<Float32OrchestrationValue>> programs,
+            ReadOnlySpan<ReadOnlyMemory<OrchestrationExtensionReference>> extensions, int tickRate,
+            out OrchestrationTimelinePreparedRoot root,
+            out ReadOnlyMemory<OrchestrationTimelineCapacityIssue> unresolved) =>
+            TryPrepareRoot(identity, prepared, mode, entries, programs, extensions,
+                new Float32OrchestrationValueAccess(), new Float32SimulationMath(),
+                new TimelineRuntimeFloat32TimeProjection(), tickRate, out root, out unresolved);
+
         public static bool TryPrepareRoot<TValue, TScalar>(TimelinePreviewRootIdentity identity,
             TimelineRuntimePreparedContent prepared, OrchestrationTimelinePlaybackMode mode,
             OrchestrationTimelinePreparedEntries entries,

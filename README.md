@@ -147,7 +147,7 @@ Unity 作者工具要求宿主提供 NodeCanvas、FlowCanvas、ParadoxNotion 与
 
 ### 当前检查与未完成边界
 
-编排核心、整数 Timeline、黑板工具及生成模块已经实际独立编译。依赖守护仍会报告 Timeline 作者外围等剩余玩法引用；完整 solution、Unity 导入、技能／动画数据重新发布与 Quantum 产品运行分别收口，不能由局部编译结果推定完成。
+独立网页工作台可由干净源码启动。依赖守护的 SDK-only 检查覆盖 SDK 的源码及引用方向，以及工作台路由和作者字段。完整解决方案编译、Unity 导入、技能与动画数据发布、Quantum 产品运行分别使用对应的构建与运行入口。
 
 依赖守护位于 `Tools/DependencyGuard`，由 `Directory.Solution.targets` 接入正式构建，也可通过 `dotnet msbuild BTSMTL.sln /t:DependencyGuard /nr:false /p:UseSharedCompilation=false` 单独执行。详细路径、实际证据与历史成因维护在 3C 的 `docs/路径/编排与玩法分包.md`、`docs/路径/BTSMTL编排状态区段.md` 和 `docs/经验/BTSMTL跨仓库依赖方向.md`。
 

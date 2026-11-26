@@ -57,6 +57,22 @@ namespace BTSMTL.Timeline.Runtime
                 checked(PlaybackCount * TreeExitWindowsPerPlayback),
                 checked(PlaybackCount * TreeExitRequestsPerPlayback));
 
+        public (OrchestrationStateLayout<Float32OrchestrationValue, OrchestrationTimelinePlaybackState<OrchestrationTime>> State,
+            OrchestrationTimelineStateLayout<OrchestrationTimelinePlaybackState<OrchestrationTime>> Timeline)
+            CreateFloat32RootLayout(string revision, in OrchestrationExecutionStateCapacity capacity)
+        {
+            SimulationNumericProfile numeric = Float32SimulationNumericProfile.Value;
+            StableHash identity = capacity.BindIdentity(StableHash.Compute(revision));
+            var timeline = CreateLayout<OrchestrationTimelinePlaybackState<OrchestrationTime>>(
+                identity, numeric.Id, numeric.AbiVersion, Float32OrchestrationStateLayouts.CreateTimeline);
+            var blackboard = Float32OrchestrationStateLayouts.CreateBlackboard(identity, numeric.Id, numeric.AbiVersion, 0, 0);
+            var execution = Float32OrchestrationStateLayouts.CreateExecution(identity, numeric.Id, numeric.AbiVersion,
+                capacity.ValueCount, capacity.FrameCount, capacity.OperationStopCount, capacity.OperationCount, 1,
+                capacity.SavedOutputCount, capacity.StateMachineCount, capacity.TimelineHandleCount, capacity.ValueCount);
+            return (Float32OrchestrationStateLayouts.CreateComposite(identity, numeric.Id, numeric.AbiVersion,
+                blackboard, execution, timeline), timeline);
+        }
+
         // 准备期核对内容所需区段不超过已准备容量；推进期不再检查。
         public void Require<TTime>(OrchestrationTimelinePreparedContent<TTime> content)
             where TTime : unmanaged, IEquatable<TTime>

@@ -9,6 +9,47 @@ using ThirdPersonSimulation;
 
 namespace BTSMTL.Compilation
 {
+    public static class BtsmtlGraphDocumentCompiler
+    {
+        static readonly InMemoryContentFactory s_InMemory = new();
+
+        public static OrchestrationGraphContent<Float32OrchestrationValue> CompileFloat32InMemory(
+            BtsmtlGraphDocument graph, string revision, BtsmtlGraphDocumentViews views,
+            Func<string, BtsmtlGraphVariableDeclarations> variableOwner)
+        {
+            GraphExecutionDependency variables = variableOwner(graph.VariableOwnerId).CompilationDependency;
+            var domain = new BtsmtlOrchestrationCompilationDomain<Float32OrchestrationValue, Float32Scalar>(
+                new ProgramStateSchema(), null, null, s_InMemory, _ => StableHash.Compute(revision, variables.Revision));
+            var identity = new GraphCompilationIdentity(graph.AuthoringId, revision, s_InMemory.EncodingContract,
+                GraphNodeSemanticContract.Identity, "Float32",
+                typeof(BtsmtlGraphDocumentCompiler<,>).Assembly.ManifestModule.ModuleVersionId.ToString("D"),
+                new[] { variables });
+            var compiler = new BtsmtlGraphDocumentCompiler<Float32OrchestrationValue, Float32Scalar>(graph, views,
+                variableOwner, new[] { PipelineBlackboardVariableScope.Graph }, identity.SourceRevision,
+                new SimulationCompileReport(), domain);
+            return compiler.Build<Float32Vector2, Float32Vector3, Float32Yaw, Float32Quaternion,
+                Float32OrchestrationValueAccess, BtsmtlFloat32OrchestrationLowering>(identity, new(new()));
+        }
+
+        sealed class InMemoryContentFactory : IOrchestrationGraphContentFactory<Float32OrchestrationValue>
+        {
+            public string EncodingContract => "btsmtl.workbench.in-memory/1";
+            public StableHash EncodingIdentity => StableHash.Compute(EncodingContract);
+
+            public OrchestrationGraphContent<Float32OrchestrationValue> Create(GraphCompilationIdentity source,
+                OrchestrationGraphStructure structure, OrchestrationGraphParameters<Float32OrchestrationValue> parameters,
+                OrchestrationGraphSourceMap sources, OrchestrationGraphContent<Float32OrchestrationValue> previous)
+            {
+                StableHash revision = StableHash.Compute(source.GraphId, source.SourceRevision,
+                    source.CompilationContract, source.NodeContract, source.NumericTarget, parameters.SourceIdentity.Value);
+                var identity = new GraphExecutionIdentity(source, StableHash.Compute("structure", revision.Value),
+                    parameters.SourceIdentity, StableHash.Compute("parameters", revision.Value),
+                    StableHash.Compute("state", revision.Value), StableHash.Compute("source", revision.Value));
+                return new(identity, structure, parameters, sources);
+            }
+        }
+    }
+
     public sealed class BtsmtlGraphDocumentCompiler<TValue, TScalar>
         where TValue : unmanaged
         where TScalar : unmanaged, IComparable<TScalar>, IEquatable<TScalar>

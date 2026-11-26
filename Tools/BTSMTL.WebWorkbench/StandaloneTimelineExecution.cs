@@ -1,7 +1,6 @@
 using BTSMTL.Orchestration;
 using BTSMTL.Timeline;
 using BTSMTL.Timeline.Runtime;
-using ThirdPersonSimulation;
 using Value = BTSMTL.Orchestration.Float32OrchestrationValue;
 using Numerics = BTSMTL.Orchestration.Float32OrchestrationNumerics;
 using Host = BTSMTL.Orchestration.ManagedOrchestrationHost<BTSMTL.Orchestration.Float32OrchestrationValue,
@@ -10,7 +9,7 @@ using Host = BTSMTL.Orchestration.ManagedOrchestrationHost<BTSMTL.Orchestration.
 
 namespace BTSMTL.WebWorkbench;
 
-sealed class StandaloneTimelineExecution : ITimelineRuntimeDependencyResolver, ITimelineDomainBindingResolver
+sealed class StandaloneTimelineExecution : ITimelineRuntimeDependencyResolver
 {
     readonly TimelineContentUnit m_Content;
     readonly FrozenOrchestrationIdentities m_Identities;
@@ -53,31 +52,22 @@ sealed class StandaloneTimelineExecution : ITimelineRuntimeDependencyResolver, I
         }
 
         TimelineRuntimePreparedContent prepared = TimelineRuntimePreparation.PrepareContent(
-            content, TimelineRuntimeNumericTarget.Float32, [], this, this, m_Identities.Table);
+            content, TimelineRuntimeNumericTarget.Float32, [], domainResolver: null, this, m_Identities.Table);
         if (prepared.Status != TimelineRuntimePreparationStatus.Ready)
             throw new InvalidDataException(string.Join(Environment.NewLine, prepared.Errors));
         OrchestrationTimelinePreparedEntries entries = OrchestrationTimelineContentPreparation.PrepareRootEntries(prepared, graphBindings);
         var mode = content.Loop ? OrchestrationTimelinePlaybackMode.Loop : OrchestrationTimelinePlaybackMode.Once;
-        if (!OrchestrationTimelineContentPreparation.TryPrepareRoot(
+        if (!OrchestrationTimelineContentPreparation.TryPrepareFloat32Root(
                 new TimelinePreviewRootIdentity(null, content.AuthoringId), prepared, mode, entries, m_Graphs.Programs.Span,
-                extensions, new Float32OrchestrationValueAccess(), new Float32SimulationMath(),
-                new TimelineRuntimeFloat32TimeProjection(), tickRate, out m_Root, out var issues))
+                extensions, tickRate, out m_Root, out var issues))
             throw new InvalidDataException(string.Join(Environment.NewLine, issues.ToArray().Select(issue =>
                 $"Timeline「{content.Name}」{issue.Domain} 片段 {issue.ClipOrdinal}: {issue.Kind}")));
 
         (m_ExecutionCapacity, m_TickCapacity, m_TimelineCapacity) = m_Root.PrepareRuntimeCapacities(
             m_Graphs.Programs.Span, m_Graphs.PreparedProgramStorages.Span, extensions);
-        SimulationNumericProfile numeric = Float32SimulationNumericProfile.Value;
         OrchestrationExecutionStateCapacity capacity = m_ExecutionCapacity.State;
-        StableHash identity = capacity.BindIdentity(StableHash.Compute(revision));
-        m_TimelineLayout = m_TimelineCapacity.CreateLayout<OrchestrationTimelinePlaybackState<OrchestrationTime>>(
-            identity, numeric.Id, numeric.AbiVersion, Float32OrchestrationStateLayouts.CreateTimeline);
-        var blackboard = Float32OrchestrationStateLayouts.CreateBlackboard(identity, numeric.Id, numeric.AbiVersion, 0, 0);
-        var execution = Float32OrchestrationStateLayouts.CreateExecution(identity, numeric.Id, numeric.AbiVersion,
-            capacity.ValueCount, capacity.FrameCount, capacity.OperationStopCount, capacity.OperationCount, 1,
-            capacity.SavedOutputCount, capacity.StateMachineCount, capacity.TimelineHandleCount, capacity.ValueCount);
-        var composite = Float32OrchestrationStateLayouts.CreateComposite(identity, numeric.Id, numeric.AbiVersion,
-            blackboard, execution, m_TimelineLayout);
+        var (composite, timelineLayout) = m_TimelineCapacity.CreateFloat32RootLayout(revision, in capacity);
+        m_TimelineLayout = timelineLayout;
         m_Layout = new(composite.Layout, composite.StateSegments, in capacity, m_Graphs.PreparedProgramStorages,
             ReadOnlyMemory<OrchestrationValueSlotType>.Empty, composite.GetTimelineRegion(), m_TimelineLayout.Layout);
     }
@@ -144,14 +134,6 @@ sealed class StandaloneTimelineExecution : ITimelineRuntimeDependencyResolver, I
         }
         handle = TimelineRuntimeDependencyHandle.Invalid;
         error = $"独立宿主没有依赖「{dependency.Identity}」的对应编译修订。";
-        return false;
-    }
-
-    bool ITimelineDomainBindingResolver.TryResolve(TimelineBindingDeclaration declaration, TimelineBindingValue value,
-        out TimelineBindingHandle handle, out string error)
-    {
-        handle = default;
-        error = $"独立宿主未提供「{declaration.BindingId}」的场景绑定。";
         return false;
     }
 

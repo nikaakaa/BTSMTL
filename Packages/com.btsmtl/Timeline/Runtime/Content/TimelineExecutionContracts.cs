@@ -308,7 +308,7 @@ namespace BTSMTL.Timeline
             if (!ReferenceEquals(plan, callInput.Plan))
                 throw new ArgumentException("Timeline call input belongs to a different binding plan.", nameof(callInput));
             if (resolver == null && plan.Bindings.Any(binding => binding.Access != TimelineBindingAccess.Input))
-                throw new ArgumentNullException(nameof(resolver));
+                throw new ArgumentNullException(nameof(resolver), "Timeline 内容需要宿主提供场景绑定。");
 
             int initialErrorCount = errors?.Count ?? 0;
             callInput.ValidateRequiredInputs(errors);

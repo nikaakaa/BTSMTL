@@ -58,26 +58,38 @@ sealed class StandaloneGraphObservations : IOrchestrationValueObservationSink<Va
     string Text(in Value value)
     {
         var access = new Float32OrchestrationValueAccess();
-        return access.Kind(in value) switch
+        OrchestrationValueKind kind = access.Kind(in value);
+        switch (kind)
         {
-            OrchestrationValueKind.Boolean => access.Boolean(in value) ? "true" : "false",
-            OrchestrationValueKind.Int32 => access.Int32(in value).ToString(CultureInfo.InvariantCulture),
-            OrchestrationValueKind.UInt64 => access.UInt64(in value).ToString(CultureInfo.InvariantCulture),
-            OrchestrationValueKind.Scalar => access.Scalar(in value).ToString(),
-            OrchestrationValueKind.Vector2 => Vector2(access.Vector2(in value)),
-            OrchestrationValueKind.Vector3 => Vector3(access.Vector3(in value)),
-            OrchestrationValueKind.Quaternion => Quaternion(access.Quaternion(in value)),
-            OrchestrationValueKind.Identity => m_Identities.Resolve(access.Identity(in value).Index),
-            OrchestrationValueKind.ObjectHandle => access.ObjectHandle(in value).Value.ToString(CultureInfo.InvariantCulture),
-            OrchestrationValueKind.Enum => access.Enum(in value).Value.ToString(CultureInfo.InvariantCulture),
-            OrchestrationValueKind.Yaw => access.Yaw(in value).Degrees.ToString(),
-            _ => throw new InvalidDataException($"独立宿主无法显示端口值类型 {access.Kind(in value)}。")
-        };
+            case OrchestrationValueKind.Boolean:
+                return access.Boolean(in value) ? "true" : "false";
+            case OrchestrationValueKind.Int32:
+                return access.Int32(in value).ToString(CultureInfo.InvariantCulture);
+            case OrchestrationValueKind.UInt64:
+                return access.UInt64(in value).ToString(CultureInfo.InvariantCulture);
+            case OrchestrationValueKind.Scalar:
+                return access.Scalar(in value).ToString();
+            case OrchestrationValueKind.Vector2:
+                var vector2 = access.Vector2(in value);
+                return $"({vector2.X}, {vector2.Y})";
+            case OrchestrationValueKind.Vector3:
+                var vector3 = access.Vector3(in value);
+                return $"({vector3.X}, {vector3.Y}, {vector3.Z})";
+            case OrchestrationValueKind.Quaternion:
+                var rotation = access.Quaternion(in value);
+                return $"({rotation.X}, {rotation.Y}, {rotation.Z}, {rotation.W})";
+            case OrchestrationValueKind.Identity:
+                return m_Identities.Resolve(access.Identity(in value).Index);
+            case OrchestrationValueKind.ObjectHandle:
+                return access.ObjectHandle(in value).Value.ToString(CultureInfo.InvariantCulture);
+            case OrchestrationValueKind.Enum:
+                return access.Enum(in value).Value.ToString(CultureInfo.InvariantCulture);
+            case OrchestrationValueKind.Yaw:
+                return access.Yaw(in value).Degrees.ToString();
+            default:
+                throw new InvalidDataException($"独立宿主无法显示端口值类型 {kind}。");
+        }
     }
-
-    static string Vector2(ThirdPersonSimulation.Float32Vector2 value) => $"({value.X}, {value.Y})";
-    static string Vector3(ThirdPersonSimulation.Float32Vector3 value) => $"({value.X}, {value.Y}, {value.Z})";
-    static string Quaternion(ThirdPersonSimulation.Float32Quaternion value) => $"({value.X}, {value.Y}, {value.Z}, {value.W})";
 
     sealed record Output(string? ClipId, string GraphId, string NodeId, string PortId)
     {

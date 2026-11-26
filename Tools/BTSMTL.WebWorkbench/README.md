@@ -123,4 +123,4 @@
 
 ## 构建守护
 
-正式解决方案构建先执行 DependencyGuard。除项目类型名检查，还检查通用网页使用的 API 是否在工作台注册，以及 `m_` 字段是否由核心包正式声明。首次构建 SDK 前在 `web/` 执行 `npm ci --ignore-scripts`，安装锁定的 Babel 解析器；不读取注释中的示例，也不扫描项目扩展目录。缺少解析器会明确失败。规则及报告见 [依赖守护](../DependencyGuard/README.md)。
+正式解决方案构建先执行 DependencyGuard。守护检查工作台的项目类型名、网页 API 注册和作者字段声明。独立宿主把当前文档及变量声明交给 BTSMTL 的 Float32 图编译入口，Timeline 的调度与状态布局由 Timeline 运行模块准备。首次构建 SDK 前在 `web/` 执行 `npm ci --ignore-scripts`，安装锁定的 Babel 解析器；不读取注释中的示例，也不扫描项目扩展目录。缺少解析器会明确失败。规则及报告见 [依赖守护](../DependencyGuard/README.md)。
