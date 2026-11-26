@@ -1,6 +1,6 @@
 import {
   Background, BackgroundVariant, BaseEdge, EdgeLabelRenderer, getBezierPath, Handle, MiniMap, NodeResizer, Position, ReactFlow,
-  ReactFlowProvider, SelectionMode, ViewportPortal, applyNodeChanges, useConnection, useInternalNode, type ConnectionLineComponentProps, useReactFlow, useStore as useFlowStore, type Edge, type EdgeProps,
+  ReactFlowProvider, SelectionMode, ViewportPortal, applyNodeChanges, useConnection, useInternalNode, type ConnectionLineComponentProps, useReactFlow, useStore as useFlowStore, useUpdateNodeInternals, type Edge, type EdgeProps,
   type Node, type NodeChange, type Connection, type InternalNode, type NodeProps, type Viewport, type XYPosition,
 } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
@@ -920,7 +920,7 @@ function GraphCanvas({ graph, call, route, hierarchy, enter, trail, params, setP
   const entryNodes = useMemo(() => new Set(entryNodeType === undefined || authored === null ? [] :
     storedNodes(authored).filter(node => storedType(node) === entryNodeType).map(storedId)), [entryNodeType, authored]);
   const selectedFlowNodes = nodes.filter((node): node is FlowNode =>
-    node.selected === true && !isGroupNode(node) && !entryNodes.has(node.id));
+    node.selected === true && !isGroupNode(node) && !entryNodes.has(node.id) && !anchorIds.has(node.id));
   const copySelected = () => graphAuthoring.copy(graph.id, selectedFlowNodes.map(node => node.id),
     Object.fromEntries(selectedFlowNodes.map(node => [node.id, node.position])), portsOf(selectedFlowNodes.map(node => node.id)));
   const selectCreated = (id: string) => {
@@ -1185,6 +1185,15 @@ function GroupView({ data, selected }: NodeProps<GroupNode>) {
 // 流图节点：NodeCanvas 节点，标题下按行列出输入与输出端口。
 function FlowNodeView({ data, selected: boxed }: NodeProps<FlowNode>) {
   const { laid, selectId, children } = data;
+  const updateNodeInternals = useUpdateNodeInternals();
+  const handleLayout = useMemo(() => JSON.stringify([...laid.inputs, ...laid.outputs]
+    .map(port => [port.direction, port.id, port.isTrigger])), [laid.inputs, laid.outputs]);
+  const previousHandleLayout = useRef(handleLayout);
+  useEffect(() => {
+    if (previousHandleLayout.current === handleLayout) return;
+    previousHandleLayout.current = handleLayout;
+    updateNodeInternals(laid.node.id);
+  }, [handleLayout, laid.node.id, updateNodeInternals]);
   const { store, values, dim, related, planned } = useView();
   const state = useNodeState(store, laid.node.id);
   const selected = useWorkbench(current => current.selection?.kind === 'node' && current.selection.id === selectId) || boxed;

@@ -29,8 +29,10 @@ namespace BTSMTL.Authoring.Graph
         public IReadOnlyList<BtsmtlGraphEntryDeclaration> Entries => BtsmtlGraphDocumentJson.ReadEntries(m_Root);
         public IReadOnlyList<BtsmtlGraphDocumentNode> Nodes => ((JArray)m_Root["allNodes"])
             .Cast<JObject>().Select(value => new BtsmtlGraphDocumentNode(value)).ToArray();
-        public IReadOnlyList<GraphNodePort> Inputs => Parameters("inputDefinitions", GraphAuthoringPortDirection.Input);
-        public IReadOnlyList<GraphNodePort> Outputs => Parameters("outputDefinitions", GraphAuthoringPortDirection.Output);
+        public IReadOnlyList<GraphNodePort> Inputs => IsMacro
+            ? BtsmtlGraphDocumentJson.ReadMacroParameters(m_Root, GraphAuthoringPortDirection.Input) : Array.Empty<GraphNodePort>();
+        public IReadOnlyList<GraphNodePort> Outputs => IsMacro
+            ? BtsmtlGraphDocumentJson.ReadMacroParameters(m_Root, GraphAuthoringPortDirection.Output) : Array.Empty<GraphNodePort>();
         public JObject Json() => (JObject)m_Root.DeepClone();
 
         public BtsmtlGraphDocumentNode Node(string id) => Nodes.Single(node => node.Id == id);
@@ -66,11 +68,6 @@ namespace BTSMTL.Authoring.Graph
             m_Root[member] = value;
             m_Root["ContentRevision"] = Guid.NewGuid().ToString("N");
         }
-
-        IReadOnlyList<GraphNodePort> Parameters(string member, GraphAuthoringPortDirection direction) =>
-            !IsMacro ? Array.Empty<GraphNodePort>() : m_Root[member].Select((parameter, order) =>
-                new GraphNodePort(direction, (string)parameter["type"] == "Flow", (string)parameter["ID"],
-                    (string)parameter["name"], (string)parameter["type"], order)).ToArray();
 
         static void Require(JObject root)
         {
@@ -154,6 +151,24 @@ namespace BTSMTL.Authoring.Graph
 
     public static class BtsmtlGraphDocumentJson
     {
+        const string MacroFlowType = "Flow";
+
+        public static IReadOnlyList<GraphNodePort> ReadMacroParameters(JObject root, GraphAuthoringPortDirection direction)
+        {
+            string member = direction == GraphAuthoringPortDirection.Input ? "inputDefinitions" : "outputDefinitions";
+            return root[member].Select((parameter, order) =>
+            {
+                string type = (string)parameter["type"];
+                return new GraphNodePort(direction, type == MacroFlowType, (string)parameter["ID"],
+                    (string)parameter["name"], type, order);
+            }).ToArray();
+        }
+
+        public static JObject WriteMacroParameter(string id, string name, string typeId) => new JObject
+        {
+            ["ID"] = id, ["name"] = name, ["type"] = typeId == GraphNodePort.Flow ? MacroFlowType : typeId
+        };
+
         public static BtsmtlGraphDocument Read(JObject root) => new(root);
         public static JObject Write(BtsmtlGraphDocument source) => source.Json();
 

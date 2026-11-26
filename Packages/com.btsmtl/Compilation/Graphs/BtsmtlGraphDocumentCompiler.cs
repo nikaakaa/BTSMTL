@@ -14,12 +14,12 @@ namespace BTSMTL.Compilation
         static readonly InMemoryContentFactory s_InMemory = new();
 
         public static OrchestrationGraphContent<Float32OrchestrationValue> CompileFloat32InMemory(
-            BtsmtlGraphDocument graph, string revision, BtsmtlGraphDocumentViews views,
+            BtsmtlGraphDocument graph, string revision, string snapshotRevision, BtsmtlGraphDocumentViews views,
             Func<string, BtsmtlGraphVariableDeclarations> variableOwner)
         {
             GraphExecutionDependency variables = variableOwner(graph.VariableOwnerId).CompilationDependency;
             var domain = new BtsmtlOrchestrationCompilationDomain<Float32OrchestrationValue, Float32Scalar>(
-                new ProgramStateSchema(), null, null, s_InMemory, _ => StableHash.Compute(revision, variables.Revision));
+                new ProgramStateSchema(), null, null, s_InMemory, _ => StableHash.Compute(revision, snapshotRevision, variables.Revision));
             var identity = new GraphCompilationIdentity(graph.AuthoringId, revision, s_InMemory.EncodingContract,
                 GraphNodeSemanticContract.Identity, "Float32",
                 typeof(BtsmtlGraphDocumentCompiler<,>).Assembly.ManifestModule.ModuleVersionId.ToString("D"),

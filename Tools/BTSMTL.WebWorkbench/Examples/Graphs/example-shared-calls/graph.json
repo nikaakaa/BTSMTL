@@ -1,0 +1,98 @@
+{
+  "AuthoringId": "example-shared-calls",
+  "ContentRevision": "1",
+  "name": "共享子图调用示例",
+  "m_ContentDomain": "graph",
+  "Domains": [],
+  "EntryDeclarations": [
+    {
+      "m_EntryId": "start",
+      "m_NodeId": "entry",
+      "m_Contract": 1
+    },
+    {
+      "m_EntryId": "alternate",
+      "m_NodeId": "entry-alternate",
+      "m_Contract": 1
+    }
+  ],
+  "VariableOwnerId": "example-shared-calls",
+  "allNodes": [
+    {
+      "UID": "entry",
+      "type": "BtsmtlEntryFlowNode",
+      "_name": "入口",
+      "_inputPortValues": {},
+      "outConnections": [
+        {
+          "UID": "entry-to-call-a",
+          "sourcePortID": "Output",
+          "targetNode": "call-a",
+          "targetPortID": "execute"
+        }
+      ]
+    },
+    {
+      "UID": "call-a",
+      "type": "BtsmtlMacroCallNode",
+      "_name": "用 2 调用",
+      "_inputPortValues": {
+        "number": 2
+      },
+      "outConnections": [],
+      "m_Subgraph": "example-shared-comparison"
+    },
+    {
+      "UID": "entry-alternate",
+      "type": "BtsmtlEntryFlowNode",
+      "_name": "备用入口",
+      "_inputPortValues": {},
+      "outConnections": [
+        {
+          "UID": "entry-to-call-b",
+          "sourcePortID": "Output",
+          "targetNode": "call-b",
+          "targetPortID": "execute"
+        }
+      ]
+    },
+    {
+      "UID": "call-b",
+      "type": "BtsmtlMacroCallNode",
+      "_name": "用 0 调用",
+      "_inputPortValues": {
+        "number": 0
+      },
+      "outConnections": [],
+      "m_Subgraph": "example-shared-comparison"
+    }
+  ],
+  "layout": {
+    "allNodes": {
+      "entry": {
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      "call-a": {
+        "position": {
+          "x": 265,
+          "y": 0
+        }
+      },
+      "call-b": {
+        "position": {
+          "x": 265,
+          "y": 230
+        }
+      },
+      "entry-alternate": {
+        "position": {
+          "x": 0,
+          "y": 230
+        }
+      }
+    }
+  }
+}

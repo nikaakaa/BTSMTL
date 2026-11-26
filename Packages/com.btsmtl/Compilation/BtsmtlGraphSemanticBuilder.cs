@@ -88,7 +88,7 @@ namespace BTSMTL.Compilation
         {
             ValidateSingleChildControlFlow();
             if (!m_Report.IsValid)
-                throw new InvalidOperationException("图编译失败，见编译报告。");
+                throw new InvalidOperationException("图编译失败：" + string.Join("；", m_Report.Messages));
             return BtsmtlOrchestrationGraphCompiler.Compile<TValue, TScalar, TVector2, TVector3, TYaw, TQuaternion, TValues, TLowering>(
                 m_Operations, m_Literals, m_ConstantInputBindings, m_ControlFlow, m_References,
                 m_GraphCallFrames, m_StateSlots, m_Scopes, m_CatalogEntries, m_SourceMap, entry, identity,

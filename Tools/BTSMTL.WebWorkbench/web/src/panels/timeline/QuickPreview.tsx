@@ -254,19 +254,18 @@ export function QuickBar() {
     </PanelBar>
     {playerAvailable && sceneApplyReason !== null && <p role="status" className={styles.reason}>{sceneApplyReason}</p>}
     {runError !== null && <p role="alert" className={styles.reason}>{runError}</p>}
-    {!stale && plan?.graphExecution && state.target?.root && <QuickGraphValues execution={plan.graphExecution}
-      documentPath={state.target.root.authoring.documentPath} instant={instantGraph} />}
+    {!stale && plan?.graphExecution && <QuickGraphValues execution={plan.graphExecution} instant={instantGraph} />}
     {open && <QuickDetails />}
   </section>;
 }
 
-function QuickGraphValues({ execution, documentPath, instant }: {
+function QuickGraphValues({ execution, instant }: {
   execution: NonNullable<PreviewQuickPlan['graphExecution']>;
-  documentPath: string;
   instant: boolean;
 }) {
   const seconds = useWorkbench(state => state.quickPreview.seconds);
-  const graphs = useAuthoring(state => state.documents[documentPath]?.documentGraphs);
+  const documents = useAuthoring(state => state.documents);
+  const directory = useAuthoring(state => state.directory);
   if (execution.kind === 'failed') return <p role="alert" className={styles.notice}>图执行失败 · {execution.error}</p>;
   const values = execution.series.flatMap(series => {
     let low = 0;
@@ -278,12 +277,14 @@ function QuickGraphValues({ execution, documentPath, instant }: {
     }
     const sample = series.samples[low - 1];
     if (sample === undefined) return [];
-    const { graphId, nodeId, portId, clipId } = series;
-    const graph = graphs?.find(item => item.id === graphId);
+    const { documentPath, graphId, nodeId, portId, clipId, invocationPath } = series;
+    const graph = documents[documentPath]?.documentGraphs?.find(item => item.id === graphId);
     const node = graph?.nodes.find(item => item.id === nodeId);
-    return [{ key: JSON.stringify([clipId, graphId, nodeId, portId]), sample,
-      source: { documentPath, graphId, nodeId, edgeId: '', displayPath: clipId ?? '' },
-      label: `${graph?.displayName ?? graphId} / ${node?.displayName ?? nodeId}.${portId}` }];
+    const name = graph?.displayName ?? directory?.find(item => item.documentPath === documentPath)?.name ?? graphId;
+    const port = graph?.ports.find(item => item.nodeId === nodeId && item.id === portId && item.direction === 'output');
+    return [{ key: JSON.stringify([clipId, invocationPath, graphId, nodeId, portId]), sample,
+      source: { documentPath, graphId, nodeId, edgeId: '', displayPath: invocationPath },
+      label: `${name} / ${node?.displayName ?? nodeId}.${port?.displayName ?? portId}` }];
   });
   return <PanelBar wrap>
     <strong>图执行结果</strong>

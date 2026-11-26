@@ -178,11 +178,8 @@ namespace BTSMTL.Graphs
         }
 
         static JArray Parameters(IEnumerable<DynamicParameterDefinition> parameters) => new(parameters.Select(parameter =>
-            new JObject
-            {
-                ["ID"] = parameter.ID, ["name"] = parameter.name,
-                ["type"] = parameter.type == typeof(Flow) ? "Flow" : BtsmtlGraphVariableUnity.TypeId(parameter.type)
-            }));
+            BtsmtlGraphDocumentJson.WriteMacroParameter(parameter.ID, parameter.name,
+                parameter.type == typeof(Flow) ? GraphNodePort.Flow : BtsmtlGraphVariableUnity.TypeId(parameter.type))));
 
         static DynamicParameterDefinition Parameter(GraphNodePort port) => new(port.Id, port.DisplayName,
             port.IsFlow ? typeof(Flow) : CompileValueTypes.ClrType(CompileValueTypes.FromId(port.ValueTypeId)));

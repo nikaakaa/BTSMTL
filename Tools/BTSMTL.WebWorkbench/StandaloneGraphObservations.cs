@@ -10,13 +10,21 @@ sealed class StandaloneGraphObservations : IOrchestrationValueObservationSink<Va
 {
     readonly TimelineContentUnit? m_Timeline;
     readonly OrchestrationIdentityTable m_Identities;
+    readonly Func<string, string> m_GraphOwner;
     readonly ILookup<int, OrchestrationGraphPort> m_Outputs;
-    readonly Dictionary<(bool Marker, int Clip, int Node, int Port), Output> m_Seen = new();
+    readonly Dictionary<(int Operation, string Graph, string Node, string Port), string> m_InvocationPaths;
+    readonly Dictionary<(bool Marker, int Clip, int Operation, int Graph, int Node, int Port), Output> m_Seen = new();
 
     public StandaloneGraphObservations(PreparedOrchestrationGraph<Value, Numerics> graph,
-        TimelineContentUnit? timeline = null)
+        Func<string, string> graphOwner, TimelineContentUnit? timeline = null)
     {
         m_Timeline = timeline;
+        m_GraphOwner = graphOwner;
+        m_InvocationPaths = graph.Sources.ToArray().Select(entry => entry.Source)
+            .Where(source => source.TargetKind == OrchestrationGraphSourceTargetKind.OperationPort &&
+                source.ValuePortDirection == "Output")
+            .ToDictionary(source => (source.TargetIndex, source.GraphId, source.NodeId, source.PortId),
+                source => source.GraphInvocationPath);
         m_Identities = graph.Identities.Table;
         m_Outputs = graph.Ports.ToArray().Where(port => !port.IsInput && !port.IsTrigger)
             .ToLookup(port => port.ValueIndex);
@@ -31,13 +39,15 @@ sealed class StandaloneGraphObservations : IOrchestrationValueObservationSink<Va
             return;
         foreach (OrchestrationGraphPort port in m_Outputs[address.Slot])
         {
-            var key = (context.Marker, context.ClipOrdinal, port.NodeIdentityId, port.PortIdentityId);
+            var key = (context.Marker, context.ClipOrdinal, port.OperationIndex, port.GraphIdentityId, port.NodeIdentityId, port.PortIdentityId);
             if (!m_Seen.TryGetValue(key, out Output? output))
             {
                 string? clipId = m_Timeline is null ? null : context.Marker
                     ? m_Timeline.Markers[context.ClipOrdinal].MarkerId : m_Timeline.Clips[context.ClipOrdinal].AuthoringId;
-                output = new(clipId, m_Identities.Resolve(port.GraphIdentityId), m_Identities.Resolve(port.NodeIdentityId),
-                    m_Identities.Resolve(port.PortIdentityId));
+                string graph = m_Identities.Resolve(port.GraphIdentityId);
+                string node = m_Identities.Resolve(port.NodeIdentityId);
+                string id = m_Identities.Resolve(port.PortIdentityId);
+                output = new(clipId, graph, node, id, m_InvocationPaths[(port.OperationIndex, graph, node, id)]);
                 m_Seen.Add(key, output);
             }
             if (output.Samples.Count == 0 || !output.Value.Equals(value))
@@ -53,7 +63,8 @@ sealed class StandaloneGraphObservations : IOrchestrationValueObservationSink<Va
     }
 
     public IEnumerable<PreviewQuickGraphValueSeries> Series() => m_Seen.Values.Select(output =>
-        new PreviewQuickGraphValueSeries(output.ClipId, output.GraphId, output.NodeId, output.PortId, output.Samples.ToArray()));
+        new PreviewQuickGraphValueSeries(output.ClipId, m_GraphOwner(output.GraphId), output.GraphId, output.NodeId, output.PortId,
+            output.InvocationPath, output.Samples.ToArray()));
 
     string Text(in Value value)
     {
@@ -91,7 +102,7 @@ sealed class StandaloneGraphObservations : IOrchestrationValueObservationSink<Va
         }
     }
 
-    sealed record Output(string? ClipId, string GraphId, string NodeId, string PortId)
+    sealed record Output(string? ClipId, string GraphId, string NodeId, string PortId, string InvocationPath)
     {
         public Value Value { get; set; }
         public List<PreviewQuickGraphValue> Samples { get; } = [];

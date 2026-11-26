@@ -86,25 +86,20 @@ namespace BTSMTL.Compilation
             HashSet<(string, string)> connected, string rootId, IReadOnlyList<string> rootDomains)
         {
             BtsmtlNativeValueNodeCatalog.TryGet(source.TypeName, out BtsmtlNativeValueNodeDefinition native);
-            CompileNodeRole role = source.TypeName switch
-            {
-                "BtsmtlMacroInputNode" => CompileNodeRole.MacroInput,
-                "BtsmtlMacroOutputNode" => CompileNodeRole.MacroOutput,
-                "BtsmtlMacroCallNode" => CompileNodeRole.MacroCall,
-                _ => CompileNodeRole.Leaf
-            };
+            CompileNodeRole role = MacroNodeRole(source.TypeName);
             object definition = native == null && role == CompileNodeRole.Leaf ? m_Definition(document, source) : null;
             if (definition != null && GraphNodeDomains.TryGet(definition.GetType(), out string domain) &&
                 !document.Domains.Contains(domain, StringComparer.Ordinal))
                 throw new InvalidDataException($"节点 '{source.Id}' 的领域 '{domain}' 不属于当前图。");
             if (definition is IBtsmtlVariableFlowNode)
                 role = CompileNodeRole.Variable;
-            BtsmtlGraphDocument callee = role == CompileNodeRole.MacroCall ? m_Document(source.CalleeId) : null;
+            BtsmtlGraphDocument callee = role == CompileNodeRole.MacroCall
+                ? m_Document(source.CalleeId ?? throw new InvalidDataException($"图 '{document.AuthoringId}' 节点 '{source.Id}' 未设置子图引用。"))
+                : null;
             IReadOnlyList<GraphNodePort> ports = native != null ? native.Ports : role switch
             {
-                CompileNodeRole.MacroCall => callee.Inputs.Concat(callee.Outputs).ToArray(),
-                CompileNodeRole.MacroInput => Reverse(document.Inputs),
-                CompileNodeRole.MacroOutput => Reverse(document.Outputs),
+                CompileNodeRole.MacroCall or CompileNodeRole.MacroInput or CompileNodeRole.MacroOutput =>
+                    MacroPorts(role, document, callee),
                 _ => GraphNodePortShapes.Of(definition, null, m_Variables)
             };
             GraphNodeFields fields = definition == null ? null : m_Fields(source, definition);
@@ -198,6 +193,23 @@ namespace BTSMTL.Compilation
             if (document.Inputs.Count(port => port.IsFlow) != 1 || document.Outputs.Any(port => port.IsFlow))
                 throw new InvalidDataException($"子图 '{document.AuthoringId}' 必须有唯一执行入口，完成时由调用返回。");
         }
+
+        public static CompileNodeRole MacroNodeRole(string type) => type switch
+        {
+            nameof(BtsmtlMacroInputNode) => CompileNodeRole.MacroInput,
+            nameof(BtsmtlMacroOutputNode) => CompileNodeRole.MacroOutput,
+            nameof(BtsmtlMacroCallNode) => CompileNodeRole.MacroCall,
+            _ => CompileNodeRole.Leaf
+        };
+
+        public static IReadOnlyList<GraphNodePort> MacroPorts(CompileNodeRole role, BtsmtlGraphDocument owner,
+            BtsmtlGraphDocument callee = null) => role switch
+        {
+            CompileNodeRole.MacroCall => callee.Inputs.Concat(callee.Outputs).ToArray(),
+            CompileNodeRole.MacroInput => Reverse(owner.Inputs),
+            CompileNodeRole.MacroOutput => Reverse(owner.Outputs),
+            _ => throw new ArgumentException("节点不是子图调用或子图锚点。", nameof(role))
+        };
 
         static IReadOnlyList<GraphNodePort> Reverse(IReadOnlyList<GraphNodePort> ports) => ports.Select(port =>
             new GraphNodePort(port.IsInput ? GraphAuthoringPortDirection.Output : GraphAuthoringPortDirection.Input,

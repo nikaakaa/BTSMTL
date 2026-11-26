@@ -16,7 +16,7 @@
 
 ## 网页工作台
 
-独立网页工作台可以新建 BTSMTL 图和 Timeline，为普通图添加命名执行入口，编辑片段图引用和节点的黑板变量引用，并保存作者文档。内置 Float32 运行时执行普通图入口及 Timeline 的片段图和标记图，端口结果可定位到对应作者节点。仓库提供可编辑、可运行的对照示例，使用 .NET 和 Node.js 即可启动。项目可接入自己的节点、发布和 Player。启动步骤与示例操作见[工作台说明](Tools/BTSMTL.WebWorkbench/README.md)。
+独立网页工作台可以新建 BTSMTL 图、共享子图和 Timeline，为普通图添加命名执行入口，设置子图、片段图和节点的黑板变量引用，并保存作者文档。内置 Float32 运行时执行普通图入口及 Timeline 的片段图和标记图，执行结果可跨文档定位到实际采用的子图和节点。仓库提供可编辑、可运行的对照示例，使用 .NET 和 Node.js 即可启动。项目可接入自己的节点、发布和 Player。启动步骤与示例操作见[工作台说明](Tools/BTSMTL.WebWorkbench/README.md)。
 
 ## Unity 接入
 
@@ -42,9 +42,9 @@ Unity 通过各包原有 asmdef 编译同一份源码。3C 的 Assets 中不保�
 
 ## 通用图子图与分组
 
-`BtsmtlMacroGraph` 是通用事件图与领域图（如技能图）共用的子图资产，声明稳定身份、宿主准入、参数接口、输入／输出锚点及局部变量。`BtsmtlMacroCallNode`（JSON 字段 `m_Subgraph`）引用共享资产，或引用由所属图拥有的私有子图；`Graphs/Editor/BtsmtlMacroCompilation` 按调用位置展开参数与调用帧，宿主继续确认节点和输入可用。共享子图的角色历史值可由调用方显式传入、接回并保存。
+`BtsmtlMacroGraph` 是通用事件图与领域图（如技能图）共用的子图资产，声明稳定身份、宿主准入、参数接口、输入／输出锚点及局部变量。`BtsmtlMacroCallNode`（JSON 字段 `m_Subgraph`）引用共享资产，或引用由所属图拥有的私有子图；`Compilation/Graphs/BtsmtlMacroCompilation` 按调用位置展开参数与调用帧，宿主继续确认节点和输入可用。共享子图的角色历史值可由调用方显式传入、接回并保存。
 
-领域经 `BtsmtlMacroHost` 子类声明准入，并可覆盖节点 Inspector、值输入、节点菜单与创建时锚点。作者通过 `ConfigureInterface` 及同一接口事务修改参数和调用端口；接口未变时不改写，事务只标脏实际写入的图，调用方资产不被连带改写。C# authoring 的独立子图根、正式导出与生成仍由 3C 持有；共享引用不进入调用方写集，私有子图随所属根重建和退役。`ConfigureCanvasGroups` 整体配置名称、范围、颜色及自动包围，分组随导出生成保存，只影响编辑画布。
+领域经 `BtsmtlMacroHost` 子类声明准入，并可覆盖节点 Inspector、值输入、节点菜单与创建时锚点。作者通过 `ConfigureInterface` 及同一接口事务修改参数和调用端口；接口未变时不改写，事务只标脏实际写入的图，调用方资产不被连带改写。3C 技能的 C# authoring、正式导出与生成由 3C 持有。共享引用单独保存被调用图，私有子图随所属根重建和退役。`ConfigureCanvasGroups` 整体配置名称、范围、颜色及自动包围，分组随导出生成保存，只影响编辑画布。
 
 ## Timeline 作者编辑与预览
 

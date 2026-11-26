@@ -18,12 +18,17 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
     static readonly Type[] s_TimelineTypes = [typeof(TimelineData), typeof(TreeTrack), typeof(TreeClip), typeof(TimelineMarker)];
     internal const string TimelineBody = "TimelineBody";
     internal const string TimelineTrigger = "TimelineTrigger";
+    const string SharedMacro = "macro";
     static readonly (AuthoringDocumentKind Kind, string Label, Type Type, bool CanCreate)[] s_DocumentTypes =
     [
         (AuthoringDocumentKind.Graph, "图文档", typeof(BtsmtlGraphDocument), true),
         (AuthoringDocumentKind.Timeline, "Timeline", typeof(TimelineData), true),
         (AuthoringDocumentKind.Variables, "变量声明", typeof(BtsmtlGraphVariableDeclarations), false)
     ];
+
+    static readonly (string Id, AuthoringDocumentKind Kind, string Label, Type Type)[] s_DraftTypes = s_DocumentTypes
+        .Where(type => type.CanCreate).Select(type => (type.Kind.Id, type.Kind, type.Label, type.Type))
+        .Append((SharedMacro, AuthoringDocumentKind.Graph, "共享子图", typeof(BtsmtlGraphDocument))).ToArray();
 
     public StandaloneAuthoring(string workspace) => Documents = new(workspace, this);
 
@@ -50,12 +55,12 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
     {
         ["stage"] = "creation-catalog",
         ["availability"] = Available(),
-        ["types"] = new JArray(s_DocumentTypes.Where(type => type.CanCreate).Select(type =>
+        ["types"] = new JArray(s_DraftTypes.Select(type =>
         {
             var roles = StorageRoles(type.Type);
             return new JObject
             {
-                ["type"] = type.Kind.Id, ["displayName"] = type.Label, ["rootType"] = type.Type.FullName,
+                ["type"] = type.Id, ["displayName"] = type.Label, ["rootType"] = type.Type.FullName,
                 ["roles"] = JObject.FromObject(roles), ["reference"] = false,
                 ["configuration"] = new JObject { [roles["displayName"]] = "" }
             };
@@ -64,7 +69,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
 
     public Task<AuthoringQueryResult> Create(AuthoringDocumentCreationRequest input)
     {
-        var type = s_DocumentTypes.FirstOrDefault(type => type.CanCreate && type.Kind.Id == input.Type);
+        var type = s_DraftTypes.FirstOrDefault(type => type.Id == input.Type);
         if (type.Kind is null)
             throw new ArgumentException($"独立工作区没有文档创建类型「{input.Type}」。");
         var request = AuthoringJsonText.Parse(input.Parameters.GetRawText());
@@ -74,14 +79,15 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
 
         string identity;
         JObject root;
-        PreviewQuickEntry previewEntry;
+        PreviewQuickEntry? previewEntry = null;
         JToken? variables = null;
         if (type.Kind == AuthoringDocumentKind.Graph)
         {
             const string entryId = "start";
-            var graph = CreateGraph(name, [entryId]);
+            var graph = input.Type == SharedMacro ? CreateMacro(name) : CreateGraph(name, [entryId]);
             identity = graph.Identity;
-            previewEntry = new PreviewQuickGraphEntrypoint(identity, entryId);
+            if (input.Type != SharedMacro)
+                previewEntry = new PreviewQuickGraphEntrypoint(identity, entryId);
             root = graph.Value;
             root["layout"] = graph.Layout;
             variables = graph.Variables;
@@ -94,13 +100,15 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             root = TimelineJson.Write(timeline, FieldWriter());
         }
 
-        return Task.FromResult(new AuthoringQueryResult(new JObject
+        var draft = new JObject
         {
             ["stage"] = "draft", ["rootFile"] = type.Kind.RootFile, ["documentPath"] = $"{type.Kind.Directory}/{identity}",
             ["identity"] = identity, ["name"] = name, ["availability"] = Available(), ["variables"] = variables,
-            ["previewEntry"] = AuthoringJsonText.Parse(JsonSerializer.Serialize(previewEntry, s_QuickJson)),
             ["files"] = new JArray(new JObject { ["path"] = type.Kind.RootFile, ["content"] = AuthoringJsonText.Text(root) })
-        }));
+        };
+        if (previewEntry is not null)
+            draft["previewEntry"] = AuthoringJsonText.Parse(JsonSerializer.Serialize(previewEntry, s_QuickJson));
+        return Task.FromResult(new AuthoringQueryResult(draft));
     }
 
     static JObject Available() => new() { ["available"] = true, ["reason"] = null };
@@ -132,8 +140,10 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         AuthoringDocumentSnapshot document = FindDocument(captured, path);
         JObject? layout = document.Files.ContainsKey("layout.json") ? document.Read("layout.json") : null;
         BtsmtlGraphVariableKinds variableKinds = VariableKinds(captured);
+        var sharedGraphs = new StandaloneSharedGraphs(captured);
+        var relations = new List<object>();
         AuthoringGraphProjection[] graphs = GraphFiles(document.Kind, document.Files.Keys)
-            .Select(file => ProjectGraph(document, file, layout, variableKinds)).ToArray();
+            .Select(file => ProjectGraph(document, file, layout, variableKinds, sharedGraphs, relations)).ToArray();
         SkillAuthoringFile[] files = document.Files.OrderBy(file => file.Key, StringComparer.Ordinal)
             .Select(file => new SkillAuthoringFile(file.Key, file.Value)).ToArray();
         var source = new SkillAuthoringSnapshot(document.DocumentPath, document.Revision, files, files,
@@ -142,7 +152,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         {
             skill = document.DocumentPath, programId = DefaultEntry(document),
             sourceRevision = document.Revision, inputRevision = document.Revision, tickRate = StandalonePreview.TickRate,
-            graphs, relations = Array.Empty<object>(), sources = new[] { source },
+            graphs, relations, sources = new[] { source },
             elements = JsonSerializer.Deserialize<JsonElement>(AuthoringJsonText.Compact(Documents.Elements(captured, null)))
         });
     }
@@ -155,6 +165,8 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             .Concat(s_FlowNodes.Where(type => type != typeof(BtsmtlEntryFlowNode))
                 .Select(type => (Name: type.Name, Label: type.Name, Kind: "flow",
                 ClrType: type.FullName, Category: "流程")))
+            .Append((Name: StandaloneMacroAuthoring.CallType, Label: StandaloneMacroAuthoring.CallLabel, Kind: "flow",
+                ClrType: typeof(BtsmtlMacroCallNode).FullName, Category: "子图"))
             .Concat(StandaloneVariableNodeType.All.Select(item => (Name: item.Key, Label: item.Value.DisplayName,
                 Kind: "flow", ClrType: item.Value.Type.FullName, Category: "变量")))
             .Where(node => search is null || node.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
@@ -170,15 +182,36 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
 
     public async Task<AuthoringQueryResult> Type(string path, SkillAuthoringTypeQuery input)
     {
-        AuthoringDocumentSnapshot document = FindDocument(await Documents.Capture(input.EditingView), path);
-        return new(DescribeType(input.Type, input.Configuration, document.Revision, input.Offset, input.Limit));
+        IReadOnlyList<AuthoringDocumentSnapshot> captured = await Documents.Capture(input.EditingView);
+        AuthoringDocumentSnapshot document = FindDocument(captured, path);
+        return new(DescribeType(input.Type, input.Configuration, document.Revision, input.Offset, input.Limit,
+            new StandaloneSharedGraphs(captured)));
     }
 
     public Task<AuthoringQueryResult> Configuration(SkillAuthoringConfigurationQuery input) =>
         Task.FromResult(new AuthoringQueryResult(DescribeType(input.Type, input.Configuration, string.Empty, input.Offset, input.Limit)));
 
-    public Task<AuthoringQueryResult> Elements(string path, AuthoringElementsQuery input) =>
-        Task.FromResult(new AuthoringQueryResult(TimelineElements()));
+    public async Task<AuthoringQueryResult> Elements(string path, AuthoringElementsQuery input)
+    {
+        JObject elements = TimelineElements();
+        AuthoringDocumentSnapshot document = FindDocument(await Documents.Capture(input.EditingView), path);
+        if (document.ContentDomain == SharedMacro)
+            elements["anchors"] = new JObject
+            {
+                [document.Identity] = new JArray(((JArray)document.Root["allNodes"]!).OfType<JObject>()
+                    .Where(node => BtsmtlGraphDocumentViews.MacroNodeRole((string)node["type"]!) is
+                        CompileNodeRole.MacroInput or CompileNodeRole.MacroOutput)
+                    .Select(node =>
+                    {
+                        string type = (string)node["type"]!;
+                        var position = type == nameof(BtsmtlMacroInputNode)
+                            ? BtsmtlMacroDefaults.DefaultInputPosition : BtsmtlMacroDefaults.DefaultOutputPosition;
+                        return new JObject { ["kind"] = type, ["type"] = type, ["uid"] = node["UID"],
+                            ["x"] = position.X, ["y"] = position.Y };
+                    }))
+            };
+        return new(elements);
+    }
 
     static JObject TimelineElements()
     {
@@ -234,47 +267,74 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         };
     }
 
-    static (string Identity, JObject Value, JObject Layout, JObject Variables) CreateGraph(string name, string[] hooks)
+    sealed record GraphDraft(string Identity, JObject Value, JObject Layout, JObject Variables);
+    sealed record NodeSeed(string Type, string Name, double X, double Y);
+
+    static GraphDraft CreateGraph(string name, string[] hooks)
+    {
+        GraphDraft draft = CreateGraphDraft(name, "graph", hooks.Select((hook, index) =>
+            new NodeSeed(nameof(BtsmtlEntryFlowNode), hook, 0, index * 130)));
+        draft.Value["EntryDeclarations"] = BtsmtlGraphDocumentJson.WriteEntries(draft.Value["allNodes"]!.Select(node =>
+            new BtsmtlGraphEntryDeclaration((string)node["_name"]!, (string)node["UID"]!, OrchestrationExecutionContract.Complete)));
+        return draft;
+    }
+
+    static GraphDraft CreateMacro(string name)
+    {
+        var input = BtsmtlMacroDefaults.DefaultInputPosition;
+        var output = BtsmtlMacroDefaults.DefaultOutputPosition;
+        GraphDraft draft = CreateGraphDraft(name, SharedMacro,
+            [new(nameof(BtsmtlMacroInputNode), "子图输入", input.X, input.Y),
+             new(nameof(BtsmtlMacroOutputNode), "子图输出", output.X, output.Y)]);
+        draft.Value["Ownership"] = "Shared";
+        draft.Value["inputDefinitions"] = new JArray(BtsmtlMacroDefaults.CreateDefaultInputInterface()
+            .Select(port => BtsmtlGraphDocumentJson.WriteMacroParameter(port.Id, port.DisplayName, port.ValueTypeId)));
+        draft.Value["outputDefinitions"] = new JArray();
+        return draft;
+    }
+
+    static GraphDraft CreateGraphDraft(string name, string domain, IEnumerable<NodeSeed> seeds)
     {
         string id = Guid.NewGuid().ToString("N");
-        var entries = hooks.Select(hook => (Hook: hook, Id: Guid.NewGuid().ToString("N"))).ToArray();
-        var layout = new JObject { ["allNodes"] = new JObject(entries.Select((entry, index) =>
-            new JProperty(entry.Id, new JObject { ["position"] = new JObject { ["x"] = 0, ["y"] = index * 130 } }))) };
+        var nodes = seeds.Select(seed => (Seed: seed, Id: Guid.NewGuid().ToString("N"))).ToArray();
+        var layout = new JObject { ["allNodes"] = new JObject(nodes.Select(node =>
+            new JProperty(node.Id, new JObject { ["position"] = new JObject { ["x"] = node.Seed.X, ["y"] = node.Seed.Y } }))) };
         var graph = new JObject
         {
             ["AuthoringId"] = id, ["ContentRevision"] = Guid.NewGuid().ToString("N"), ["name"] = name,
-            ["m_ContentDomain"] = "graph", ["Domains"] = new JArray(), ["VariableOwnerId"] = id,
-            ["EntryDeclarations"] = BtsmtlGraphDocumentJson.WriteEntries(entries.Select(entry =>
-                new BtsmtlGraphEntryDeclaration(entry.Hook, entry.Id, OrchestrationExecutionContract.Complete))),
-            ["layout"] = new JObject(),
-            ["allNodes"] = new JArray(entries.Select(entry => new JObject
+            ["m_ContentDomain"] = domain, ["Domains"] = new JArray(), ["VariableOwnerId"] = id,
+            ["EntryDeclarations"] = new JArray(), ["layout"] = new JObject(),
+            ["allNodes"] = new JArray(nodes.Select(node => new JObject
             {
-                ["UID"] = entry.Id, ["type"] = nameof(BtsmtlEntryFlowNode), ["_name"] = entry.Hook,
+                ["UID"] = node.Id, ["type"] = node.Seed.Type, ["_name"] = node.Seed.Name,
                 ["_inputPortValues"] = new JObject(), ["outConnections"] = new JArray()
             }))
         };
         var variables = BtsmtlGraphVariableDeclarationsJson.Write(new BtsmtlGraphVariableDeclarations(id, Guid.NewGuid().ToString("N"), []));
-        return (id, graph, layout, variables);
+        return new(id, graph, layout, variables);
     }
 
     public async Task<AuthoringQueryResult> Fields(string path, SkillAuthoringNodeQuery input)
     {
         AuthoringQueryPage.Require(input.Offset, input.Limit);
-        var (node, ownerId, captured) = await ReadNode(path, input);
-        IEnumerable<JObject> fields = StandaloneVariableNodeType.All.TryGetValue((string)node["type"]!, out var variable)
-            ? variable.Fields(node, ReadVariables(captured, ownerId)) : [];
+        var (graph, node, captured) = await ReadNode(path, input);
+        string type = (string)node["type"]!;
+        IEnumerable<JObject> fields = type == StandaloneMacroAuthoring.CallType
+            ? StandaloneMacroAuthoring.Fields(graph, node, new(captured))
+            : StandaloneVariableNodeType.All.TryGetValue(type, out var variable)
+                ? variable.Fields(node, ReadVariables(captured, graph.VariableOwnerId)) : [];
         return new(AuthoringQueryPage.Slice(fields, input.Offset, input.Limit));
     }
 
     public async Task<AuthoringQueryResult> Ports(string path, SkillAuthoringNodeQuery input)
     {
         AuthoringQueryPage.Require(input.Offset, input.Limit);
-        var (node, _, captured) = await ReadNode(path, input);
-        return new(AuthoringQueryPage.Slice(DescribePorts(NodePorts((string)node["type"]!, node, VariableKinds(captured)),
-            (JObject)node["_inputPortValues"]!), input.Offset, input.Limit));
+        var (graph, node, captured) = await ReadNode(path, input);
+        return new(AuthoringQueryPage.Slice(DescribePorts(NodePorts((string)node["type"]!, node,
+            VariableKinds(captured), graph, new(captured)), (JObject)node["_inputPortValues"]!), input.Offset, input.Limit));
     }
 
-    async Task<(JObject Node, string OwnerId, IReadOnlyList<AuthoringDocumentSnapshot> Documents)> ReadNode(
+    async Task<(BtsmtlGraphDocument Graph, JObject Node, IReadOnlyList<AuthoringDocumentSnapshot> Documents)> ReadNode(
         string path, SkillAuthoringNodeQuery input)
     {
         IReadOnlyList<AuthoringDocumentSnapshot> captured = await Documents.Capture(input.EditingView);
@@ -283,7 +343,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         BtsmtlGraphDocument graph = BtsmtlGraphDocumentJson.Read(document.Read(pathToGraph));
         if (graph.AuthoringId != input.GraphId)
             throw new ArgumentException($"图 {input.GraphId} 不属于文档 {path}。");
-        return (graph.Node(input.NodeId).Json(), graph.VariableOwnerId, captured);
+        return (graph, graph.Node(input.NodeId).Json(), captured);
     }
 
     static BtsmtlGraphVariableDeclarations? ReadVariables(IReadOnlyList<AuthoringDocumentSnapshot> captured, string ownerId)
@@ -312,13 +372,13 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             ? files.Where(file => file.StartsWith("graphs/", StringComparison.Ordinal) && file.EndsWith(".json", StringComparison.Ordinal)) : [];
 
     static AuthoringGraphProjection ProjectGraph(AuthoringDocumentSnapshot document, string file, JObject? layout,
-        BtsmtlGraphVariableKinds variableKinds)
+        BtsmtlGraphVariableKinds variableKinds, StandaloneSharedGraphs sharedGraphs, List<object> relations)
     {
         JObject stored = document.Read(file);
         BtsmtlGraphDocument graph = BtsmtlGraphDocumentJson.Read(stored);
         string route = "graph:" + graph.AuthoringId;
         var projection = new AuthoringGraphProjection(AuthoringGraphProjection.DocumentActor, graph.AuthoringId,
-            graph.ContentRevision, graph.AuthoringId, graph.Name, (string?)stored["Role"], [], [], [], [])
+            graph.ContentRevision, graph.AuthoringId, graph.Name, graph.IsMacro ? "Subgraph" : (string?)stored["Role"], [], [], [], [])
         {
             Owner = document.DocumentPath, OwnerName = (string)(document.Root[document.Kind == AuthoringDocumentKind.Timeline ? "m_Name" : "name"])!, File = file,
             AuthoringPath = route, ContentDomain = graph.ContentDomain, Domains = graph.Domains.ToArray(),
@@ -332,21 +392,33 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             string id = (string)node["UID"]!;
             string type = (string)node["type"]!;
             JToken? position = positions?[id]?["position"];
-            string name = (string?)node["_name"] ??
-                (StandaloneVariableNodeType.All.TryGetValue(type, out var variable) ? variable.DisplayName : type);
-            return new(id, name, type, route,
+            var callee = type == StandaloneMacroAuthoring.CallType
+                ? sharedGraphs.Owner((string?)node[BtsmtlGraphDocumentNode.CalleeMember]) : null;
+            string label = type == StandaloneMacroAuthoring.CallType
+                ? (string?)callee?.Root["name"] ?? StandaloneMacroAuthoring.CallLabel
+                : StandaloneVariableNodeType.All.TryGetValue(type, out var variable) ? variable.DisplayName : type;
+            var result = new AuthoringGraphNode(id, (string?)node["_name"] ?? label, type, route,
                 position is null ? null : new((double)position["x"]!, (double)position["y"]!), node.Path);
-        }, node => NodePorts((string)node["type"]!, node, variableKinds).Select(port => new AuthoringGraphPort((string)node["UID"]!,
+            if (callee is not null)
+                relations.Add(StandaloneMacroAuthoring.Relation(projection, result, callee));
+            return result;
+        }, node => NodePorts((string)node["type"]!, node, variableKinds, graph, sharedGraphs).Select(port => new AuthoringGraphPort((string)node["UID"]!,
             port.Id, port.DisplayName, port.IsInput ? "input" : "output", port.IsFlow, PortType(port), route,
             port.ObjectKind?.Id, port.ObjectKind?.DisplayName, AcceptedObjectKinds(port))),
             token => token.Path);
         return projection.Complete();
     }
 
-    static IReadOnlyList<GraphNodePort> NodePorts(string type, JObject source, BtsmtlGraphVariableKinds? variables = null)
+    static IReadOnlyList<GraphNodePort> NodePorts(string type, JObject source, BtsmtlGraphVariableKinds? variables = null,
+        BtsmtlGraphDocument? graph = null, StandaloneSharedGraphs? sharedGraphs = null)
     {
         if (BtsmtlNativeValueNodeCatalog.TryGet(type, out BtsmtlNativeValueNodeDefinition definition))
             return definition.Ports;
+        CompileNodeRole role = BtsmtlGraphDocumentViews.MacroNodeRole(type);
+        if (role == CompileNodeRole.MacroCall)
+            return sharedGraphs?.CallPorts((string?)source[BtsmtlGraphDocumentNode.CalleeMember]) ?? [];
+        if (role is CompileNodeRole.MacroInput or CompileNodeRole.MacroOutput)
+            return BtsmtlGraphDocumentViews.MacroPorts(role, graph);
         return GraphNodePortShapes.Of(FlowDefinition(type, source), variables: variables);
     }
 
@@ -363,6 +435,9 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         ? OrchestrationObjectKinds.All.Where(kind => kind.IsAssignableTo(target)).Select(kind => kind.Id).ToArray()
         : null;
 
+    internal static JToken PortDefault(GraphNodePort port) => port.HasDefault ? JToken.FromObject(port.DefaultValue) :
+        BtsmtlGraphVariableDeclarationsJson.CreateDefault(CompileValueTypes.FromId(port.ValueTypeId));
+
     static string PortType(GraphNodePort port) => port.IsFlow ? "Flow" :
         CompileValueTypes.ClrType(CompileValueTypes.FromId(port.ValueTypeId)).Name;
 
@@ -378,20 +453,22 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         }
     });
 
-    static JObject DescribeType(string type, JsonElement? edited, string revision, int offset, int limit)
+    static JObject DescribeType(string type, JsonElement? edited, string revision, int offset, int limit,
+        StandaloneSharedGraphs? sharedGraphs = null)
     {
         AuthoringQueryPage.Require(offset, limit);
         JObject configuration = edited is { } value ? AuthoringJsonText.Parse(value.GetRawText()) : new();
         if (StandaloneVariableNodeType.All.TryGetValue(type, out var variable))
             variable.Initialize(configuration);
+        if (type == StandaloneMacroAuthoring.CallType)
+            configuration[BtsmtlGraphDocumentNode.CalleeMember] ??= JValue.CreateNull();
         IReadOnlyList<GraphNodePort> ports = s_TimelineTypes.Any(value => value.FullName == type || value.Name == type)
-            ? [] : NodePorts(type, configuration);
+            ? [] : NodePorts(type, configuration, sharedGraphs: sharedGraphs);
         if (configuration["_inputPortValues"] is not JObject inputs)
             configuration["_inputPortValues"] = inputs = new JObject();
         foreach (GraphNodePort port in ports.Where(port => port.IsInput && !port.IsFlow))
             if (!inputs.ContainsKey(port.Id))
-                inputs[port.Id] = port.HasDefault ? JToken.FromObject(port.DefaultValue) :
-                    BtsmtlGraphVariableDeclarationsJson.CreateDefault(CompileValueTypes.FromId(port.ValueTypeId));
+                inputs[port.Id] = PortDefault(port);
         JObject describedPorts = AuthoringQueryPage.Slice(DescribePorts(ports, inputs), offset, limit);
         describedPorts["availability"] = new JObject { ["available"] = true, ["reason"] = null };
         return new()

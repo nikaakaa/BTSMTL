@@ -1,0 +1,93 @@
+{
+  "AuthoringId": "example-shared-comparison",
+  "ContentRevision": "1",
+  "name": "比较数值子图",
+  "m_ContentDomain": "macro",
+  "Domains": [],
+  "EntryDeclarations": [],
+  "VariableOwnerId": "example-shared-comparison",
+  "allNodes": [
+    {
+      "UID": "macro-input",
+      "type": "BtsmtlMacroInputNode",
+      "_name": "子图输入",
+      "_inputPortValues": {},
+      "outConnections": [
+        {
+          "UID": "input-to-comparison",
+          "sourcePortID": "number",
+          "targetNode": "comparison",
+          "targetPortID": "a"
+        }
+      ]
+    },
+    {
+      "UID": "comparison",
+      "type": "FloatGreaterThan",
+      "_name": "比较是否大于 1",
+      "_inputPortValues": {
+        "a": 0,
+        "b": 1
+      },
+      "outConnections": [
+        {
+          "UID": "comparison-to-output",
+          "sourcePortID": "Value",
+          "targetNode": "macro-output",
+          "targetPortID": "result"
+        }
+      ]
+    },
+    {
+      "UID": "macro-output",
+      "type": "BtsmtlMacroOutputNode",
+      "_name": "子图输出",
+      "_inputPortValues": {
+        "result": false
+      },
+      "outConnections": []
+    }
+  ],
+  "layout": {
+    "allNodes": {
+      "macro-input": {
+        "position": {
+          "x": 0,
+          "y": 0
+        }
+      },
+      "comparison": {
+        "position": {
+          "x": 250,
+          "y": 0
+        }
+      },
+      "macro-output": {
+        "position": {
+          "x": 525,
+          "y": 0
+        }
+      }
+    }
+  },
+  "Ownership": "Shared",
+  "inputDefinitions": [
+    {
+      "ID": "execute",
+      "name": "执行",
+      "type": "Flow"
+    },
+    {
+      "ID": "number",
+      "name": "数值",
+      "type": "float"
+    }
+  ],
+  "outputDefinitions": [
+    {
+      "ID": "result",
+      "name": "大于 1",
+      "type": "bool"
+    }
+  ]
+}

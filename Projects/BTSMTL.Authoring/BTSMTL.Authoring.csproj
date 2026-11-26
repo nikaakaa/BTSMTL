@@ -15,6 +15,7 @@
     <!-- Authoring/Graph 与 Blackboard 整目录为引擎外共享作者合同；只排除依赖 UnityEngine 的文件。 -->
     <Compile Include="../../Packages/com.btsmtl/Authoring/Graph/*.cs" Exclude="../../Packages/com.btsmtl/Authoring/Graph/*.Unity.cs;../../Packages/com.btsmtl/Authoring/Graph/DomainContracts.cs" />
     <Compile Include="../../Packages/com.btsmtl/Graphs/Authoring/BtsmtlFlowNodes.cs" />
+    <Compile Include="../../Packages/com.btsmtl/Graphs/Authoring/BtsmtlMacroNodePorts.cs" />
     <Compile Include="../../Packages/com.btsmtl/Graphs/Authoring/BtsmtlCompositeFlowNodeConfiguration.cs" />
     <Compile Include="../../Packages/com.btsmtl/Timeline/Scripts/*SerializedFields.cs" />
     <Compile Include="../../Packages/com.btsmtl/Timeline/Scripts/Tree/*SerializedFields.cs" />

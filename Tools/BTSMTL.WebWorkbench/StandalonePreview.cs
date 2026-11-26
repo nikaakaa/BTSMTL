@@ -85,17 +85,21 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
         PreviewQuickDocumentChoice choice = Choice(document, savedRevision);
         if (target.Entry is PreviewQuickGraphEntrypoint requested && !choice.Entries.Any(option => option.Entry == requested))
             throw new ArgumentException($"图「{choice.DisplayName}」没有入口「{requested.EntryId}」。");
-        var owners = graphs.Select(graph => graph.Document.VariableOwnerId).ToHashSet(StringComparer.Ordinal);
-        var declarations = view.Where(item => item.Kind == AuthoringDocumentKind.Variables && owners.Contains(item.Identity))
-            .OrderBy(item => item.DocumentPath, StringComparer.Ordinal).ToArray();
-        var savedRevisions = saved.Where(item => item.Kind == AuthoringDocumentKind.Variables && owners.Contains(item.Identity))
-            .ToDictionary(item => item.DocumentPath, item => item.Revision, StringComparer.Ordinal);
-        PreviewQuickDocument[] dependencies = declarations.Select(item =>
-        {
-            string declarationRevision = savedRevisions.GetValueOrDefault(item.DocumentPath, "");
-            return new PreviewQuickDocument(item.Kind.Id, item.DocumentPath, item.Identity, item.Revision, declarationRevision,
-                item.Revision != declarationRevision);
-        }).ToArray();
+        var sharedGraphs = new StandaloneSharedGraphs(view);
+        AuthoringDocumentSnapshot[] callees = sharedGraphs.Closure(graphs.Select(graph => graph.Document)).ToArray();
+        var sources = graphs.Concat(callees.Select(callee =>
+            new GraphSource(sharedGraphs.Read(callee), callee, callee.Kind.RootFile)))
+            .ToDictionary(graph => graph.Document.AuthoringId, StringComparer.Ordinal);
+        var owners = sources.Values.Select(graph => graph.Document.VariableOwnerId).ToHashSet(StringComparer.Ordinal);
+        var declarations = view.Where(item => item.Kind == AuthoringDocumentKind.Variables && owners.Contains(item.Identity)).ToArray();
+        var savedRevisions = saved.ToDictionary(item => item.DocumentPath, item => item.Revision, StringComparer.Ordinal);
+        PreviewQuickDocument[] dependencies = callees.Concat(declarations)
+            .OrderBy(item => item.DocumentPath, StringComparer.Ordinal).Select(item =>
+            {
+                string previousRevision = savedRevisions.GetValueOrDefault(item.DocumentPath, "");
+                return new PreviewQuickDocument(item.Kind.Id, item.DocumentPath, item.Identity, item.Revision, previousRevision,
+                    item.Revision != previousRevision);
+            }).ToArray();
         string revision = dependencies.Length == 0 ? document.Revision :
             AuthoringCommits.Revision(string.Join('\n', [document.Revision, .. dependencies.Select(item => item.Revision)]));
         var snapshot = new PreviewQuickDocument(document.Kind.Id, document.DocumentPath, document.Identity,
@@ -103,7 +107,7 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
         string kind = root is PreviewQuickWebRoot ? "webEditingView" : "authoringDocument";
         var identity = new PreviewQuickSource(kind, target, revision, null, [snapshot, .. dependencies]);
         var choices = Choices(saved.Where(item => item.DocumentPath != document.DocumentPath)).Append(choice).ToArray();
-        return new CaptureView(document, choice.DisplayName, timeline, graphs, declarations, identity, choices);
+        return new CaptureView(document, choice.DisplayName, timeline, graphs, sources, declarations, identity, choices);
     }
 
     static bool IsGraphRoot(AuthoringDocumentSnapshot document) =>
@@ -124,7 +128,8 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
     }
 
     sealed class CaptureView(AuthoringDocumentSnapshot document, string label, TimelineData? timeline, GraphSource[] graphs,
-        AuthoringDocumentSnapshot[] declarations, PreviewQuickSource identity, PreviewQuickDocumentChoice[] choices) : IPreviewQuickCapture
+        IReadOnlyDictionary<string, GraphSource> sources, AuthoringDocumentSnapshot[] declarations, PreviewQuickSource identity,
+        PreviewQuickDocumentChoice[] choices) : IPreviewQuickCapture
     {
         public PreviewQuickSource Identity => identity;
         public string Label => label;
@@ -136,7 +141,7 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
         public IReadOnlyList<PreviewQuickSpawn> Spawns => [];
         public PreviewQuickDocumentChoice[] Documents() => choices;
         public PreviewQuickInputPlan[] InputPlans() => [];
-        public string GraphOwner(string graphId) => document.DocumentPath;
+        public string GraphOwner(string graphId) => sources[graphId].Owner.DocumentPath;
         public string TimelineOwner(string timelineId) => document.DocumentPath;
         public Task<IPreviewQuickCapture> CaptureSpawn(PreviewQuickSpawn spawn, CancellationToken cancellation) =>
             throw new NotSupportedException("作者路线预览没有项目对象生成。");
@@ -145,7 +150,7 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
         public TimelineData ReadTimeline(string timelineId) => StandalonePreview.ReadTimeline(document);
 
         StandaloneGraphCompiler CreateCompiler() => new(
-            graphs.ToDictionary(graph => graph.Document.AuthoringId, graph => graph.Document, StringComparer.Ordinal),
+            sources.ToDictionary(graph => graph.Key, graph => graph.Value.Document, StringComparer.Ordinal),
             declarations.ToDictionary(item => item.Identity, item => BtsmtlGraphVariableDeclarationsJson.Read(item.Root), StringComparer.Ordinal));
 
         public IPreviewQuickCompiledContent Compile()
@@ -154,23 +159,23 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
             {
                 GraphSource graph = graphs[0];
                 var execution = new Lazy<StandaloneGraphExecution>(() =>
-                    new(CreateCompiler().Compile(graph.Document, graph.Revision), TickRate));
+                    new(CreateCompiler().Compile(graph.Document, graph.Revision, identity.Revision), TickRate, GraphOwner));
                 return new CompiledContent([], (entry, end, cancellation) =>
                     execution.Value.Sample(((PreviewQuickGraphEntrypoint)entry).EntryId, end, cancellation));
             }
 
-            var sources = graphs.ToDictionary(graph => graph.Document.AuthoringId, graph =>
+            var timelineSources = graphs.ToDictionary(graph => graph.Document.AuthoringId, graph =>
                 (IReadOnlyList<TimelineContentDependency>)[new(TimelineGraphBinding.TreeDependencyIdentity(graph.Document.AuthoringId),
                     TimelineGraphBinding.TreeDependencyKind, graph.Path, graph.Revision)], StringComparer.Ordinal);
-            TimelineContentDiscoveryResult result = TimelineContentDiscovery.Discover(timeline!, TimelineContracts, new TimelineGraphSourceBindings(sources));
+            TimelineContentDiscoveryResult result = TimelineContentDiscovery.Discover(timeline!, TimelineContracts, new TimelineGraphSourceBindings(timelineSources));
             if (!result.IsValid)
                 throw new InvalidDataException(string.Join("\n", result.Errors));
             TimelineContentUnit content = result.Content;
             var timelineExecution = new Lazy<StandaloneTimelineExecution>(() =>
             {
                 var compiler = CreateCompiler();
-                var programs = graphs.Select(graph => compiler.Compile(graph.Document, graph.Revision)).ToArray();
-                return new(content, identity.Revision, programs, TickRate);
+                var programs = graphs.Select(graph => compiler.Compile(graph.Document, graph.Revision, identity.Revision)).ToArray();
+                return new(content, identity.Revision, programs, TickRate, GraphOwner);
             });
             return new CompiledContent([content], (_, end, cancellation) =>
                 new(end, new PreviewQuickGraphCompleted(timelineExecution.Value.Sample(end, cancellation))));
@@ -215,9 +220,13 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
     }
 
     static GraphSource ReadGraph(AuthoringDocumentSnapshot document, string file, JObject graph) =>
-        new(BtsmtlGraphDocumentJson.Read(graph), Path.Combine(document.DirectoryPath, file), document.FileRevision(file));
+        new(BtsmtlGraphDocumentJson.Read(graph), document, file);
 
-    sealed record GraphSource(BtsmtlGraphDocument Document, string Path, string Revision);
+    sealed record GraphSource(BtsmtlGraphDocument Document, AuthoringDocumentSnapshot Owner, string File)
+    {
+        public string Path => System.IO.Path.Combine(Owner.DirectoryPath, File);
+        public string Revision => Owner.FileRevision(File);
+    }
 
     sealed record CompiledContent(IReadOnlyList<TimelineContentUnit> Timelines,
         Func<PreviewQuickEntry, OrchestrationTime, CancellationToken, QuickPreviewGraphObservation> Execute)

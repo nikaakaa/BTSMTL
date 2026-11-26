@@ -119,8 +119,8 @@ public abstract record PreviewQuickGraphExecution;
 public sealed record PreviewQuickGraphCompleted(PreviewQuickGraphValueSeries[] Series) : PreviewQuickGraphExecution;
 public sealed record PreviewQuickGraphInProgress(PreviewQuickGraphValueSeries[] Series) : PreviewQuickGraphExecution;
 public sealed record PreviewQuickGraphFailed(string Error) : PreviewQuickGraphExecution;
-public sealed record PreviewQuickGraphValueSeries(string? ClipId, string GraphId, string NodeId, string PortId,
-    PreviewQuickGraphValue[] Samples);
+public sealed record PreviewQuickGraphValueSeries(string? ClipId, string DocumentPath, string GraphId, string NodeId,
+    string PortId, string InvocationPath, PreviewQuickGraphValue[] Samples);
 public sealed record PreviewQuickGraphValue(double Seconds, string Value);
 
 public sealed record PreviewQuickStatus(string JobId, string Stage, bool Completed, bool CancellationRequested,

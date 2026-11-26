@@ -45,12 +45,9 @@ sealed class StandaloneVariableNodeType(Type type, string displayName, CompileVa
 
     public IEnumerable<JObject> Fields(JObject source, BtsmtlGraphVariableDeclarations? owner)
     {
-        JObject ownerField = Metadata(m_Owner);
-        ownerField["choiceKind"] = null;
-        ownerField["choicesAvailability"] = null;
-        ownerField["choices"] = null;
+        JObject ownerField = StandaloneFieldDescription.Metadata(m_Owner);
 
-        JObject variableField = Metadata(m_Variable);
+        JObject variableField = StandaloneFieldDescription.Metadata(m_Variable);
         JArray choices = owner is null ? new() : new(owner.Variables
             .Where(variable => variable.Declaration.Scope == PipelineBlackboardVariableScope.Graph &&
                 valueType.SameType(variable.ValueType))
@@ -77,33 +74,37 @@ sealed class StandaloneVariableNodeType(Type type, string displayName, CompileVa
                 ? $"先在黑板添加 {CompileValueTypes.Id(valueType)} 类型的图作用域变量。" : null
         };
         variableField["choices"] = choices;
-        yield return StoredField(m_Owner, ownerField);
-        yield return StoredField(m_Variable, variableField);
-
-        JObject StoredField(GraphAuthoringMember member, JObject field)
-        {
-            string name = member.SerializedMemberPath.Single();
-            return new()
-            {
-                ["member"] = name, ["value"] = source[name], ["shape"] = null, ["fields"] = new JArray(field)
-            };
-        }
+        yield return StandaloneFieldDescription.Stored(source, m_Owner, ownerField);
+        yield return StandaloneFieldDescription.Stored(source, m_Variable, variableField);
     }
+}
 
-    static JObject Metadata(GraphAuthoringMember member) => new()
+static class StandaloneFieldDescription
+{
+    public static JObject Stored(JObject source, GraphAuthoringMember member, JObject field) =>
+        Stored(source, member.SerializedMemberPath.Single(), field);
+
+    public static JObject Stored(JObject source, string name, JObject field) =>
+        new() { ["member"] = name, ["value"] = source[name], ["shape"] = null, ["fields"] = new JArray(field) };
+
+    public static JObject Metadata(GraphAuthoringMember member) =>
+        Metadata(member.Metadata, member.SerializedMemberPath, member.ValueType);
+
+    public static JObject Metadata(GraphAuthoringFieldAttribute field, IReadOnlyList<string> path, Type valueType) => new()
     {
-        ["fieldId"] = member.Metadata.FieldId,
-        ["displayName"] = member.Metadata.DisplayName,
-        ["serializedMemberPath"] = new JArray(member.SerializedMemberPath),
-        ["type"] = member.ValueType.Name, ["clrType"] = member.ValueType.FullName,
-        ["valueKind"] = member.Metadata.ValueKind.ToString(),
-        ["authoringVisible"] = member.Metadata.AuthoringVisible,
-        ["readOnly"] = member.Metadata.ReadOnly, ["optional"] = member.Metadata.Optional,
-        ["pickerKind"] = member.Metadata.PickerKind, ["pickerOwnerField"] = member.Metadata.PickerOwnerField,
+        ["fieldId"] = field.FieldId,
+        ["displayName"] = field.DisplayName,
+        ["serializedMemberPath"] = new JArray(path),
+        ["type"] = valueType.Name, ["clrType"] = valueType.FullName,
+        ["valueKind"] = field.ValueKind.ToString(),
+        ["authoringVisible"] = field.AuthoringVisible,
+        ["readOnly"] = field.ReadOnly, ["optional"] = field.Optional,
+        ["pickerKind"] = field.PickerKind, ["pickerOwnerField"] = field.PickerOwnerField,
         ["resourceReference"] = null, ["objectSelection"] = null,
         ["visibleWhenField"] = null, ["visibleWhenValue"] = null, ["objectType"] = null,
         ["allowedValues"] = null, ["flowOutputList"] = false, ["selectedSubtype"] = null, ["subtypes"] = new JArray(),
-        ["choicesTarget"] = member.Metadata.PickerKind is null ? null : "value",
+        ["choicesTarget"] = field.PickerKind is null ? null : "value",
+        ["choiceKind"] = null, ["choicesAvailability"] = null, ["choices"] = null,
         ["graphTargets"] = new JArray(), ["references"] = new JArray()
     };
 }

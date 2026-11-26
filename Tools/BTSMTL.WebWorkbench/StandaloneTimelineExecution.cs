@@ -23,12 +23,14 @@ sealed class StandaloneTimelineExecution : ITimelineRuntimeDependencyResolver
     readonly OrchestrationPreparedStateLayout<Value> m_Layout;
     readonly int m_SourceId;
     readonly int m_TickRate;
+    readonly Func<string, string> m_GraphOwner;
 
     public StandaloneTimelineExecution(TimelineContentUnit content, string revision,
-        OrchestrationGraphContent<Value>[] graphs, int tickRate)
+        OrchestrationGraphContent<Value>[] graphs, int tickRate, Func<string, string> graphOwner)
     {
         m_Content = content;
         m_TickRate = tickRate;
+        m_GraphOwner = graphOwner;
         var texts = new[] { content.Identity, content.AuthoringId, content.Revision }
             .Concat(content.Clips.Select(clip => clip.AuthoringId))
             .Concat(content.Dependencies.Select(dependency => dependency.Identity));
@@ -81,7 +83,7 @@ sealed class StandaloneTimelineExecution : ITimelineRuntimeDependencyResolver
         for (int i = 0; i < observations.Length; i++)
         {
             var diagnostics = execution.Diagnostics(i);
-            var observation = new StandaloneGraphObservations(m_Graphs.Graphs.Span[i], m_Content);
+            var observation = new StandaloneGraphObservations(m_Graphs.Graphs.Span[i], m_GraphOwner, m_Content);
             observations[i] = observation;
             diagnostics.PrepareValueCapture();
             diagnostics.Observations = observation;

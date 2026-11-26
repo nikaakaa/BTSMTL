@@ -55,7 +55,7 @@ const description = object({
   source: nullable(source), note: text,
 });
 const graphValueSeries = object({
-  clipId: nullable(text), graphId: text, nodeId: text, portId: text,
+  clipId: nullable(text), documentPath: text, graphId: text, nodeId: text, portId: text, invocationPath: text,
   samples: array(object({ seconds: number, value: text })),
 });
 const graphExecution = (value: unknown, path = 'PreviewQuick.plan.graphExecution') => {

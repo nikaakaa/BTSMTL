@@ -25,6 +25,6 @@ sealed class StandaloneGraphCompiler
             new BtsmtlGraphVariableKinds(m_VariableOwner));
     }
 
-    public OrchestrationGraphContent<Float32OrchestrationValue> Compile(BtsmtlGraphDocument graph, string revision) =>
-        BtsmtlGraphDocumentCompiler.CompileFloat32InMemory(graph, revision, m_Views, m_VariableOwner);
+    public OrchestrationGraphContent<Float32OrchestrationValue> Compile(BtsmtlGraphDocument graph, string revision, string snapshotRevision) =>
+        BtsmtlGraphDocumentCompiler.CompileFloat32InMemory(graph, revision, snapshotRevision, m_Views, m_VariableOwner);
 }

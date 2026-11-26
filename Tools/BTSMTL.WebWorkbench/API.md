@@ -66,7 +66,7 @@
 
 宿主声明 `description.quickAuthoring` 时，快速预览的来源是作者 Timeline。此类请求使用 `scenePath: null` 并省略 `scenePublication`。回执中的 `source.revision` 标识本次采用的 Timeline、图引用和变量声明组成的作者快照，`source.sceneRevision` 为 `null`。`source.documents` 列出实际参与的作者文档以及各自的编辑修订和保存修订。
 
-内置宿主使用 BTSMTL Float32 编排运行时执行普通图入口、Timeline 的逻辑域和表现域。Timeline 两个执行域的容量由 `OrchestrationTimelinePreparedRoot.PrepareRuntimeCapacities` 统一计算，宿主提供数值方案和存储。`plan.graphExecution` 返回 `{kind:"completed",series}` 或 `{kind:"failed",error}`。普通图的可恢复入口在预览范围结束时仍运行，会返回 `{kind:"inProgress",series}`。结果通过 `series[].{clipId,graphId,nodeId,portId,samples}` 关联作者位置，其中 `samples[]` 为 `{seconds,value}`。普通图入口的 `clipId` 为 null，`sourceType` 为 `graphExecution`，`segments` 为空，`duration` 是最后执行时刻或达到的预览范围。样本按秒数递增，首个输出和其后发生变化的值入列，同一帧保留该端口最后一次求值结果。其他宿主可以省略 `graphExecution`。
+内置宿主使用 BTSMTL Float32 编排运行时执行普通图入口、Timeline 的逻辑域和表现域。Timeline 两个执行域的容量由 `OrchestrationTimelinePreparedRoot.PrepareRuntimeCapacities` 统一计算，宿主提供数值方案和存储。`plan.graphExecution` 返回 `{kind:"completed",series}` 或 `{kind:"failed",error}`。普通图的可恢复入口在预览范围结束时仍运行，会返回 `{kind:"inProgress",series}`。结果通过 `series[].{clipId,documentPath,graphId,nodeId,portId,invocationPath,samples}` 关联作者位置，其中 `samples[]` 为 `{seconds,value}`。普通图入口的 `clipId` 为 null，`sourceType` 为 `graphExecution`，`segments` 为空，`duration` 是最后执行时刻或达到的预览范围。样本按秒数递增，首个输出和其后发生变化的值入列，同一帧保留同一调用位置上该端口最后一次求值结果。 `documentPath` 指向端口的实际作者文档，`invocationPath` 区分同一子图的不同调用。其他宿主可以省略 `graphExecution`。
 
 快速路线由 BTSMTL `QuickPreviewService` 执行，当前协议为 `btsmtl.native-timeline-preview/4`。项目适配捕获选定作者入口，并提供同一内容的语义 IR、声明默认值、子图、Timeline 内容与状态键。BTSMTL 建立静态查询、读取输入日程、推导路线并发布通用条件操作；项目适配把结果写成其正式运行包。存在播放器时，公共服务随后复用或启动隐藏的快档 Player、载入该包并定位，不经 Editor Native 预览作业。未注册播放器或目录缺包时，作业仍以 ready 交付计划，player/frame/adoptedMode 保持 null，notes 说明画面不可用；不会为纯路线写画面包。
 
@@ -79,7 +79,7 @@
 | `POST /api/preview/quick/plans/{jobId}/retime` | `{requestId,sourceRevision,inputRevision,timelineId,clips:[{clipId,startRaw,endRaw,clipInRaw?}],seconds}`；用完整时间候选在内存改时并返回更新后的 plan；有播放器时同时定位，不保存作者文档。 |
 | `POST /api/preview/quick/plans/{jobId}/cancel` | 取消该作业并报告释放结果；请求已发不表示取消已完成。 |
 
-`root` 分为 `nativeDocument`、`webEditingView`、`authoringDocument`，均携带 `authoring{documentPath,savedRevision,entry}`；网页来源另带同一正式文档的 `editingView`。入口是 `graph{graphId,machine}`、`timeline{timelineId}` 或 `graphEntry{graphId,entryId}`，分别对应项目状态机连看、单独 Timeline 和独立宿主的普通图入口。目录条目使用 `isDefault` 声明默认入口。独立宿主创建文档时会在草稿回执的 `previewEntry` 中给出同型的默认入口，网页可在首次保存前直接使用。场景选择以 publication.path＋revision 精确关联 quickScenes，quick 使用其 SceneAsset 身份，真实档继续使用原正式场景包。
+`root` 分为 `nativeDocument`、`webEditingView`、`authoringDocument`，均携带 `authoring{documentPath,savedRevision,entry}`；网页来源另带同一正式文档的 `editingView`。入口是 `graph{graphId,machine}`、`timeline{timelineId}` 或 `graphEntry{graphId,entryId}`，分别对应项目状态机连看、单独 Timeline 和独立宿主的普通图入口。目录条目使用 `isDefault` 声明默认入口。独立宿主创建普通图和 Timeline 时在草稿回执的 `previewEntry` 中给出同型的默认入口，网页可在首次保存前直接使用。共享子图通过调用方执行。场景选择以 publication.path＋revision 精确关联 quickScenes，quick 使用其 SceneAsset 身份，真实档继续使用原正式场景包。
 
 `input.source` 为 `rootDefaults` 或 `documentInput{documentPath,savedRevision,inputId,schemeId}`，`input.revision` 与 `sourceRevision` 为 null 时按本次捕获的正式来源推导，非 null 时须匹配本次修订。输入 Timeline 的回调时刻、同刻冲突与非法节点由公共读取器处理；条件写入在 BTSMTL 处理，预览按键经项目的 `IPreviewInputKeyAdapter` 换成输入值和动作请求。API 的显式 `points/conditions` 覆盖须成对提供；网页只提交方案来源，不另造覆盖日程。
 
@@ -178,6 +178,8 @@
 作者库写入由跨进程文件锁串行（工作区根 `.transaction.lock`），Unity Editor 与 Host 同时保存时后到者等待，持锁超过 30 秒报错；引用、私有图与 Timeline 的新增删除应放在同一次 `editingView` 中提交。
 
 独立宿主的作者图投影可携带 `entryAuthoring`。其 `nodeType` 描述入口节点类型，普通图的 `addContract` 给出新增入口的默认执行合同，Timeline 图使用 `null` 表示固定入口。新增普通图入口时，网页在同一次编辑中写入 `EntryDeclarations`、对应节点及布局。预览继续按当前编辑视图里的声明选择入口。普通图的已选入口被移除后，快预览选择声明列表的首项。
+
+独立宿主的创建目录使用 `macro` 创建共享子图，文件继续保存在 `Graphs/<目录>/graph.json`，根数据声明 `m_ContentDomain = "macro"` 和 `Ownership = "Shared"`。调用节点的 `m_Subgraph` 引用被调用图的 `AuthoringId`。类型查询返回调用端口，节点字段查询返回可用共享目标及随引用保存的参数默认值，文档投影的 `relations` 声明可打开的目标文档。快预览从所选入口图或 Timeline 所用图出发，把传递引用的子图和变量声明纳入同一个作者快照。
 
 ## Live 生命周期、载入与控制
 

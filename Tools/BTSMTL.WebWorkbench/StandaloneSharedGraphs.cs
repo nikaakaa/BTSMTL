@@ -1,0 +1,53 @@
+using BTSMTL.Authoring.Graph;
+using BTSMTL.Authoring.Workspace;
+using BTSMTL.Compilation;
+
+namespace BTSMTL.WebWorkbench;
+
+sealed class StandaloneSharedGraphs(IReadOnlyList<AuthoringDocumentSnapshot> workspace)
+{
+    readonly Dictionary<string, AuthoringDocumentSnapshot> m_Owners = workspace
+        .Where(document => document.Kind == AuthoringDocumentKind.Graph && document.ContentDomain == "macro" &&
+            (string?)document.Root["Ownership"] == "Shared")
+        .ToDictionary(document => document.Identity, StringComparer.Ordinal);
+    readonly Dictionary<string, BtsmtlGraphDocument> m_Graphs = new(StringComparer.Ordinal);
+    readonly Dictionary<string, GraphNodePort[]> m_Ports = new(StringComparer.Ordinal);
+
+    public IEnumerable<AuthoringDocumentSnapshot> Documents => m_Owners.Values;
+
+    public AuthoringDocumentSnapshot? Owner(string? id) => id is null ? null : m_Owners.GetValueOrDefault(id);
+
+    public IReadOnlyList<GraphNodePort>? CallPorts(string? id)
+    {
+        if (Owner(id) is not { } owner)
+            return null;
+        if (!m_Ports.TryGetValue(owner.Identity, out var ports))
+        {
+            ports = BtsmtlGraphDocumentJson.ReadMacroParameters(owner.Root, GraphAuthoringPortDirection.Input)
+                .Concat(BtsmtlGraphDocumentJson.ReadMacroParameters(owner.Root, GraphAuthoringPortDirection.Output)).ToArray();
+            m_Ports.Add(owner.Identity, ports);
+        }
+        return ports;
+    }
+
+    public BtsmtlGraphDocument Read(AuthoringDocumentSnapshot owner)
+    {
+        if (!m_Graphs.TryGetValue(owner.Identity, out var graph))
+            m_Graphs.Add(owner.Identity, graph = BtsmtlGraphDocumentJson.Read(owner.Root));
+        return graph;
+    }
+
+    public IEnumerable<AuthoringDocumentSnapshot> Closure(IEnumerable<BtsmtlGraphDocument> roots)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<BtsmtlGraphDocument>(roots);
+        while (pending.TryPop(out var graph))
+            foreach (BtsmtlGraphDocumentNode node in graph.Nodes)
+                if (BtsmtlGraphDocumentViews.MacroNodeRole(node.TypeName) == CompileNodeRole.MacroCall &&
+                    Owner(node.CalleeId) is { } callee && seen.Add(callee.Identity))
+                {
+                    yield return callee;
+                    pending.Push(Read(callee));
+                }
+    }
+}

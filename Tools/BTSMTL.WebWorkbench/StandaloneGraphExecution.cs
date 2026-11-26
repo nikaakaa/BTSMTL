@@ -20,10 +20,12 @@ sealed class StandaloneGraphExecution
     readonly Dictionary<string, OrchestrationExecutionEntry> m_Entries;
     readonly int m_ContentId;
     readonly int m_TickRate;
+    readonly Func<string, string> m_GraphOwner;
 
-    public StandaloneGraphExecution(OrchestrationGraphContent<Value> graph, int tickRate)
+    public StandaloneGraphExecution(OrchestrationGraphContent<Value> graph, int tickRate, Func<string, string> graphOwner)
     {
         m_TickRate = tickRate;
+        m_GraphOwner = graphOwner;
         FrozenOrchestrationIdentities identities = FrozenOrchestrationIdentities.Prepare([graph.Identities], []);
         m_ContentId = identities.Table.Bind(graph.Identity.Source.GraphId);
         var prepared = OrchestrationGraphPreparation<Value, Numerics>.Prepare(identities,
@@ -66,7 +68,7 @@ sealed class StandaloneGraphExecution
             ParentTimelineOperationIndex = -1,
             Generation = generation
         }, m_Program.Parameters.DefaultValues.Span);
-        var observed = new StandaloneGraphObservations(m_Graph);
+        var observed = new StandaloneGraphObservations(m_Graph, m_GraphOwner);
         var diagnostics = new OrchestrationWorkbenchDiagnosticStorage<Value>(m_Program, m_Graph.Source, m_StateLayout.FrameCapacity)
         {
             Observations = observed
