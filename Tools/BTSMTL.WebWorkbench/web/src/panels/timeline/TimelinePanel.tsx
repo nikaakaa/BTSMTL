@@ -1222,11 +1222,11 @@ function Rows({ elements, rows, collapsed, toggle, toggleCurves, enter, frameAll
       <BoxedContext.Provider value={boxed}>
       <GroupMoveContext.Provider value={groupMove}>
       <div style={{ height: offsets[first] }} />
-      {rows.slice(first, last).map((row, offset) => {
-        const nest = nesting[first + offset];
-        const line = rowLine(row, nest);
-        return inside[first + offset] ? <div key={row.id} className={styles.inside}>{line}</div> : line;
-      })}
+      {rows.slice(first, last).map((row, offset) => (
+        <div key={row.id} className={styles.row} data-inside={inside[first + offset] || undefined}>
+          {rowLine(row, nesting[first + offset])}
+        </div>
+      ))}
       <div style={{ height: total - offsets[last] }} />
       </GroupMoveContext.Provider>
       </BoxedContext.Provider>
@@ -1242,21 +1242,21 @@ function Rows({ elements, rows, collapsed, toggle, toggleCurves, enter, frameAll
 
   function rowLine(row: Row, nest: Nest | undefined) {
     switch (row.kind) {
-      case 'instance': return <InstanceLine key={row.id} row={row} nest={nest} open={!collapsedSet.has(row.id)} toggle={toggle} />;
+      case 'instance': return <InstanceLine row={row} nest={nest} open={!collapsedSet.has(row.id)} toggle={toggle} />;
       case 'actor':
-        return <Line key={row.id} id={row.id} nest={nest} laneClass={styles.groupLane} headClass={styles.groupHead} head={
+        return <Line id={row.id} nest={nest} laneClass={styles.groupLane} headClass={styles.groupHead} head={
           <GroupToggle open={!collapsedSet.has(row.id)} onToggle={() => toggle(row.id)} name={row.actor} meta="执行角色" />} />;
-      case 'group': return <GroupLine key={row.id} elements={elements} row={row} nest={nest} open={!collapsedSet.has(row.id)} toggle={toggle} enter={enter} />;
-      case 'track': return <TrackLine key={row.id} elements={elements} row={row} nest={nest} toggleCurves={toggleCurves} />;
+      case 'group': return <GroupLine elements={elements} row={row} nest={nest} open={!collapsedSet.has(row.id)} toggle={toggle} enter={enter} />;
+      case 'track': return <TrackLine elements={elements} row={row} nest={nest} toggleCurves={toggleCurves} />;
       case 'inputGroup':
-        return <InputGroupLine key={row.id} nest={nest} open={!collapsedSet.has(row.id)} toggle={toggle} roots={inputRoots} />;
-      case 'inputTrack': return <InputTrackLine key={row.id} row={row} nest={nest} />;
-      case 'firstInput': return <FirstInputLine key={row.id} nest={nest} elements={elements} />;
-      case 'curves': return <CurveGroupLine key={row.id} nest={nest} open={!collapsedSet.has(row.id)} toggle={toggle} />;
-      case 'curve': return <CurveLine key={row.id} row={row} nest={nest} />;
+        return <InputGroupLine nest={nest} open={!collapsedSet.has(row.id)} toggle={toggle} roots={inputRoots} />;
+      case 'inputTrack': return <InputTrackLine row={row} nest={nest} />;
+      case 'firstInput': return <FirstInputLine nest={nest} elements={elements} />;
+      case 'curves': return <CurveGroupLine nest={nest} open={!collapsedSet.has(row.id)} toggle={toggle} />;
+      case 'curve': return <CurveLine row={row} nest={nest} />;
       case 'receivedGroup':
-        return <ReceivedGroupLine key={row.id} id={row.id} nest={nest} received={row.received} open={!collapsedSet.has(row.id)} toggle={toggle} />;
-      case 'received': return <ReceivedLine key={row.id} row={row} nest={nest} />;
+        return <ReceivedGroupLine id={row.id} nest={nest} received={row.received} open={!collapsedSet.has(row.id)} toggle={toggle} />;
+      case 'received': return <ReceivedLine row={row} nest={nest} />;
     }
   }
 }

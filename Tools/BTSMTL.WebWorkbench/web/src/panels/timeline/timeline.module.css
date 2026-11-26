@@ -1281,21 +1281,21 @@ svg.clipCurves:focus {
   pointer-events: none;
 }
 
-/* 对象分组内的行：轨道头再缩进 15 像素，缩进处露出对象分组底色 */
-.inside {
+.row {
   display: contents;
 }
 
-.inside .line {
+/* 对象分组内的行：轨道头再缩进 15 像素，缩进处露出对象分组底色 */
+.row[data-inside] .line {
   background: linear-gradient(90deg, transparent 15px, var(--tl-group) 15px 30px, transparent 30px);
 }
 
-.inside .line[data-nest='child'], .inside .line[data-nest='last'] {
+.row[data-inside] .line[data-nest='child'], .row[data-inside] .line[data-nest='last'] {
   background: linear-gradient(90deg, transparent 15px, var(--tl-group) 15px calc(var(--sidebar) - 2px),
     transparent calc(var(--sidebar) - 2px) var(--sidebar), var(--tl-group-track) var(--sidebar));
 }
 
-.inside .line .head {
+.row[data-inside] .line .head {
   padding-left: 30px;
 }
 
