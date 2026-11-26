@@ -1,6 +1,35 @@
 {
   "m_ContentDomain": "graph-variables",
   "m_OwnerId": "example-graph-variables",
-  "m_Revision": "1",
-  "m_Variables": []
+  "m_Revision": "2",
+  "m_Variables": [
+    {
+      "m_Declaration": {
+        "m_VariableId": "example-branch-result",
+        "m_Scope": 0,
+        "m_Lifetime": 6,
+        "m_Category": null,
+        "m_InputBinding": null
+      },
+      "m_Name": "分支结果",
+      "m_TypeId": "bool",
+      "m_DefaultValue": false,
+      "m_IsPublic": false,
+      "m_DeclarationOrder": 0
+    },
+    {
+      "m_Declaration": {
+        "m_VariableId": "example-other-result",
+        "m_Scope": 0,
+        "m_Lifetime": 6,
+        "m_Category": null,
+        "m_InputBinding": null
+      },
+      "m_Name": "对照结果",
+      "m_TypeId": "bool",
+      "m_DefaultValue": false,
+      "m_IsPublic": false,
+      "m_DeclarationOrder": 1
+    }
+  ]
 }

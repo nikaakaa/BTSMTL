@@ -125,8 +125,9 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         IReadOnlyList<AuthoringDocumentSnapshot> captured = await Documents.Capture(input.EditingView);
         AuthoringDocumentSnapshot document = FindDocument(captured, path);
         JObject? layout = document.Files.ContainsKey("layout.json") ? document.Read("layout.json") : null;
+        BtsmtlGraphVariableKinds variableKinds = VariableKinds(captured);
         AuthoringGraphProjection[] graphs = GraphFiles(document.Kind, document.Files.Keys)
-            .Select(file => ProjectGraph(document, file, layout)).ToArray();
+            .Select(file => ProjectGraph(document, file, layout, variableKinds)).ToArray();
         SkillAuthoringFile[] files = document.Files.OrderBy(file => file.Key, StringComparer.Ordinal)
             .Select(file => new SkillAuthoringFile(file.Key, file.Value)).ToArray();
         var source = new SkillAuthoringSnapshot(document.DocumentPath, document.Revision, files, files,
@@ -143,14 +144,19 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
     public Task<AuthoringQueryResult> Types(string path, string? search, SkillAuthoringPageQuery input)
     {
         AuthoringQueryPage.Require(input.Offset, input.Limit);
-        var nodes = BtsmtlNativeValueNodeCatalog.All.Select(node => (Name: node.NodeTypeName, Kind: node.Kind, ClrType: (string?)null))
-            .Concat(s_FlowNodes.Select(type => (Name: type.Name, Kind: "flow", ClrType: type.FullName)))
-            .Where(node => search is null || node.Name.Contains(search, StringComparison.OrdinalIgnoreCase))
+        var nodes = BtsmtlNativeValueNodeCatalog.All.Select(node => (Name: node.NodeTypeName, Label: node.NodeTypeName,
+                Kind: node.Kind, ClrType: (string?)null, Category: "数值"))
+            .Concat(s_FlowNodes.Select(type => (Name: type.Name, Label: type.Name, Kind: "flow",
+                ClrType: type.FullName, Category: "流程")))
+            .Concat(StandaloneVariableNodeType.All.Select(item => (Name: item.Key, Label: item.Value.DisplayName,
+                Kind: "flow", ClrType: item.Value.Type.FullName, Category: "变量")))
+            .Where(node => search is null || node.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                node.Label.Contains(search, StringComparison.OrdinalIgnoreCase))
             .Select(node => new JObject
             {
-                ["type"] = node.Name, ["displayName"] = node.Name, ["clrType"] = node.ClrType,
+                ["type"] = node.Name, ["displayName"] = node.Label, ["clrType"] = node.ClrType,
                 ["kind"] = node.Kind, ["family"] = "flow", ["hidden"] = false,
-                ["category"] = node.ClrType is null ? "数值" : "流程", ["timelineDomains"] = null
+                ["category"] = node.Category, ["timelineDomains"] = null
             });
         return Task.FromResult(new AuthoringQueryResult(AuthoringQueryPage.Slice(nodes, input.Offset, input.Limit)));
     }
@@ -249,27 +255,47 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
     public async Task<AuthoringQueryResult> Fields(string path, SkillAuthoringNodeQuery input)
     {
         AuthoringQueryPage.Require(input.Offset, input.Limit);
-        JObject node = await ReadNode(path, input);
-        _ = NodePorts((string)node["type"]!);
-        return new(AuthoringQueryPage.Slice([], input.Offset, input.Limit));
+        var (node, ownerId, captured) = await ReadNode(path, input);
+        IEnumerable<JObject> fields = StandaloneVariableNodeType.All.TryGetValue((string)node["type"]!, out var variable)
+            ? variable.Fields(node, ReadVariables(captured, ownerId)) : [];
+        return new(AuthoringQueryPage.Slice(fields, input.Offset, input.Limit));
     }
 
     public async Task<AuthoringQueryResult> Ports(string path, SkillAuthoringNodeQuery input)
     {
         AuthoringQueryPage.Require(input.Offset, input.Limit);
-        JObject node = await ReadNode(path, input);
-        return new(AuthoringQueryPage.Slice(DescribePorts(NodePorts((string)node["type"]!),
+        var (node, _, captured) = await ReadNode(path, input);
+        return new(AuthoringQueryPage.Slice(DescribePorts(NodePorts((string)node["type"]!, node, VariableKinds(captured)),
             (JObject)node["_inputPortValues"]!), input.Offset, input.Limit));
     }
 
-    async Task<JObject> ReadNode(string path, SkillAuthoringNodeQuery input)
+    async Task<(JObject Node, string OwnerId, IReadOnlyList<AuthoringDocumentSnapshot> Documents)> ReadNode(
+        string path, SkillAuthoringNodeQuery input)
     {
-        AuthoringDocumentSnapshot document = FindDocument(await Documents.Capture(input.EditingView), path);
+        IReadOnlyList<AuthoringDocumentSnapshot> captured = await Documents.Capture(input.EditingView);
+        AuthoringDocumentSnapshot document = FindDocument(captured, path);
         string pathToGraph = document.Kind == AuthoringDocumentKind.Graph ? document.Kind.RootFile : $"graphs/{input.GraphId}.json";
         BtsmtlGraphDocument graph = BtsmtlGraphDocumentJson.Read(document.Read(pathToGraph));
         if (graph.AuthoringId != input.GraphId)
             throw new ArgumentException($"图 {input.GraphId} 不属于文档 {path}。");
-        return graph.Node(input.NodeId).Json();
+        return (graph.Node(input.NodeId).Json(), graph.VariableOwnerId, captured);
+    }
+
+    static BtsmtlGraphVariableDeclarations? ReadVariables(IReadOnlyList<AuthoringDocumentSnapshot> captured, string ownerId)
+    {
+        var document = captured.FirstOrDefault(item => item.Kind == AuthoringDocumentKind.Variables && item.Identity == ownerId);
+        return document is null ? null : BtsmtlGraphVariableDeclarationsJson.Read(document.Root);
+    }
+
+    static BtsmtlGraphVariableKinds VariableKinds(IReadOnlyList<AuthoringDocumentSnapshot> captured)
+    {
+        var owners = new Dictionary<string, BtsmtlGraphVariableDeclarations?>(StringComparer.Ordinal);
+        return new(ownerId =>
+        {
+            if (!owners.TryGetValue(ownerId, out var owner))
+                owners.Add(ownerId, owner = ReadVariables(captured, ownerId));
+            return owner;
+        });
     }
 
     static AuthoringDocumentSnapshot FindDocument(IEnumerable<AuthoringDocumentSnapshot> documents, string path) =>
@@ -280,7 +306,8 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         kind == AuthoringDocumentKind.Graph ? [kind.RootFile] : kind == AuthoringDocumentKind.Timeline
             ? files.Where(file => file.StartsWith("graphs/", StringComparison.Ordinal) && file.EndsWith(".json", StringComparison.Ordinal)) : [];
 
-    static AuthoringGraphProjection ProjectGraph(AuthoringDocumentSnapshot document, string file, JObject? layout)
+    static AuthoringGraphProjection ProjectGraph(AuthoringDocumentSnapshot document, string file, JObject? layout,
+        BtsmtlGraphVariableKinds variableKinds)
     {
         JObject stored = document.Read(file);
         BtsmtlGraphDocument graph = BtsmtlGraphDocumentJson.Read(stored);
@@ -298,23 +325,36 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             string id = (string)node["UID"]!;
             string type = (string)node["type"]!;
             JToken? position = positions?[id]?["position"];
-            return new(id, (string?)node["_name"] ?? type, type, route,
+            string name = (string?)node["_name"] ??
+                (StandaloneVariableNodeType.All.TryGetValue(type, out var variable) ? variable.DisplayName : type);
+            return new(id, name, type, route,
                 position is null ? null : new((double)position["x"]!, (double)position["y"]!), node.Path);
-        }, node => NodePorts((string)node["type"]!).Select(port => new AuthoringGraphPort((string)node["UID"]!,
-            port.Id, port.DisplayName, port.IsInput ? "input" : "output", port.IsFlow, PortType(port), route)),
+        }, node => NodePorts((string)node["type"]!, node, variableKinds).Select(port => new AuthoringGraphPort((string)node["UID"]!,
+            port.Id, port.DisplayName, port.IsInput ? "input" : "output", port.IsFlow, PortType(port), route,
+            port.ObjectKind?.Id, port.ObjectKind?.DisplayName, AcceptedObjectKinds(port))),
             token => token.Path);
         return projection.Complete();
     }
 
-    static IReadOnlyList<GraphNodePort> NodePorts(string type)
+    static IReadOnlyList<GraphNodePort> NodePorts(string type, JObject source, BtsmtlGraphVariableKinds? variables = null)
     {
         if (BtsmtlNativeValueNodeCatalog.TryGet(type, out BtsmtlNativeValueNodeDefinition definition))
             return definition.Ports;
-        return GraphNodePortShapes.Of(Activator.CreateInstance(CoreFlowType(type))!);
+        return GraphNodePortShapes.Of(FlowDefinition(type, source), variables: variables);
     }
 
-    internal static Type CoreFlowType(string type) => s_FlowNodes.FirstOrDefault(candidate => candidate.Name == type)
-        ?? throw new ArgumentException($"独立工作区的节点目录未声明类型 {type}。");
+    internal static object FlowDefinition(string type, JObject source)
+    {
+        if (StandaloneVariableNodeType.All.TryGetValue(type, out var variable))
+            return variable.Create(source);
+        Type flow = s_FlowNodes.FirstOrDefault(candidate => candidate.Name == type)
+            ?? throw new ArgumentException($"独立工作区的节点目录未声明类型 {type}。");
+        return Activator.CreateInstance(flow)!;
+    }
+
+    static string[]? AcceptedObjectKinds(GraphNodePort port) => port is { IsInput: true, ObjectKind: { } target }
+        ? OrchestrationObjectKinds.All.Where(kind => kind.IsAssignableTo(target)).Select(kind => kind.Id).ToArray()
+        : null;
 
     static string PortType(GraphNodePort port) => port.IsFlow ? "Flow" :
         CompileValueTypes.ClrType(CompileValueTypes.FromId(port.ValueTypeId)).Name;
@@ -325,6 +365,8 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         ["port"] = new JObject
         {
             ["ID"] = port.Id, ["name"] = port.DisplayName, ["type"] = PortType(port),
+            ["objectKind"] = port.ObjectKind?.Id, ["objectKindName"] = port.ObjectKind?.DisplayName,
+            ["acceptedObjectKinds"] = AcceptedObjectKinds(port) is { } kinds ? new JArray(kinds) : null,
             ["serializedValue"] = port.IsInput && !port.IsFlow ? inputs[port.Id] : null
         }
     });
@@ -333,8 +375,10 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
     {
         AuthoringQueryPage.Require(offset, limit);
         JObject configuration = edited is { } value ? AuthoringJsonText.Parse(value.GetRawText()) : new();
+        if (StandaloneVariableNodeType.All.TryGetValue(type, out var variable))
+            variable.Initialize(configuration);
         IReadOnlyList<GraphNodePort> ports = s_TimelineTypes.Any(value => value.FullName == type || value.Name == type)
-            ? [] : NodePorts(type);
+            ? [] : NodePorts(type, configuration);
         if (configuration["_inputPortValues"] is not JObject inputs)
             configuration["_inputPortValues"] = inputs = new JObject();
         foreach (GraphNodePort port in ports.Where(port => port.IsInput && !port.IsFlow))

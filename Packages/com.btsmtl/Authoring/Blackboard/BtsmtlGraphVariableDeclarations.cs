@@ -80,7 +80,7 @@ namespace BTSMTL.Graphs
             m_Variables = variables ?? throw new ArgumentNullException(nameof(variables));
 
         public OrchestrationObjectKind VariableObjectKind(string ownerId, string variableId) =>
-            string.IsNullOrEmpty(ownerId) ? null : m_Variables(ownerId).Variables
+            string.IsNullOrEmpty(ownerId) ? null : m_Variables(ownerId)?.Variables
                 .FirstOrDefault(variable => variable.VariableId == variableId)?.ObjectKind;
     }
 

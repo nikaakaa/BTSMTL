@@ -24,7 +24,7 @@ sealed class StandaloneGraphCompiler(IReadOnlyDictionary<string, BtsmtlGraphDocu
             [variables]);
         var views = new BtsmtlGraphDocumentViews(id => graphs.TryGetValue(id, out var document)
             ? document : throw new InvalidDataException($"找不到 Timeline 图文档「{id}」。"),
-            (_, node) => Activator.CreateInstance(StandaloneAuthoring.CoreFlowType(node.TypeName)),
+            (_, node) => StandaloneAuthoring.FlowDefinition(node.TypeName, node.Json()),
             (node, definition) => new GraphNodeFields(
                 new BtsmtlGraphJsonFields(node.Json(), definition.GetType(), (token, type) => token.ToObject(type)), null),
             fields => throw new InvalidDataException($"独立宿主未注册领域节点 {fields.NodeType.Name}。"),

@@ -1,6 +1,6 @@
 {
   "AuthoringId": "example-timeline-body",
-  "ContentRevision": "2",
+  "ContentRevision": "3",
   "name": "片段默认图",
   "Role": "TimelineBody",
   "m_ContentDomain": "graph",
@@ -36,9 +36,9 @@
       "_inputPortValues": {},
       "outConnections": [
         {
-          "UID": "entry-to-branch",
+          "UID": "entry-to-set-result",
           "sourcePortID": "Output",
-          "targetNode": "branch",
+          "targetNode": "set-result",
           "targetPortID": "In"
         }
       ]
@@ -53,7 +53,41 @@
       },
       "outConnections": [
         {
-          "UID": "compare-to-branch",
+          "UID": "compare-to-set-result",
+          "sourcePortID": "Value",
+          "targetNode": "set-result",
+          "targetPortID": "Value"
+        }
+      ]
+    },
+    {
+      "UID": "set-result",
+      "type": "BtsmtlVariableSetFlowNode<Boolean>",
+      "_name": "写入比较结果",
+      "m_OwnerId": "example-graph-variables",
+      "m_VariableId": "example-branch-result",
+      "_inputPortValues": {
+        "Value": false
+      },
+      "outConnections": [
+        {
+          "UID": "set-result-to-branch",
+          "sourcePortID": "Out",
+          "targetNode": "branch",
+          "targetPortID": "In"
+        }
+      ]
+    },
+    {
+      "UID": "read-result",
+      "type": "BtsmtlVariableGetFlowNode<Boolean>",
+      "_name": "读取分支结果",
+      "m_OwnerId": "example-graph-variables",
+      "m_VariableId": "example-branch-result",
+      "_inputPortValues": {},
+      "outConnections": [
+        {
+          "UID": "read-result-to-branch",
           "sourcePortID": "Value",
           "targetNode": "branch",
           "targetPortID": "Condition"
@@ -105,9 +139,21 @@
           "y": 155
         }
       },
+      "set-result": {
+        "position": {
+          "x": 275,
+          "y": 0
+        }
+      },
+      "read-result": {
+        "position": {
+          "x": 275,
+          "y": 155
+        }
+      },
       "branch": {
         "position": {
-          "x": 340,
+          "x": 550,
           "y": 0
         }
       },

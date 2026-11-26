@@ -13,9 +13,7 @@ import { parseSkillJson } from './skillJson';
 import { consoleActions } from './store';
 
 export function graphVariableOwner(graphId: string): string | null {
-  const graph = get().documentGraphs!.find(graph => graph.id === graphId)!;
-  if (graph.role === null) return graph.variableOwnerId;
-  return graph.role === 'StateMachine' ? null : graphId;
+  return get().documentGraphs!.find(graph => graph.id === graphId)!.variableOwnerId;
 }
 
 const variableDocument = (state: AuthoringState, ownerId: string) => Object.entries(state.documents)
