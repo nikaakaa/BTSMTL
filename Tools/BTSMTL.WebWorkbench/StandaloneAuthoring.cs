@@ -152,7 +152,8 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         AuthoringQueryPage.Require(input.Offset, input.Limit);
         var nodes = BtsmtlNativeValueNodeCatalog.All.Select(node => (Name: node.NodeTypeName, Label: node.NodeTypeName,
                 Kind: node.Kind, ClrType: (string?)null, Category: "数值"))
-            .Concat(s_FlowNodes.Select(type => (Name: type.Name, Label: type.Name, Kind: "flow",
+            .Concat(s_FlowNodes.Where(type => type != typeof(BtsmtlEntryFlowNode))
+                .Select(type => (Name: type.Name, Label: type.Name, Kind: "flow",
                 ClrType: type.FullName, Category: "流程")))
             .Concat(StandaloneVariableNodeType.All.Select(item => (Name: item.Key, Label: item.Value.DisplayName,
                 Kind: "flow", ClrType: item.Value.Type.FullName, Category: "变量")))
@@ -243,10 +244,8 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         {
             ["AuthoringId"] = id, ["ContentRevision"] = Guid.NewGuid().ToString("N"), ["name"] = name,
             ["m_ContentDomain"] = "graph", ["Domains"] = new JArray(), ["VariableOwnerId"] = id,
-            ["EntryDeclarations"] = new JArray(entries.Select(entry => new JObject
-            {
-                ["m_EntryId"] = entry.Hook, ["m_NodeId"] = entry.Id, ["m_Contract"] = (int)OrchestrationExecutionContract.Complete
-            })),
+            ["EntryDeclarations"] = BtsmtlGraphDocumentJson.WriteEntries(entries.Select(entry =>
+                new BtsmtlGraphEntryDeclaration(entry.Hook, entry.Id, OrchestrationExecutionContract.Complete))),
             ["layout"] = new JObject(),
             ["allNodes"] = new JArray(entries.Select(entry => new JObject
             {
@@ -323,7 +322,9 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         {
             Owner = document.DocumentPath, OwnerName = (string)(document.Root[document.Kind == AuthoringDocumentKind.Timeline ? "m_Name" : "name"])!, File = file,
             AuthoringPath = route, ContentDomain = graph.ContentDomain, Domains = graph.Domains.ToArray(),
-            VariableOwnerId = graph.VariableOwnerId
+            VariableOwnerId = graph.VariableOwnerId,
+            EntryAuthoring = graph.IsMacro ? null : new(nameof(BtsmtlEntryFlowNode),
+                document.Kind == AuthoringDocumentKind.Graph ? (int)OrchestrationExecutionContract.Complete : null)
         };
         JToken? positions = (file == document.Kind.RootFile ? stored["layout"] : layout?[graph.AuthoringId])?["allNodes"];
         projection.AddFlow((JArray)stored["allNodes"]!, node =>

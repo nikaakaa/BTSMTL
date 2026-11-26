@@ -1,5 +1,5 @@
 // 节点图画布编辑：节点、连线、分组、复制粘贴与组合步骤，经作者文档原地编辑并进入撤销。
-import type { GraphReferenceTarget, GraphTemplate, AuthoringElements, StorageShape } from '../api/authoring';
+import type { GraphReferenceTarget, GraphTemplate, AuthoringElements, GraphEntryAuthoring, StorageShape } from '../api/authoring';
 import type { VariableDeclarationChanges } from '../api/variables';
 import {
   authoringActions, createGraph, currentDocument, dropOrphans, get, graphLayoutKey, graphLayoutPath, graphPath, isDocumentGraph,
@@ -8,9 +8,10 @@ import {
 import { editVariable } from './authoringVariables';
 import {
   connectionId, connectionSourcePort, connectionTarget, connectionTargetPort, connectionsOf, copyNode, createNode, createPortConnection, createTransition, findConnection,
-  emptyLayout, findNode, layoutNodesOf, nodeId, nodeType, nodesOf, outputPortId, payloadKey, replaceConnections, replaceNodes, retarget, transitionPayload,
+  declareGraphEntry, emptyLayout, findNode, graphEntriesOf, layoutNodesOf, nodeId, nodeType, nodesOf, outputPortId,
+  payloadKey, removeGraphEntries, replaceConnections, replaceNodes, retarget, transitionPayload,
 } from './graphDocument';
-import { JsonFloat, cloneJson, numberOf, parseSkillJson, setIn, type JsonObject, type JsonValue } from './skillJson';
+import { JsonFloat, cloneJson, numberOf, setIn, type JsonObject, type JsonValue } from './skillJson';
 
 // 节点身份为 32 位十六进制，连线身份为带连字符的 UUID，与现有文件一致。
 const nodeUid = () => crypto.randomUUID().replaceAll('-', '');
@@ -98,6 +99,18 @@ const positionValue = (graphId: string, position: { x: number; y: number }): Jso
   ({ comments: null, ...(isDocumentGraph(graphId) ? { isBreakpoint: false } : {}),
     position: { x: new JsonFloat(Math.round(position.x)), y: new JsonFloat(Math.round(position.y)) } });
 
+function editGraphWithLayout(graphId: string, updateGraph: (document: JsonValue) => void, updateLayout: (document: JsonValue) => void) {
+  const path = graphPath(graphId);
+  const layoutPath = graphLayoutPath(graphId);
+  authoringActions.edit(path, document => {
+    updateGraph(document);
+    if (layoutPath === path) updateLayout(document);
+  });
+  if (layoutPath !== path) authoringActions.edit(layoutPath, updateLayout);
+}
+
+export interface NewGraphEntry { entryId: string; contract: number }
+
 export interface GroupRect { x: number; y: number; width: number; height: number }
 
 const rectValue = (rect: GroupRect): JsonObject => ({
@@ -156,31 +169,45 @@ export const graphAuthoring = {
     return createGraph(elements, { role, ownership, name, context });
   },
   // 按类型描述新建节点：配置取描述的默认配置，端口取描述结果。
-  addNode(graphId: string, type: string, configuration: JsonObject, ports: AddedPort[], position: { x: number; y: number }): string {
+  addNode(graphId: string, type: string, configuration: JsonObject, ports: AddedPort[], position: { x: number; y: number },
+    entry?: NewGraphEntry): string {
+    const declaration = entry === undefined ? undefined : { entryId: entry.entryId.trim(), contract: entry.contract };
+    if (declaration !== undefined) {
+      if (declaration.entryId.length === 0) throw new Error('请填写图入口标识。');
+      const entries = graphEntriesOf(currentDocument(graphPath(graphId))!);
+      if (entries.some(item => item.entryId === declaration.entryId))
+        throw new Error(`图入口「${declaration.entryId}」已存在。`);
+    }
     const uid = nodeUid();
-    authoringActions.edit(graphPath(graphId), document => {
-      nodesOf(document).push(createNode(configuration, uid, type));
-    });
-    authoringActions.edit(graphLayoutPath(graphId), document => { layoutNodes(document, graphId)[uid] = positionValue(graphId, position); });
+    editGraphWithLayout(graphId, document => {
+      nodesOf(document).push(createNode(configuration, uid, type, declaration?.entryId));
+      if (declaration !== undefined) declareGraphEntry(document, declaration.entryId, uid, declaration.contract);
+    }, document => { layoutNodes(document, graphId)[uid] = positionValue(graphId, position); });
     setDocument({ addedPorts: { ...get().addedPorts, [uid]: ports } });
     return uid;
   },
 
   // 删除节点及所有指向它们的连线与布局；它们专属的状态体、条件图、状态机与 Timeline 不再被引用时一并删除。
-  deleteNodes(graphId: string, nodeIds: string[]) {
+  deleteNodes(graphId: string, nodeIds: string[], entryAuthoring: GraphEntryAuthoring | null): string[] {
     const removed = new Set(nodeIds);
     const source = currentDocument(graphPath(graphId));
+    const entries = entryAuthoring === null ? [] : graphEntriesOf(source!);
+    const protectedEntries = entryAuthoring?.addContract === null ? entries
+      : entries.every(entry => removed.has(entry.nodeId)) ? entries.slice(0, 1) : [];
+    const retained = protectedEntries.filter(entry => removed.delete(entry.nodeId)).map(entry => entry.nodeId);
+    if (removed.size === 0) return retained;
     const seeds = source ? nodesOf(source).flatMap(node => removed.has(nodeId(node)) ? referencedFiles(node)
       : connectionsOf(node).filter(connection => removed.has(connectionTarget(connection))).flatMap(referencedFiles)) : [];
-    authoringActions.edit(graphPath(graphId), document => {
+    editGraphWithLayout(graphId, document => {
       replaceNodes(document, nodesOf(document).filter(node => !removed.has(nodeId(node))));
       for (const node of nodesOf(document)) replaceConnections(node, connectionsOf(node).filter(connection => !removed.has(connectionTarget(connection))));
-    });
-    authoringActions.edit(graphLayoutPath(graphId), document => {
+      if (entries.some(entry => removed.has(entry.nodeId))) removeGraphEntries(document, removed);
+    }, document => {
       const nodes = layoutNodes(document, graphId);
-      for (const id of nodeIds) delete nodes[id];
+      for (const id of removed) delete nodes[id];
     });
     dropOrphans(seeds);
+    return retained;
   },
 
   // ── 状态机（照 Unity 原生 Skill FSM）：新状态按宿主状态模板创建，必填的专属图（状态内容）一并新建；
@@ -325,9 +352,7 @@ export const graphAuthoring = {
   },
 
   copy(graphId: string, nodeIds: string[], positions: Record<string, { x: number; y: number }>, ports: Record<string, AddedPort[]>) {
-    const state = get();
-    const path = graphPath(graphId);
-    const document = state.edited[path] ?? (state.files[path] !== undefined ? parseSkillJson(state.files[path]) : null);
+    const document = currentDocument(graphPath(graphId));
     if (!document) return 0;
     const wanted = new Set(nodeIds);
     clipboard = { nodes: nodesOf(document).filter(node => wanted.has(nodeId(node))).map(node => cloneJson(node)), positions, ports };
@@ -340,8 +365,7 @@ export const graphAuthoring = {
     const ids = new Map(clipboard.nodes.map(node => [nodeId(node), nodeUid()]));
     const nodes = clipboard.nodes.map(node => copyNode(node, ids, connectionUid));
     const source = clipboard;
-    authoringActions.edit(graphPath(graphId), document => { nodesOf(document).push(...nodes); });
-    authoringActions.edit(graphLayoutPath(graphId), document => {
+    editGraphWithLayout(graphId, document => { nodesOf(document).push(...nodes); }, document => {
       const layout = layoutNodes(document, graphId);
       for (const [from, to] of ids) {
         const position = source.positions[from] ?? { x: 0, y: 0 };

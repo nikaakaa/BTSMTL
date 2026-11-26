@@ -7,8 +7,9 @@ import type {
 } from '../api/previewQuickRecords';
 import { playerApi } from '../api/player';
 import { shareSurface, sharedSurfaceAvailable } from '../shell/sharedSurface';
-import { authoringOwner, authoringTargetKey } from '../api/authoring';
-import { authoringActions, useAuthoring, type ClipTimeRaw } from './authoring';
+import { authoringOwner, authoringRootFiles, authoringTargetKey } from '../api/authoring';
+import { authoringActions, currentDocument, useAuthoring, type ClipTimeRaw } from './authoring';
+import { graphEntriesOf } from './graphDocument';
 import { consoleActions, getState, selectedScene, useWorkbench } from './store';
 
 type Description = { kind: 'idle' } | { kind: 'loading' } | { kind: 'stale'; reason: string }
@@ -165,6 +166,17 @@ export function quickInputSourceKey(source: PreviewQuickInputSource | null): str
   return source?.kind === 'documentInput'
     ? JSON.stringify([source.kind, source.documentPath, source.inputId, source.schemeId])
     : JSON.stringify(source?.kind ?? null);
+}
+
+function currentGraphEntry(target: PreviewQuickAuthoringTarget): PreviewQuickAuthoringTarget {
+  const { entry, documentPath } = target;
+  if (entry.kind !== 'graphEntry' || useAuthoring.getState().target?.documentPath !== documentPath) return target;
+  const graph = currentDocument(authoringRootFiles.graph);
+  if (graph === null) return target;
+  const entries = graphEntriesOf(graph);
+  const first = entries[0];
+  return first === undefined || entries.some(candidate => candidate.entryId === entry.entryId) ? target
+    : { ...target, entry: { ...entry, entryId: first.entryId } };
 }
 
 function defaultRoot(catalog: PreviewQuickDescription): PreviewQuickAuthoringTarget | null {
@@ -600,6 +612,7 @@ export const quickPreview = {
           throw new Error('未能打开所选预览入口的作者文档，具体原因见作者读取记录');
         if (controller.signal.aborted || scope !== selectionKey()) return;
       }
+      chosen = currentGraphEntry(chosen);
       const document = useAuthoring.getState().documents[chosen.documentPath];
       target = { ...target, root: document === undefined
         ? { kind: 'authoringDocument', authoring: chosen }
@@ -772,6 +785,15 @@ useAuthoring.subscribe((authoring, previous) => {
   if (authoring.target !== previous.target) followPending = true;
   if (followPending && followActiveDocument()) return;
   const state = current();
+  const chosen = state.target?.root?.authoring;
+  if (getState().previewMode === 'quick' && chosen?.entry.kind === 'graphEntry' &&
+    authoring.documents[chosen.documentPath]?.version !== previous.documents[chosen.documentPath]?.version) {
+    const next = currentGraphEntry(chosen);
+    if (next !== chosen) {
+      void quickPreview.readSource(next);
+      return;
+    }
+  }
   if (state.description.kind === 'loading') return;
   if (state.target !== null && state.target.root === null && state.description.kind === 'ready' && authoring.documents !== previous.documents) {
     const chosen = defaultRoot(state.description.reply.data);

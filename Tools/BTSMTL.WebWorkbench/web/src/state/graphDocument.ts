@@ -31,6 +31,21 @@ export function copyNode(node: JsonObject, ids: Map<string, string>, connectionU
   });
 }
 
+type StoredGraphEntry = JsonObject & { m_EntryId: string; m_NodeId: string; m_Contract: number };
+
+const storedEntries = (document: JsonValue) => (document as JsonObject).EntryDeclarations as StoredGraphEntry[];
+
+export const graphEntriesOf = (document: JsonValue) =>
+  storedEntries(document).map(entry => ({ entryId: entry.m_EntryId, nodeId: entry.m_NodeId }));
+
+export function declareGraphEntry(document: JsonValue, entryId: string, nodeId: string, contract: number) {
+  storedEntries(document).push({ m_EntryId: entryId, m_NodeId: nodeId, m_Contract: contract });
+}
+
+export function removeGraphEntries(document: JsonValue, nodeIds: ReadonlySet<string>) {
+  (document as JsonObject).EntryDeclarations = storedEntries(document).filter(entry => !nodeIds.has(entry.m_NodeId));
+}
+
 // ── 连线：端口连线带源／目标端口；状态机转移不带端口，带 Payload ──
 
 export const connectionsOf = (node: JsonObject) => node.outConnections as JsonObject[];

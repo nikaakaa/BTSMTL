@@ -18,7 +18,8 @@ import {
   useDocumentGraphHierarchy, useDocumentObservationBinding,
 } from '../../state/authoring';
 import { graphVariableOwner } from '../../state/authoringVariables';
-import { edgeGraphSlots, graphAuthoring, stateGraphSlots, graphGroups, slotLabel, type CanvasGroup } from '../../state/graphAuthoring';
+import { edgeGraphSlots, graphAuthoring, stateGraphSlots, graphGroups, slotLabel, type CanvasGroup, type NewGraphEntry } from '../../state/graphAuthoring';
+import { nodeId as storedId, nodeType as storedType, nodesOf as storedNodes } from '../../state/graphDocument';
 import { cloneJson, setIn, type JsonObject, type JsonValue } from '../../state/skillJson';
 import { acceptsReferenceDrag, readReferenceDrag, resolveReferenceDrag, type ReferenceDrag } from '../../state/referenceSelection';
 import { resourceCatalogChoices, useAdapterCatalog } from '../../state/adapterCatalog';
@@ -436,7 +437,7 @@ function useNodeCreator(graphId: string) {
     });
     return () => { unsubscribe(); abort(); };
   }, []);
-  return async (type: string, input: NodeReference | null, position: { x: number; y: number }) => {
+  return async (type: string, input: NodeReference | null, position: XYPosition, entry?: NewGraphEntry) => {
     const controller = new AbortController();
     pending.current.add(controller);
     try {
@@ -462,9 +463,48 @@ function useNodeCreator(graphId: string) {
         id: entry.port.ID, displayName: entry.port.name, direction: entry.direction, isTrigger: entry.port.type === 'Flow', valueType: entry.port.type,
         objectKind: entry.port.objectKind, objectKindName: entry.port.objectKindName, acceptedObjectKinds: entry.port.acceptedObjectKinds,
       }));
-      return graphAuthoring.addNode(graphId, type, description.configuration, ports, position);
+      return graphAuthoring.addNode(graphId, type, description.configuration, ports, position, entry);
     } finally { pending.current.delete(controller); }
   };
+}
+
+function GraphEntryForm({ graphId, at, onCreated, onClose }: {
+  graphId: string;
+  at: { x: number; y: number; flow: XYPosition; nodeType: string; contract: number };
+  onCreated(id: string): void;
+  onClose(): void;
+}) {
+  const createNode = useNodeCreator(graphId);
+  const [entryId, setEntryId] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const add = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const id = await createNode(at.nodeType, null, at.flow, { entryId, contract: at.contract });
+      onCreated(id);
+      onClose();
+    } catch (reason) {
+      if (isAbort(reason)) return;
+      setError(reason instanceof Error ? reason.message : String(reason));
+      setBusy(false);
+    }
+  };
+  return <form className={styles.picker} style={{ left: at.x, top: at.y }}
+    onSubmit={event => { event.preventDefault(); if (!busy) void add(); }}
+    onKeyDown={event => {
+      if (event.key === 'Escape') onClose();
+      event.stopPropagation();
+    }}>
+    <div className={styles.pickerHead}>
+      <TextInput autoFocus aria-label="入口标识" placeholder="入口标识" value={entryId} disabled={busy}
+        onChange={event => setEntryId(event.currentTarget.value)} className={styles.pickerSearch} />
+      <Button type="submit" disabled={busy}>添加</Button>
+      <button type="button" className={styles.pickerClose} onClick={onClose} aria-label="关闭"><CloseIcon /></button>
+    </div>
+    {error !== null && <div role="alert" className={styles.pickerNote}>{error}</div>}
+  </form>;
 }
 
 function NodeTypePicker({ graph, at, referenceDrop, onCreated, onClose }: {
@@ -592,6 +632,9 @@ interface GraphCanvasProps {
   groups: CanvasGroup[];
   elements: AuthoringElements | null;
 }
+
+type CanvasPicker = { x: number; y: number; flow: XYPosition } &
+  ({ kind: 'node'; referenceDrop?: ReferenceNodeDrop } | { kind: 'entry'; nodeType: string; contract: number });
 
 function GraphCanvas({ graph, call, route, hierarchy, enter, trail, params, setParams, editable, groups, elements }: GraphCanvasProps) {
   const scopeValue = useEffectiveScope().value;
@@ -795,7 +838,10 @@ function GraphCanvas({ graph, call, route, hierarchy, enter, trail, params, setP
 
   // ── 作者编辑（照 NodeCanvas）：右键添加节点、拖端口连线、Delete 删除、Ctrl+C／Ctrl+V 复制粘贴、拖动写布局 ──
   const selectedEdges = useMemo(() => new Set(canvasSelection?.view === view ? canvasSelection.edges : []), [canvasSelection, view]);
-  const [picker, setPicker] = useState<{ x: number; y: number; flow: { x: number; y: number }; referenceDrop?: ReferenceNodeDrop } | null>(null);
+  const [picker, setPicker] = useState<CanvasPicker | null>(null);
+  const entryAuthoring = graph.entryAuthoring ?? null;
+  const entryCreation = entryAuthoring !== null && entryAuthoring.addContract !== null
+    ? { nodeType: entryAuthoring.nodeType, contract: entryAuthoring.addContract } : null;
   const createNode = useNodeCreator(graph.id);
   useEffect(() => { if (!editable) setPicker(null); }, [editable]);
   const menuAt = useRef({ x: 0, y: 0 });
@@ -863,12 +909,18 @@ function GraphCanvas({ graph, call, route, hierarchy, enter, trail, params, setP
     const kept = ids.filter(id => anchorIds.has(id));
     if (kept.length) consoleActions.log('warn', '作者', `${kept.length} 个系统锚点不能删除，已跳过`);
     const removable = ids.filter(id => !anchorIds.has(id));
-    if (removable.length) graphAuthoring.deleteNodes(graph.id, removable);
+    const retained = removable.length ? graphAuthoring.deleteNodes(graph.id, removable, entryAuthoring) : [];
+    if (retained.length) consoleActions.log('warn', '作者', entryAuthoring?.addContract === null
+      ? 'Timeline 的固定执行入口不能删除。' : '普通图至少需要保留一个执行入口。');
     if (groupIndices.length) graphAuthoring.deleteGroups(graph.id, groupIndices);
     if (selectedEdges.size) graphAuthoring.disconnect(graph.id, [...selectedEdges]);
-    selectCanvas(kept, []);
+    selectCanvas([...kept, ...retained], []);
   };
-  const selectedFlowNodes = nodes.filter((node): node is FlowNode => node.selected === true && !isGroupNode(node));
+  const entryNodeType = entryAuthoring?.nodeType;
+  const entryNodes = useMemo(() => new Set(entryNodeType === undefined || authored === null ? [] :
+    storedNodes(authored).filter(node => storedType(node) === entryNodeType).map(storedId)), [entryNodeType, authored]);
+  const selectedFlowNodes = nodes.filter((node): node is FlowNode =>
+    node.selected === true && !isGroupNode(node) && !entryNodes.has(node.id));
   const copySelected = () => graphAuthoring.copy(graph.id, selectedFlowNodes.map(node => node.id),
     Object.fromEntries(selectedFlowNodes.map(node => [node.id, node.position])), portsOf(selectedFlowNodes.map(node => node.id)));
   const selectCreated = (id: string) => {
@@ -900,7 +952,7 @@ function GraphCanvas({ graph, call, route, hierarchy, enter, trail, params, setP
     const bounds = event.currentTarget.getBoundingClientRect();
     const at = { x: event.clientX - bounds.left, y: event.clientY - bounds.top,
       flow: screenToFlowPosition({ x: event.clientX, y: event.clientY }) };
-    if (offered.length > 1) { setPicker({ ...at, referenceDrop: { reference, templates: offered } }); return; }
+    if (offered.length > 1) { setPicker({ kind: 'node', ...at, referenceDrop: { reference, templates: offered } }); return; }
     setPicker(null);
     const template = offered[0];
     void createNode(template.type, { template, reference }, at.flow).then(selectCreated, reason => {
@@ -973,7 +1025,10 @@ function GraphCanvas({ graph, call, route, hierarchy, enter, trail, params, setP
     ...edgeMenu,
     !editable ? { label: machine ? '添加状态' : '添加节点…', onSelect: () => {}, disabled: true, tip: blocked }
       : machine ? { label: '添加状态', onSelect: () => void addState(screenToFlowPosition(menuAt.current)) }
-        : { label: '添加节点…', onSelect: () => setPicker({ ...menuAt.current, flow: screenToFlowPosition(menuAt.current) }) },
+        : { label: '添加节点…', onSelect: () => setPicker({ kind: 'node', ...menuAt.current, flow: screenToFlowPosition(menuAt.current) }) },
+    ...(editable && !machine && entryCreation !== null ? [{
+      label: '添加图入口…', onSelect: () => setPicker({ kind: 'entry', ...entryCreation, ...menuAt.current, flow: screenToFlowPosition(menuAt.current) }),
+    }] : []),
     ...(machine ? [] : [
       { label: '复制', disabled: !editable || !selectedFlowNodes.length, tip: editable ? undefined : blocked, onSelect: copySelected },
       { label: '粘贴', disabled: !editable, tip: editable ? undefined : blocked, onSelect: paste },
@@ -1057,7 +1112,8 @@ function GraphCanvas({ graph, call, route, hierarchy, enter, trail, params, setP
           )}
           {link && <LinkPreview source={link.source} at={link.at} />}
         </ReactFlow>
-        {picker && <NodeTypePicker graph={graph} at={picker} referenceDrop={picker.referenceDrop} onCreated={selectCreated} onClose={() => setPicker(null)} />}
+        {picker?.kind === 'node' && <NodeTypePicker graph={graph} at={picker} referenceDrop={picker.referenceDrop} onCreated={selectCreated} onClose={() => setPicker(null)} />}
+        {picker?.kind === 'entry' && <GraphEntryForm graphId={graph.id} at={picker} onCreated={selectCreated} onClose={() => setPicker(null)} />}
       </div>
       </ContextMenu>
     </ViewContext.Provider>

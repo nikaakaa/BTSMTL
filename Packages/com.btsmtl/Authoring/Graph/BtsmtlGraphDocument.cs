@@ -53,10 +53,7 @@ namespace BTSMTL.Authoring.Graph
         }
 
         public void ConfigureEntries(IEnumerable<BtsmtlGraphEntryDeclaration> entries) =>
-            Configure("EntryDeclarations", new JArray(entries.Select(entry => new JObject
-            {
-                ["m_EntryId"] = entry.EntryId, ["m_NodeId"] = entry.NodeId, ["m_Contract"] = (int)entry.Contract
-            })));
+            Configure("EntryDeclarations", BtsmtlGraphDocumentJson.WriteEntries(entries));
 
         public void ConfigureDomains(IEnumerable<string> domains) => Configure("Domains", new JArray(domains));
         public void ConfigureVariableOwner(string ownerId) =>
@@ -159,6 +156,12 @@ namespace BTSMTL.Authoring.Graph
     {
         public static BtsmtlGraphDocument Read(JObject root) => new(root);
         public static JObject Write(BtsmtlGraphDocument source) => source.Json();
+
+        public static JArray WriteEntries(IEnumerable<BtsmtlGraphEntryDeclaration> entries) => new JArray(entries.Select(entry =>
+            new JObject
+            {
+                ["m_EntryId"] = entry.EntryId, ["m_NodeId"] = entry.NodeId, ["m_Contract"] = (int)entry.Contract
+            }));
 
         public static IReadOnlyList<BtsmtlGraphEntryDeclaration> ReadEntries(JObject root) =>
             ((JArray)root["EntryDeclarations"]).Cast<JObject>().Select(value =>

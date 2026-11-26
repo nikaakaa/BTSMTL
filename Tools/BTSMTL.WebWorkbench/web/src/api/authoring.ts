@@ -626,6 +626,11 @@ export function readDocumentSaveRejection(value: unknown) {
   }
 }
 
+export interface GraphEntryAuthoring {
+  nodeType: string;
+  addContract: number | null;
+}
+
 export interface AuthoringGraph extends GraphDefinition {
   authoringPath: string;
   owner: string;
@@ -636,6 +641,7 @@ export interface AuthoringGraph extends GraphDefinition {
   domains: string[] | null;
   variableOwnerId: string | null;
   declaredOwner: { graphId: string; nodeId: string } | null;
+  entryAuthoring?: GraphEntryAuthoring | null;
 }
 
 export interface AuthoringGraphRelation {
