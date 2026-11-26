@@ -1,4 +1,4 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useMemo } from 'react';
 import type { AdapterCatalogItem, ReferenceChoice } from '../../api/authoring';
 import type { ResourceReferenceMetadata } from '../../api/resourceRegistration';
 import { resourceCatalogChoices, useAdapterCatalog } from '../../state/adapterCatalog';
@@ -6,7 +6,7 @@ import { useAuthoring } from '../../state/authoring';
 import { projectActions } from '../../state/project';
 import { consoleActions } from '../../state/store';
 import { Button } from '../../ui/controls';
-import { documentElementChoice, resourceReferenceChoice, type ReferenceCatalog, type ResourceObjectFieldSelection } from '../../state/referenceSelection';
+import { documentElementChoice, resourceReferenceChoice, type ReferenceCatalog, type ResourceObjectFieldSelection, type ResourceReferenceChoice } from '../../state/referenceSelection';
 import { useEffectiveScope, useResourceScope } from '../../state/resourceScope';
 import type { JsonObject, JsonValue } from '../../state/skillJson';
 import { ReferencePicker } from './ReferencePicker';
@@ -53,20 +53,21 @@ function AdapterFieldPicker({ id, label, metadata, value, configuration, onChoos
   const scope = useResourceScope(scopeValue);
   const catalog = useAdapterCatalog();
   const context = scope.kind === 'ready' ? scope.scope.context : '';
+  const scopeReason = scope.kind === 'loading' ? '正在读取实际执行 Scope。' : scope.kind === 'unavailable' ? scope.reason : null;
   const makeChoice = (item: Pick<AdapterCatalogItem, 'value' | 'display' | 'adapter' | 'context'>, conflict: string | null) =>
     resourceReferenceChoice({ ...item, domain: metadata.domain }, conflict);
-  let choices: ReferenceCatalog;
-  if (!metadata.availability.available) choices = { kind: 'unavailable', reason: metadata.availability.reason };
-  else if (catalog.kind === 'failed') choices = { kind: 'unavailable', reason: catalog.failure.text };
-  else if (catalog.kind !== 'ready') choices = { kind: 'unavailable', reason: '正在读取正式适配者目录。' };
-  else if (scope.kind !== 'ready' && (metadata.selection === 'mapped' || scopeValue !== null))
-    choices = { kind: 'unavailable', reason: scope.kind === 'loading' ? '正在读取实际执行 Scope。' : scope.reason };
-  else choices = resourceCatalogChoices(catalog.snapshot, metadata.domain, context);
+  const choices = useMemo<ReferenceCatalog<ResourceReferenceChoice>>(() => {
+    if (!metadata.availability.available) return { kind: 'unavailable', reason: metadata.availability.reason };
+    if (catalog.kind === 'failed') return { kind: 'unavailable', reason: catalog.failure.text };
+    if (catalog.kind !== 'ready') return { kind: 'unavailable', reason: '正在读取正式适配者目录。' };
+    if (scopeReason !== null && (metadata.selection === 'mapped' || scopeValue !== null))
+      return { kind: 'unavailable', reason: scopeReason };
+    return resourceCatalogChoices(catalog.snapshot, metadata.domain, context);
+  }, [catalog, context, metadata.availability, metadata.domain, metadata.selection, scopeReason, scopeValue]);
   const objects: ResourceObjectFieldSelection | undefined = metadata.selection === 'asset' && metadata.objectType !== null && scope.kind === 'ready'
     ? { kind: 'available', scope: { adapter: scope.scope.adapter, context: scope.scope.context,
       domain: metadata.domain, objectType: metadata.objectType }, valueMember: 'value',
       choose: candidate => onChoose(makeChoice({ value: candidate.value, display: candidate.name, adapter: scope.scope.adapter, context }, null)) } : undefined;
-  return <ReferencePicker id={id} label={label} domain={metadata.domain} selection={metadata.selection} value={value}
-    resourceContext={scope.kind === 'ready' ? { adapter: scope.scope.adapter, context: scope.scope.context } : null}
+  return <ReferencePicker id={id} label={label} selection={metadata.selection} value={value}
     configuration={configuration} catalog={choices} onChoose={onChoose} resourceObjects={objects} />;
 }

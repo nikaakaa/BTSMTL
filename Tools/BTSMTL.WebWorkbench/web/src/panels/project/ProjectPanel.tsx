@@ -7,8 +7,8 @@ import { adapterCatalogCache, useAdapterCatalog } from '../../state/adapterCatal
 import { authoringActions, useAuthoring, useAuthoringElements } from '../../state/authoring';
 import { projectActions } from '../../state/project';
 import { projectContents } from '../../state/projectContents';
-import { authoringRoots, catalogEntryKey, catalogRoots, flatten, projectGraphKey, projectResourceKey, type ProjectNode } from '../../state/projectTree';
-import { documentElementChoice, referenceChoiceKey, referenceValueKey, resourceReferenceChoice, useReferenceSelection, writeReferenceDrag, type ReferenceDragChoice } from '../../state/referenceSelection';
+import { authoringRoots, catalogEntryKey, catalogRoots, executionScopeNames, flatten, projectGraphKey, projectResourceKey, type ProjectNode } from '../../state/projectTree';
+import { documentElementChoice, matchesReferenceChoice, referenceValueKey, useReferenceSelection, writeReferenceDrag, type ReferenceDragChoice } from '../../state/referenceSelection';
 import { consoleActions, selectionActions } from '../../state/store';
 import { usePanelApi } from '../../shell/panel';
 import { panelInfo } from '../../shell/panelTypes';
@@ -49,7 +49,8 @@ export function ProjectPanel() {
   const catalog = useAdapterCatalog();
   useEffect(() => { void adapterCatalogCache.ensure(authoringApi.catalog); }, []);
   const { field, browsing } = useReferenceSelection(useShallow(state => ({ field: state.field, browsing: state.browsing })));
-  const picking = browsing && field !== null && field.domain !== null ? field : null;
+  const picking = browsing && field?.catalog != null ? field : null;
+  const pickingCatalog = picking?.catalog;
 
   const contents = useMemo(() => projectContents(documents).tree, [documents]);
   const authoring = useMemo(() => authoringRoots(directory ?? [], contents, documentTypes),
@@ -65,11 +66,11 @@ export function ProjectPanel() {
     }
     return references;
   }, [elementCatalog.items]);
-  const referenceOf = (node: ProjectNode, domain?: string | null): { kind: string; choice: ReferenceDragChoice } | null => {
+  const referenceOf = (node: ProjectNode): { kind: string; choice: ReferenceDragChoice } | null => {
     const entry = node.entry;
     if (entry?.kind === 'catalog') {
-      const item = domain == null ? entry.items[0] : entry.items.find(value => value.domain === domain);
-      return item ? { kind: item.domain, choice: resourceReferenceChoice(item, null) } : null;
+      const { choice } = entry;
+      return choice.conflict === null ? { kind: choice.targets[0].domain, choice } : null;
     }
     if (entry?.kind === 'document') {
       const document = entry.document;
@@ -82,18 +83,11 @@ export function ProjectPanel() {
     return item && (item.kind === 'graph' || item.kind === 'timeline')
       ? { kind: item.kind, choice: { value: item.identity, source: `${item.owner}/${item.file}`, targets: [] } } : null;
   };
-  const engine = useMemo(() => catalog.kind === 'ready' ? catalogRoots(catalog.snapshot.domains) : null, [catalog]);
   const roots = useMemo(() => {
-    if (picking === null) return authoring;
-    const all = [...authoring, ...engine ? [engine.files, engine.mappings] : []];
-    const keep = (node: ProjectNode): ProjectNode | null => {
-      const reference = referenceOf(node, picking.domain);
-      if (reference?.kind === picking.domain) return { ...node, children: [] };
-      const children = node.children.map(keep).filter((child): child is ProjectNode => child !== null);
-      return children.length ? { ...node, entry: null, children } : null;
-    };
-    return all.map(keep).filter((node): node is ProjectNode => node !== null);
-  }, [authoring, engine, picking?.domain, documentReferences]);
+    if (pickingCatalog == null) return authoring;
+    return pickingCatalog.kind === 'ready' && catalog.kind === 'ready'
+      ? catalogRoots(pickingCatalog, executionScopeNames(catalog.snapshot.domains)) : [];
+  }, [authoring, pickingCatalog, catalog]);
   const nodes = useMemo(() => flatten(roots), [roots]);
   const parents = useMemo(() => {
     const map = new Map<string, string>();
@@ -131,16 +125,14 @@ export function ProjectPanel() {
   useEffect(() => {
     if (picking === null) return;
     setSearch('');
-    const hit = nodes.find(node => {
-      const reference = referenceOf(node, picking.domain);
-      return reference !== null && referenceValueKey(reference.choice.value) === pickingValue;
-    });
+    const hit = nodes.find(node => node.entry?.kind === 'catalog' && matchesReferenceChoice(node.entry.choice, picking));
     const ancestors: string[] = [];
     for (let key = hit ? parents.get(hit.key) : undefined; key !== undefined; key = parents.get(key)) ancestors.push(key);
     setExpanded(previous => new Set([...previous, ...ancestors]));
-    if (hit) { setSelected(hit.key); setCurrent(ancestors[0] ?? hit.key); }
+    setSelected(hit?.key ?? null);
+    if (hit) setCurrent(ancestors[0] ?? hit.key);
     else if (roots.length) setCurrent(roots[0].key);
-  }, [picking?.id, picking?.domain, pickingValue, nodes]);
+  }, [picking?.id, pickingValue, picking?.configuration, nodes]);
 
   const perform = async (action: () => Promise<void>) => {
     setFailure(null);
@@ -152,20 +144,6 @@ export function ProjectPanel() {
     if (!next.delete(key)) next.add(key);
     return next;
   });
-  const choose = (node: ProjectNode) => {
-    if (picking === null || picking.catalog.kind !== 'ready') return false;
-    const reference = referenceOf(node, picking.domain);
-    if (reference?.kind !== picking.domain) return false;
-    const key = referenceChoiceKey(reference.choice);
-    const choices = picking.catalog.items.filter(choice => referenceChoiceKey(choice) === key);
-    if (choices.length !== 1 || choices[0].conflict !== null) {
-      setFailure({ text: choices.length === 0 ? '这一项不能填入当前字段。' : choices[0]?.conflict ?? '这一项对应多条目录，无法确定用哪一条。', entryId: null });
-      return true;
-    }
-    picking.choose(choices[0]);
-    useReferenceSelection.setState({ browsing: false });
-    return true;
-  };
   const select = (node: ProjectNode) => {
     setSelected(node.key);
     setCreating(null);
@@ -175,14 +153,23 @@ export function ProjectPanel() {
       case 'document': void perform(() => projectActions.openDocument(entry.document.documentPath, 'inspect')); return;
       case 'content': if (entry.node.target !== null) void perform(() => projectActions.inspect(entry.node.target!)); return;
       case 'catalog':
-        selectionActions.select({ kind: 'catalog', id: catalogEntryKey(entry.items[0]) });
+        selectionActions.select({ kind: 'catalog', id: catalogEntryKey(entry.choice.targets[0]) });
         openPanel('inspector');
         return;
     }
   };
   const open = (node: ProjectNode) => {
-    if (choose(node)) return;
     const entry = node.entry;
+    if (picking !== null && entry?.kind === 'catalog') {
+      const { choice } = entry;
+      if (choice.conflict !== null) setFailure({ text: choice.conflict, entryId: null });
+      else {
+        picking.choose(choice);
+        setFailure(null);
+        useReferenceSelection.setState({ browsing: false });
+      }
+      return;
+    }
     if (entry?.kind === 'document') void perform(() => projectActions.openDocument(entry.document.documentPath));
     else if (entry?.kind === 'content' && entry.node.target !== null) void perform(() => projectActions.openContent(entry.node.target!));
     else if (node.children.length) { if (wide) setCurrent(node.key); else toggle(node.key); }
@@ -210,7 +197,7 @@ export function ProjectPanel() {
   const row = (item: Row, list: boolean) => {
     const { node, depth } = item;
     const expandable = node.children.length > 0 && !(list && (wide || query !== ''));
-    const reference = referenceOf(node, picking?.domain);
+    const reference = referenceOf(node);
     const canManage = picking === null && (node.entry?.kind === 'document' || node.entry?.kind === 'content');
     const name = <button className={styles.treeName} draggable={reference !== null}
       onDragStart={event => { if (reference !== null) writeReferenceDrag(event.dataTransfer, reference.kind, reference.choice); }}
@@ -238,7 +225,8 @@ export function ProjectPanel() {
   const selectedNode = selected === null ? undefined : byKey.get(selected);
   const status = selectedNode ? `${selectedNode.location ? `${selectedNode.location}/` : ''}${selectedNode.label}`
     : query !== '' ? `找到 ${found.length} 项` : folder ? folder.key.startsWith('files:') ? folder.key.slice(6) : folder.label : '';
-  const loading = directory === null ? '正在读取作者内容' : catalog.kind === 'loading' || catalog.kind === 'unread' ? '正在读取资源目录' : null;
+  const pendingReason = pickingCatalog?.kind === 'unavailable' ? pickingCatalog.reason : directory === null ? '正在读取作者内容'
+    : catalog.kind === 'loading' || catalog.kind === 'unread' ? '正在读取资源目录' : null;
 
   return <div ref={root} className={styles.root}>
     <PanelBar>
@@ -257,7 +245,7 @@ export function ProjectPanel() {
       ]}>⋮</MenuButton>
     </PanelBar>
     {picking !== null && <div className={styles.picking}>
-      <span>正在为「{picking.name}」选择 · 双击填入，或拖到字段上</span>
+      <span>正在为「{picking.name}」选择{pickingCatalog?.kind === 'ready' && ' · 双击填入，或拖到字段上'}</span>
       {selectedNode?.entry?.kind === 'catalog' && <Button variant="ghost" onClick={() => select(selectedNode)}>查看资源</Button>}
       <Button variant="ghost" onClick={() => useReferenceSelection.setState({ browsing: false })}>取消</Button>
     </div>}
@@ -273,7 +261,7 @@ export function ProjectPanel() {
       : <div className={styles.columns} data-wide={wide || undefined}>
         {wide && query === '' && <VirtualList className={styles.folders} count={folderRows.length} rowHeight={22} label="Project 文件夹"
           render={index => row(folderRows[index], false)} />}
-        {listRows.length === 0 ? <Empty text={loading ?? (query !== '' ? '没有匹配的内容' : '这个文件夹是空的')} />
+        {listRows.length === 0 ? <Empty text={pendingReason ?? (query !== '' ? '没有匹配的内容' : picking !== null ? '当前字段没有可选资源' : '这个文件夹是空的')} />
           : <VirtualList className={styles.items} count={listRows.length} rowHeight={22} label="Project 内容"
             revealIndex={Math.max(0, listRows.findIndex(item => item.node.key === selected))} revealKey={`${picking?.id}/${selected}/${current}`}
             render={index => row(listRows[index], true)} />}

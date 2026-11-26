@@ -2,11 +2,12 @@ import type { AdapterCatalogDomain, AdapterCatalogItem } from '../api/authoring'
 import { executionScopeDomain } from '../api/resourceRegistration';
 import type { DocumentType, WorkspaceDocumentInfo } from '../api/workspaceDocuments';
 import type { ContentNode } from './projectContents';
+import type { ReferenceCatalog, ResourceReferenceChoice } from './referenceSelection';
 
 export type ProjectEntry =
   | { kind: 'document'; document: WorkspaceDocumentInfo }
   | { kind: 'content'; node: ContentNode }
-  | { kind: 'catalog'; items: AdapterCatalogItem[] }
+  | { kind: 'catalog'; choice: ResourceReferenceChoice }
 
 export interface ProjectNode {
   key: string;
@@ -107,24 +108,24 @@ export const projectCatalogItems = (domains: readonly AdapterCatalogDomain[]): A
     .flatMap(group => group.items.map(item => ({ ...item, adapter: group.adapter, domain: group.domain })));
 
 // 引擎资源：文件路径按文件夹展开，文件内对象挂在文件下；按角色配置的映射名按“角色 → 类型”分组。
-export function catalogRoots(domains: readonly AdapterCatalogDomain[]): { files: ProjectNode; mappings: ProjectNode; scopes: Map<string, string> } {
-  const items = projectCatalogItems(domains);
-  const scopes = executionScopeNames(domains);
+export function catalogRoots(catalog: Extract<ReferenceCatalog<ResourceReferenceChoice>, { kind: 'ready' }>, scopes: ReadonlyMap<string, string>): ProjectNode[] {
   const scopeName = (context: string) => context === '' ? '通用' : scopes.get(context) ?? context;
-  const entries = new Map<string, AdapterCatalogItem[]>();
-  for (const item of items) entries.set(catalogEntryKey(item), [...entries.get(catalogEntryKey(item)) ?? [], item]);
+  const entries = new Map<string, ResourceReferenceChoice>();
+  for (const choice of catalog.items) {
+    const key = catalogEntryKey(choice.targets[0]);
+    if (!entries.has(key)) entries.set(key, choice);
+  }
 
-  type File = { own: AdapterCatalogItem[][]; parts: Map<string, AdapterCatalogItem[]> };
+  type File = { own: ResourceReferenceChoice[]; parts: ResourceReferenceChoice[] };
   type Folder = { folders: Map<string, Folder>; files: Map<string, File> };
   const tree: Folder = { folders: new Map(), files: new Map() };
-  const mapping = new Map<string, Map<string, AdapterCatalogItem[][]>>();
-  for (const group of entries.values()) {
-    const { value, context } = group[0];
+  const mapping = new Map<string, ResourceReferenceChoice[]>();
+  for (const choice of entries.values()) {
+    const { value, context } = choice.targets[0];
     if (!isFilePath(value)) {
-      const domainsOf = mapping.get(context) ?? new Map<string, AdapterCatalogItem[][]>();
-      mapping.set(context, domainsOf);
-      for (const domain of new Set(group.map(item => item.domain)))
-        domainsOf.set(domain, [...domainsOf.get(domain) ?? [], group.filter(item => item.domain === domain)]);
+      const choices = mapping.get(context);
+      if (choices === undefined) mapping.set(context, [choice]);
+      else choices.push(choice);
       continue;
     }
     const hash = value.indexOf('#');
@@ -137,16 +138,17 @@ export function catalogRoots(domains: readonly AdapterCatalogDomain[]): { files:
       at = next;
     }
     const name = segments[segments.length - 1];
-    const entry: File = at.files.get(name) ?? { own: [], parts: new Map() };
+    const entry = at.files.get(name) ?? { own: [], parts: [] };
     at.files.set(name, entry);
-    if (hash < 0) entry.own.push(group);
-    else entry.parts.set(JSON.stringify([value, context]), group);
+    (hash < 0 ? entry.own : entry.parts).push(choice);
   }
-  const catalogNode = (group: AdapterCatalogItem[], label: string, location: string): ProjectNode => ({
-    key: `catalog:${catalogEntryKey(group[0])}`, label: group[0].context === '' ? label : `${label}（${scopeName(group[0].context)}）`,
-    detail: [...new Set(group.map(item => item.domain))].join(' · '), color: colors.resource,
-    entry: { kind: 'catalog', items: group }, children: [], location });
-  // 只有一个子文件夹、没有文件的一串目录合成一行（如 Assets/Configs/Character），免得树缩进过深。
+  const catalogNode = (choice: ResourceReferenceChoice, label: string, location: string): ProjectNode => {
+    const target = choice.targets[0];
+    return {
+      key: `catalog:${catalogEntryKey(target)}`, label: target.context === '' ? label : `${label}（${scopeName(target.context)}）`,
+      detail: target.domain, color: colors.resource, entry: { kind: 'catalog', choice }, children: [], location,
+    };
+  };
   const build = (node: Folder, path: string): ProjectNode[] => [
     ...[...node.folders].sort(([a], [b]) => a.localeCompare(b)).map(([name, child]) => {
       let label = name, at = child;
@@ -159,23 +161,24 @@ export function catalogRoots(domains: readonly AdapterCatalogDomain[]): { files:
     }),
     ...[...node.files].sort(([a], [b]) => a.localeCompare(b)).flatMap(([name, file]) => {
       const location = `${path}/${name}`;
-      const parts = [...file.parts.values()].map(group => catalogNode(group, group[0].display, location))
+      const parts = file.parts.map(choice => catalogNode(choice, choice.name, location))
         .sort((a, b) => a.label.localeCompare(b.label));
       if (file.own.length === 0) return [folder(`files:${location}`, name, path, parts)];
-      return file.own.map((group, index) => ({ ...catalogNode(group, index === 0 ? name : group[0].display, path),
+      return file.own.map((choice, index) => ({ ...catalogNode(choice, index === 0 ? name : choice.name, path),
         children: index === 0 ? parts : [] }));
     }),
   ];
   const files = folder('engine', '引擎资源', '', build(tree, '引擎资源'));
+  const domain = catalog.referenceKind;
   const mappings = folder('mapping', '角色映射', '', [...mapping].sort(([a], [b]) => scopeName(a).localeCompare(scopeName(b)))
-    .map(([context, domainsOf]) => {
+    .map(([context, choices]) => {
       const location = `角色映射/${scopeName(context)}`;
-      return folder(`mapping:${context}`, scopeName(context), '角色映射', [...domainsOf].sort(([a], [b]) => a.localeCompare(b))
-        .map(([domain, groups]) => folder(`mapping:${context}:${domain}`, domain, location,
-          groups.map(group => ({ ...catalogNode(group, group[0].display, `${location}/${domain}`), label: group[0].display, color: colors.mapping }))
-            .sort((a, b) => a.label.localeCompare(b.label)), `${groups.length}`)));
+      const group = folder(`mapping:${context}:${domain}`, domain, location,
+        choices.map(choice => ({ ...catalogNode(choice, choice.name, `${location}/${domain}`), label: choice.name, color: colors.mapping }))
+          .sort((a, b) => a.label.localeCompare(b.label)), `${choices.length}`);
+      return folder(`mapping:${context}`, scopeName(context), '角色映射', [group]);
     }));
-  return { files, mappings, scopes };
+  return [files, mappings].filter(root => root.children.length !== 0);
 }
 
 // 树中可被搜索与选中的全部节点，按深度优先顺序。

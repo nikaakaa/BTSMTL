@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { ReferenceChoice } from '../../api/authoring';
 import {
   acceptsReferenceDrag, matchesReferenceChoice, readReferenceDrop, referenceValueKey, useReferenceSelection, writeReferenceDrag,
-  type ReferenceCatalog, type ResourceObjectFieldSelection,
+  type ReferenceCatalog, type ReferenceFieldSelection, type ResourceObjectFieldSelection, type ResourceReferenceChoice,
 } from '../../state/referenceSelection';
 import type { JsonObject, JsonValue } from '../../state/skillJson';
 import { Button, TextInput, Tip } from '../../ui/controls';
@@ -24,15 +24,17 @@ const sharedLength = (a: string, b: string) => {
   return index;
 };
 
-// 照 Unity 对象框：一行写出所引用对象的名字，点开在字段旁选择；资源字段可到资源面板浏览与定位。
-export function ReferencePicker({ id, label, value, configuration, catalog, onChoose, resourceObjects, domain = null, selection = null, resourceContext = null }: {
-  id: string; label: string; value: JsonValue | undefined; configuration: JsonObject; catalog: ReferenceCatalog;
+type ReferencePickerProps = {
+  id: string; label: string; value: JsonValue | undefined; configuration: JsonObject;
   onChoose(choice: ReferenceChoice): void;
   resourceObjects?: ResourceObjectFieldSelection;
-  domain?: string | null;
-  selection?: 'asset' | 'mapped' | null;
-  resourceContext?: { adapter: string; context: string } | null;
-}) {
+} & (
+  | { selection?: undefined; catalog: ReferenceCatalog }
+  | { selection: 'asset' | 'mapped' | null; catalog: ReferenceCatalog<ResourceReferenceChoice> }
+);
+
+// 照 Unity 对象框：一行写出所引用对象的名字，点开在字段旁选择；资源字段可到资源面板浏览与定位。
+export function ReferencePicker({ id, label, value, configuration, catalog, onChoose, resourceObjects, selection }: ReferencePickerProps) {
   const container = usePortalContainer();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -56,12 +58,17 @@ export function ReferencePicker({ id, label, value, configuration, catalog, onCh
   const query = search.trim().toLocaleLowerCase();
   const items = query === '' ? ordered : ordered.filter(item =>
     [item.name, item.detail, referenceText(item.value)].some(text => text?.toLocaleLowerCase().includes(query)));
-  const focus = () => useReferenceSelection.setState(state => ({ browsing: state.browsing && state.field?.id === id,
-    field: { id, name: label, domain, selection, resourceContext, catalog, value, configuration, choose: onChoose, resourceObjects } }));
+  const browserCatalog = selection === undefined ? null : catalog;
+  const fieldSelection = useMemo<ReferenceFieldSelection>(() => ({
+    id, name: label, catalog: browserCatalog, value, configuration, choose: onChoose, resourceObjects,
+  }), [id, label, browserCatalog, value, configuration, onChoose, resourceObjects]);
+  const focus = () => useReferenceSelection.setState(state => ({
+    browsing: state.browsing && state.field?.id === id, field: fieldSelection,
+  }));
   useEffect(() => {
-    const current = useReferenceSelection.getState().field;
-    if (current?.id === id) useReferenceSelection.setState({ field: { id, name: label, domain, selection, resourceContext, catalog, value, configuration, choose: onChoose, resourceObjects } });
-  }, [id, label, domain, selection, resourceContext, catalog, value, configuration, onChoose, resourceObjects]);
+    if (useReferenceSelection.getState().field?.id === fieldSelection.id)
+      useReferenceSelection.setState({ field: fieldSelection });
+  }, [fieldSelection]);
   useEffect(() => () => {
     if (useReferenceSelection.getState().field?.id === id) useReferenceSelection.setState({ field: null, browsing: false });
   }, [id]);
@@ -127,7 +134,7 @@ export function ReferencePicker({ id, label, value, configuration, catalog, onCh
           </Popover.Positioner>
         </Popover.Portal>
       </Popover.Root>
-      {domain !== null && <Button variant="ghost" tip="在资源面板中浏览，并查看还有哪些地方引用它" onClick={browse}>浏览</Button>}
+      {browserCatalog !== null && <Button variant="ghost" tip="在资源面板中浏览，并查看还有哪些地方引用它" onClick={browse}>浏览</Button>}
       {resourceObjects && <Button variant="ghost" disabled={resourceObjects.kind === 'unavailable'}
         tip={resourceObjects.kind === 'unavailable' ? resourceObjects.reason : '选择文件里的某个具体对象，例如 FBX 中的一段动画'}
         onClick={browse}>选文件内对象</Button>}

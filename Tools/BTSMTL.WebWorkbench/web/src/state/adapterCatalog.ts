@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { AdapterCatalogDomain, AdapterCatalogItem, readAdapterCatalog } from '../api/authoring';
-import { resourceReferenceChoice, type ReferenceCatalog } from './referenceSelection';
+import { resourceReferenceChoice, type ReferenceCatalog, type ResourceReferenceChoice } from './referenceSelection';
 import { consoleActions } from './store';
 
 export type AdapterCatalogSnapshot = { revision: string; domains: AdapterCatalogDomain[] };
@@ -11,7 +11,7 @@ type CatalogReader = (revision: string | null) => Promise<ReturnType<typeof read
 
 export const useAdapterCatalog = create<CatalogState>(() => ({ kind: 'unread' }));
 
-export function resourceCatalogChoices(snapshot: AdapterCatalogSnapshot, domain: string, context: string): ReferenceCatalog {
+export function resourceCatalogChoices(snapshot: AdapterCatalogSnapshot, domain: string, context: string): ReferenceCatalog<ResourceReferenceChoice> {
   const values = new Map<string, AdapterCatalogItem[]>();
   for (const group of snapshot.domains.filter(group => group.domain === domain))
     for (const item of group.items.filter(item => item.context === context || item.context === ''))

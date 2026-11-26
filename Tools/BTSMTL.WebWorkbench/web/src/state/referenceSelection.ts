@@ -1,13 +1,15 @@
 import { create } from 'zustand';
-import type { AdapterCatalogItem, ReferenceChoice, ReferenceChoiceTarget } from '../api/authoring';
+import type { AdapterCatalogItem, ReferenceChoice, ReferenceChoiceTarget, ResourceTarget } from '../api/authoring';
 import { getIn, parseSkillJson, stringifySkillJson, type JsonObject, type JsonValue } from './skillJson';
 import type { ResourceObjectCapability, ResourceObjectCandidate } from '../api/resourceRegistration';
 import type { WorkspaceDocumentElement } from '../api/workspaceDocuments';
 import { nullable, object, text } from '../api/playerRecords';
 
-export type ReferenceCatalog =
-  | { kind: 'ready'; referenceKind: string; items: readonly ReferenceChoice[]; invalidReason: string }
+export type ReferenceCatalog<Choice extends ReferenceChoice = ReferenceChoice> =
+  | { kind: 'ready'; referenceKind: string; items: readonly Choice[]; invalidReason: string }
   | { kind: 'unavailable'; reason: string };
+
+export type ResourceReferenceChoice = ReferenceChoice & { value: string; targets: [ResourceTarget & { context: string }] };
 
 export type ResourceObjectFieldSelection = Extract<ResourceObjectCapability, { kind: 'unavailable' }>
   | (Extract<ResourceObjectCapability, { kind: 'available' }> & { choose(asset: ResourceObjectCandidate): void });
@@ -15,10 +17,7 @@ export type ResourceObjectFieldSelection = Extract<ResourceObjectCapability, { k
 export interface ReferenceFieldSelection {
   id: string;
   name: string;
-  domain: string | null;
-  selection: 'asset' | 'mapped' | null;
-  resourceContext: { adapter: string; context: string } | null;
-  catalog: ReferenceCatalog;
+  catalog: ReferenceCatalog<ResourceReferenceChoice> | null;
   value: JsonValue | undefined;
   configuration: JsonObject;
   choose(choice: ReferenceChoice): void;
@@ -28,7 +27,7 @@ export interface ReferenceFieldSelection {
 // browsing：作者在引用字段点了“浏览”，Project 按该字段筛选并定位当前值，直到填入或取消。
 export const useReferenceSelection = create<{ field: ReferenceFieldSelection | null; browsing: boolean }>()(() => ({ field: null, browsing: false }));
 
-export function resourceReferenceChoice(item: Pick<AdapterCatalogItem, 'adapter' | 'domain' | 'value' | 'display' | 'context'>, conflict: string | null): ReferenceChoice {
+export function resourceReferenceChoice(item: Pick<AdapterCatalogItem, 'adapter' | 'domain' | 'value' | 'display' | 'context'>, conflict: string | null): ResourceReferenceChoice {
   return { value: item.value, name: item.display, detail: item.context === '' ? item.value : `${item.value}（${item.context}）`, source: item.adapter, conflict,
     targets: [{ kind: 'Resource', domain: item.domain, value: item.value, context: item.context }], associated: [] };
 }
