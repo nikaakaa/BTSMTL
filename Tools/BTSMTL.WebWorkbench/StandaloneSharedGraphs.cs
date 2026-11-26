@@ -40,6 +40,23 @@ sealed class StandaloneSharedGraphs(IReadOnlyList<AuthoringDocumentSnapshot> wor
         return graph;
     }
 
+    public HashSet<string> TransitiveCallers(string target)
+    {
+        var callersByTarget = Documents
+            .SelectMany(owner => StandaloneMacroAuthoring.CallNodes(owner.Root)
+                .Select(node => (Caller: owner.Identity, Target: (string?)node[BtsmtlGraphDocumentNode.CalleeMember])))
+            .Where(link => link.Target is not null)
+            .ToLookup(link => link.Target!, link => link.Caller, StringComparer.Ordinal);
+        var callers = new HashSet<string>(StringComparer.Ordinal);
+        var pending = new Stack<string>();
+        pending.Push(target);
+        while (pending.TryPop(out var callee))
+            foreach (string caller in callersByTarget[callee])
+                if (caller != target && callers.Add(caller))
+                    pending.Push(caller);
+        return callers;
+    }
+
     public IEnumerable<AuthoringDocumentSnapshot> Closure(IEnumerable<BtsmtlGraphDocument> roots)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);

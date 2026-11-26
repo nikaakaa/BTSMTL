@@ -37,28 +37,35 @@ static class StandaloneMacroAuthoring
             .ToHashSet(StringComparer.Ordinal);
         var currentPorts = workspace.CallPorts(current)?.ToDictionary(port => port.Id, StringComparer.Ordinal) ?? [];
         var domains = graph.Domains.ToHashSet(StringComparer.Ordinal);
+        var callers = workspace.Owner(graph.AuthoringId) is not null ? workspace.TransitiveCallers(graph.AuthoringId) : null;
         var choices = new JArray(workspace.Documents.Where(document => document.Identity != graph.AuthoringId)
             .OrderBy(document => (string?)document.Root["name"], StringComparer.Ordinal).ThenBy(document => document.DocumentPath, StringComparer.Ordinal)
             .Select(document =>
             {
-                var ports = workspace.CallPorts(document.Identity)!.ToDictionary(port => port.Id, StringComparer.Ordinal);
-                string? conflict = document.Root["Domains"]!.Values<string>().Any(domain => !domains.Contains(domain))
-                    ? "子图声明的领域超出调用方的领域。"
-                    : connectedIds.Any(id => !ports.TryGetValue(id, out var after) ||
-                        currentPorts.TryGetValue(id, out var before) && !SamePort(before, after))
-                        ? "更换后已有连线的端口会失效，请先断开这些连线。"
+                string? conflict = callers?.Contains(document.Identity) == true
+                    ? $"此子图已直接或间接调用「{graph.Name}」，选择它会形成循环引用。"
+                    : document.Root["Domains"]!.Values<string>().Any(domain => !domains.Contains(domain))
+                        ? "子图声明的领域超出调用方的领域。"
                         : null;
-                JObject values = Defaults(inputs, currentPorts, ports.Values.Where(port => port.IsInput && !port.IsFlow));
+                var associated = new JArray();
+                if (conflict is null)
+                {
+                    var ports = workspace.CallPorts(document.Identity)!.ToDictionary(port => port.Id, StringComparer.Ordinal);
+                    if (connectedIds.Any(id => !ports.TryGetValue(id, out var after) ||
+                        currentPorts.TryGetValue(id, out var before) && !SamePort(before, after)))
+                        conflict = "更换后已有连线的端口会失效，请先断开这些连线。";
+                    else
+                        associated.Add(new JObject
+                        {
+                            ["fieldId"] = InputValues, ["serializedMemberPath"] = new JArray(InputValues),
+                            ["value"] = Defaults(inputs, currentPorts, ports.Values.Where(port => port.IsInput && !port.IsFlow))
+                        });
+                }
                 return new JObject
                 {
                     ["value"] = document.Identity, ["name"] = (string?)document.Root["name"],
                     ["detail"] = document.DocumentPath, ["source"] = document.DocumentPath,
-                    ["conflict"] = conflict, ["targets"] = new JArray(),
-                    ["associated"] = new JArray(new JObject
-                    {
-                        ["fieldId"] = InputValues, ["serializedMemberPath"] = new JArray(InputValues),
-                        ["value"] = values
-                    })
+                    ["conflict"] = conflict, ["targets"] = new JArray(), ["associated"] = associated
                 };
             }));
         JObject field = StandaloneFieldDescription.Metadata(s_Callee);
