@@ -56,6 +56,10 @@ export function referenceTargetKey(target: ReferenceChoiceTarget): string {
 
 export type ReferenceDragChoice = Pick<ReferenceChoice, 'value' | 'source' | 'targets'>;
 
+export function authoringFileReference({ identity, owner, file }: { identity: string; owner: string; file: string }): ReferenceDragChoice {
+  return { value: identity, source: `${owner}/${file}`, targets: [] };
+}
+
 // 拖拽只标明引用的是谁；随引用写入的关联字段（如 Timeline 归属）由接收字段从自己的候选补齐，
 // 同一引用对应多种关联值时由 resolveReferenceDrag 拒绝并要求从列表选择。
 export const referenceChoiceKey = (choice: ReferenceDragChoice) => JSON.stringify([

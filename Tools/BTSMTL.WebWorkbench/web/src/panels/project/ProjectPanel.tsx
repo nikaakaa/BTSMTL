@@ -8,7 +8,7 @@ import { authoringActions, useAuthoring, useAuthoringElements } from '../../stat
 import { projectActions } from '../../state/project';
 import { projectContents } from '../../state/projectContents';
 import { authoringRoots, catalogEntryKey, catalogRoots, executionScopeNames, flatten, projectGraphKey, projectResourceKey, type ProjectNode } from '../../state/projectTree';
-import { documentElementChoice, matchesReferenceChoice, referenceValueKey, useReferenceSelection, writeReferenceDrag, type ReferenceDragChoice } from '../../state/referenceSelection';
+import { authoringFileReference, documentElementChoice, matchesReferenceChoice, referenceValueKey, useReferenceSelection, writeReferenceDrag, type ReferenceDragChoice } from '../../state/referenceSelection';
 import { consoleActions, selectionActions } from '../../state/store';
 import { usePanelApi } from '../../shell/panel';
 import { panelInfo } from '../../shell/panelTypes';
@@ -81,7 +81,7 @@ export function ProjectPanel() {
     }
     const item = entry?.kind === 'content' && entry.node.target?.kind === 'item' ? entry.node.target.item : null;
     return item && (item.kind === 'graph' || item.kind === 'timeline')
-      ? { kind: item.kind, choice: { value: item.identity, source: `${item.owner}/${item.file}`, targets: [] } } : null;
+      ? { kind: item.kind, choice: authoringFileReference(item) } : null;
   };
   const roots = useMemo(() => {
     if (pickingCatalog == null) return authoring;

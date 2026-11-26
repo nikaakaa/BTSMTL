@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { authoringApi } from '../../api/authoring';
+import { authoringApi, type ReferenceChoice } from '../../api/authoring';
 import { adapterCatalogCache, useAdapterCatalog } from '../../state/adapterCatalog';
 import { catalogEntryKey, projectCatalogItems } from '../../state/projectTree';
 import { CatalogDetails } from '../project/CatalogDetails';
@@ -17,6 +17,7 @@ import {
 import { edgeGraphSlots, edgeStep, slotLabel } from '../../state/graphAuthoring';
 import { documentElementKey, projectActions } from '../../state/project';
 import { graphItemDescription, projectContents } from '../../state/projectContents';
+import { authoringFileReference, type ReferenceCatalog } from '../../state/referenceSelection';
 import { useAnimationLibrary } from '../../state/resources';
 import type { JsonObject } from '../../state/skillJson';
 import { consoleActions, contentSelectionKey, previewContentChoices, selectionActions, useWorkbench, type Selection, type SelectionSlice } from '../../state/store';
@@ -25,11 +26,12 @@ import { clipGraph, clipKind, findTimelineClip, findTimelineMarker, findTimeline
 import { transport } from '../../state/transport';
 import { useInputObservation } from '../../state/inputModel';
 import { Empty, Fold, IdentityFold } from '../../ui/blocks';
-import { Button, FieldLabel, NumberInput, ObjectField, Select, Tip } from '../../ui/controls';
+import { Button, FieldLabel, NumberInput, ObjectField, Tip } from '../../ui/controls';
 import { ErrorLine } from '../../ui/ErrorLine';
 import { TrackIcon } from '../timeline/icons';
 import { BlackboardFields, ClipFields, DocumentFields, InputClipFields, InputPlanFields, NodeFields, OwnedGraphRow, SlottedGraphs, StepFields, TrackFields, TransitionFields } from './FieldEditors';
 import { NodeObservation } from './NodeObservation';
+import { ReferencePicker } from './ReferencePicker';
 import { DocumentDetails } from '../project/DocumentDetails';
 import { workbenchExtensions } from '../../extensions';
 import styles from './inspector.module.css';
@@ -485,8 +487,9 @@ function ClipInspector({ id, call, missing }: { id: string; call: Selection['cal
     ?? timelineObservationNotice(timelineBinding, frameSource, timeline.documentId, observedCall)
     ?? (observation.kind === 'unavailable' ? observation.reason : null);
   const graphRow = input || !clip.graphId && clip.contract !== 'tree.clip' ? null : <TimelineGraphReference label="节点图"
-    id={clip.graphId} graph={graph} role="TimelineBody" onChange={editable ? graphId =>
-      authoringActions.setClipValues(timeline.documentId, clip.id, [{ keys: ['m_AssetTree'], value: graphId }]) : undefined}
+    fieldId={`timeline/${timeline.documentId}/clip/${clip.id}/graph`}
+    id={clip.graphId} graph={graph} role="TimelineBody" onChoose={editable ? choice =>
+      authoringActions.setClipValues(timeline.documentId, clip.id, [{ keys: ['m_AssetTree'], value: choice.value }]) : undefined}
     caller={route === null || observedCall === null || runId === null ? null : { runId, call: observedCall }} />;
   return (
     <>
@@ -533,25 +536,35 @@ function ClipInspector({ id, call, missing }: { id: string; call: Selection['cal
   );
 }
 
-// 标记：时刻与触发图；作者模式可改时刻。输入标记与输入片段一样直接读触发图文件，编辑写入的按键与值。
-function TimelineGraphReference({ label, id, graph, role, onChange, caller = null }: {
-  label: string; id: string | null; graph: GraphDefinition | null; role: 'TimelineBody' | 'TimelineTrigger';
-  onChange?: (graphId: string) => void; caller?: NonNullable<SelectionSlice['graphRequest']>['caller'];
+const timelineGraphConfiguration: JsonObject = {};
+
+function TimelineGraphReference({ fieldId, label, id, graph, role, onChoose, caller = null }: {
+  fieldId: string; label: string; id: string | null; graph: GraphDefinition | null; role: 'TimelineBody' | 'TimelineTrigger';
+  onChoose?: (choice: ReferenceChoice) => void; caller?: NonNullable<SelectionSlice['graphRequest']>['caller'];
 }) {
   const { document } = useCurrentDocument(id === null ? null : graphPath(id));
   const options = useAuthoring(useShallow(state => {
     const current = authoringDocument(state);
     return (current.documentGraphs ?? []).filter(item => item.owner === state.target?.documentPath && item.role === role);
   }));
+  const catalog = useMemo<ReferenceCatalog>(() => ({
+    kind: 'ready',
+    referenceKind: 'graph',
+    invalidReason: role === 'TimelineTrigger' ? '请选择当前文档的标记触发图，原值已保留。' : '请选择当前文档的片段内容图，原值已保留。',
+    items: options.map(item => ({
+      ...authoringFileReference({ identity: item.id, owner: item.owner, file: item.file }),
+      name: graphName(item), detail: item.file, conflict: null, associated: [],
+    })),
+  }), [options, role]);
   return <>
     {id !== null && (graph !== null || document !== null)
       ? <Link label={label} text={graph === null ? (document as JsonObject).name as string : graphName(graph)}
         kind="var(--node-flow)" tip="在节点图面板打开" onOpen={() => openGraph(id, caller)} />
       : <Value label={label} mono={false} value={id === null ? '未设置' : '当前文档没有这张图'} />}
-    {onChange && options.length > 0 && <div className={styles.field}>
-      <label>更换{label}</label><Select label={`更换${label}`} placeholder="选择当前文档的图"
-        value={options.some(item => item.id === id) ? id : null}
-        options={options.map(item => ({ value: item.id, label: graphName(item) }))} onChange={onChange} />
+    {onChoose && options.length > 0 && <div className={styles.field}>
+      <label>更换{label}</label>
+      <ReferencePicker id={fieldId} label={`更换${label}`} value={id} configuration={timelineGraphConfiguration}
+        catalog={catalog} onChoose={onChoose} />
     </div>}
   </>;
 }
@@ -566,8 +579,9 @@ function MarkerInspector({ found, editable }: { found: NonNullable<ReturnType<ty
     <>
       <Head icon={<TrackIcon kind={input ? 'in' : trackKind(track)} />} name={`${track.displayName} 标记`} sub={timeline.displayName} />
       <Fold title="标记" defaultOpen>
-        {!input && <TimelineGraphReference label="触发图" id={marker.graphId || null} graph={graph} role="TimelineTrigger"
-          onChange={editable ? graphId => authoringActions.setMarkerValue(timeline.documentId, marker.id, 'm_Graph', graphId) : undefined} />}
+        {!input && <TimelineGraphReference label="触发图" fieldId={`timeline/${timeline.documentId}/marker/${marker.id}/graph`}
+          id={marker.graphId || null} graph={graph} role="TimelineTrigger"
+          onChoose={editable ? choice => authoringActions.setMarkerValue(timeline.documentId, marker.id, 'm_Graph', choice.value) : undefined} />}
         {editable ? (
           <div className={styles.field}>
             <label>时刻（秒）</label>
