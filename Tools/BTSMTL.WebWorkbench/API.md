@@ -2,7 +2,7 @@
 
 本文按实际界面操作说明 HTTP、WebSocket 和数据合同。BTSMTL 工作台挂载作者文档、合同查询、资源、编译发布、输入方案和播放器接口，持有播放器队列、常驻进程池、实时会话、内容刷新、画面传输及代码更新。BTSMTL 同时持有快速路线的输入日程、静态查询、路线推导、投影及快档播放器调度；项目适配解释作者合同、资源、输入、运行包和原生播放器值。UI 负责布局、手势和同一正式文档的本地编辑事务。
 
-本文对应当前源码合同。正在运行的 Host、Player 和静态前端必须采用相应版本；接口说明和源码存在不表示当前端口已采用。部署与实际检查结果见 [3C 作者接口记录](../../../3C/Tools/CharacterWorkbench/Host/Authoring/README.md)。
+部署时让 Host、Player 和静态前端采用匹配版本。独立模式的作者和预览注册可从源码包中的 [Program.cs](Program.cs) 开始阅读。
 
 ## 接入与公共规则
 
@@ -209,7 +209,7 @@ Load 的 `content` 是二选一：
 {"kind":"timeline","package":"<来源 content.package>","revision":"<来源 content.revision>","timeline":"<来源 content.timeline>"}
 ```
 
-场景 source 还支持 `{kind:"replay",path,revision}`、`{kind:"recording",runId,revision}` 和交互设备 `{kind:"device",lastSdkFrame}`。使用目录实际返回的来源和修订，不能凭显示名拼路径。批量档案请求与 Load 的完整 C# DTO 见 [PreviewRunRequest.cs](../../../3C/Tools/CharacterWorkbench/Client/PreviewRunRequest.cs)；场景 Load 的录制参数属于正式作业链，普通交互界面直接复用已有客户端类型。
+场景 source 还支持 `{kind:"replay",path,revision}`、`{kind:"recording",runId,revision}` 和交互设备 `{kind:"device",lastSdkFrame}`。使用目录实际返回的来源和修订，不能凭显示名拼路径。交互载入使用 `PlayerLoadRequest`，批量录制使用 `StartPlayerJobRequest`。两种请求见[网页请求类型](web/src/api/playerRecords.ts)。
 
 `LivePlayer.identity` 提供真实 `liveProtocol/observationProtocol/executionModes/channels/imageEncoding/running`。未收到 hello 时协议可以为 null，不能由构建名称推断支持。`previewTarget` 来自实际 Load 采用，包含 `loadCommandId/playerBuildId/content/channels`；本地按钮状态不能替代它。
 
@@ -339,4 +339,4 @@ JPEG 的来源 SDK 帧与当前分页帧一致时，叠加使用分页中的姿�
 
 ## 通用网页依赖检查
 
-构建守护的 `BTSMTL_WORKBENCH_REGISTERED_ROUTE` 从工作台 C# 的 `Map*` 与 `MapGroup` 收集正式路径，检查网页 `/api/` 字面量和模板前缀；`BTSMTL_WORKBENCH_DECLARED_FIELD` 从两个核心包的声明收集 `m_` 成员，再检查去除注释后的 TS/TSX 语法节点。项目扩展目录不在通用网页扫描范围，通用源码不能用专有接口或字段绕开适配。解析器、输入身份与退出规则见 [DependencyGuard](../DependencyGuard/README.md)。
+构建守护的 `BTSMTL_WORKBENCH_REGISTERED_ROUTE` 从工作台 C# 的 `Map*` 与 `MapGroup` 收集正式路径，检查网页 `/api/` 字面量和模板前缀；`BTSMTL_WORKBENCH_DECLARED_FIELD` 从两个核心包的声明收集 `m_` 成员，再检查去除注释后的 TS/TSX 语法节点。项目扩展目录不在通用网页扫描范围，通用源码不能用专有接口或字段绕开适配。开发仓库的执行条件见[构建守护](README.md#构建守护)。
