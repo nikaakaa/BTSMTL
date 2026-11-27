@@ -5,11 +5,14 @@
 安装 .NET 10 SDK、Node.js 22.12 或更新版本与 PowerShell 7。在解压目录运行以下命令。
 
 ```powershell
-pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
+$exampleLibrary = './Tools/BTSMTL.WebWorkbench/Examples/AnimationLibrary/library.json'
+pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1 -AnimationLibrary $exampleLibrary
 ```
 
 启动脚本按随包提供的 npm 和 NuGet 锁文件还原依赖，构建完成后启动服务。
 
-在浏览器打开 [本地工作台](http://127.0.0.1:5367)。在 Project 中双击「共享子图调用示例」并打开快速预览。在工具栏切换 `start` 与 `alternate`，比较输出分别为 `true` 和 `false`。新建文档与参数接口的操作见[工作台说明](Tools/BTSMTL.WebWorkbench/README.md)，在自己的 .NET 宿主复用编辑和预览见[宿主示例](Tools/BTSMTL.WebWorkbench/README.md#接入-net-宿主)，接入项目合同见[接口说明](Tools/BTSMTL.WebWorkbench/API.md)，网页扩展可先运行[文档信息面板](Tools/BTSMTL.WebWorkbench/README.md#接入网页扩展)。
+打开「共享子图调用示例」，在「图入口」切换 `start` 和 `alternate`。快速预览的比较输出分别为 `true` 和 `false`。 [打开图示例](http://127.0.0.1:5367/?document=Graphs%2Fexample-shared-calls&mode=quick&panel=graph)
 
-想看真实的 3D 素材播放，可以用同包的原始 GLB 按[播放动画素材](Tools/BTSMTL.WebWorkbench/README.md#播放动画素材)启动。
+打开「示例摆臂」，浏览器会绘制随包的 GLB 动画在 0.5 秒的姿势。可以从检查器播放或定位到其他时刻。 [打开摆臂示例](http://127.0.0.1:5367/?resource=example-arm-swing&time=0.5)
+
+在终端按 `Ctrl+C` 停止服务。作者操作包含新建文档、更换引用和保存重开。自己的项目可以使用 .NET 宿主和网页扩展示例接入。 [作者操作](Tools/BTSMTL.WebWorkbench/README.md#从空工作区开始) · [.NET 宿主](Tools/BTSMTL.WebWorkbench/README.md#接入-net-宿主) · [接口说明](Tools/BTSMTL.WebWorkbench/API.md) · [网页扩展](Tools/BTSMTL.WebWorkbench/README.md#接入网页扩展)
