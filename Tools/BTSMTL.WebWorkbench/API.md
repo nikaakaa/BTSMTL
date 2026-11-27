@@ -181,7 +181,7 @@
 
 `documents[].files` 返回本次写入的文档原文，包括宿主因接口修改而更新的调用方。当前文档写入后，`content.files` 提供网页投影。当前文档仅以读修订参与编译时，`content` 为 `null`。网页在 `saved:true` 时接收已保存修订，同时按回执阶段显示具体失败原因。
 
-内容刷新回执单独使用 `stage=accepted/adopted/failed/unavailable`，并提供 `statusPath`；通过 `GET /api/preview/refreshes/{id}` 继续读取原请求。只有实际载入 ACK 为 applied 才为 adopted。只改输入时，宿主更新引用本目录方案的实际输入修订后载入或提交作业；包含技能内容的保存不能直接以旧场景包自动启动新档案，回执会给出 `jobError`。
+内容刷新回执单独使用 `stage=accepted/adopted/failed/unavailable`，并提供 `statusPath`；通过 `GET /api/preview/refreshes/{id}` 继续读取原请求。只有实际载入 ACK 为 applied 才为 adopted。切换文档、场景或所选 Player 后，页面继续按原请求读取回执，结果只更新发起保存的文档。自动封存需要本次保存的浏览上下文仍有效。只改输入时，宿主更新引用本目录方案的实际输入修订后载入或提交作业；包含技能内容的保存不能直接以旧场景包自动启动新档案，回执会给出 `jobError`。
 
 作者库写入由工作区根目录的 `.transaction.lock` 串行。Unity Editor 与 Host 同时保存时后到者等待，锁等待超过 30 秒报错。引用、私有图与 Timeline 的新增删除应放在同一次 `editingView` 中提交。若提交日志已写入而文件仍无法替换，保存及随后的读取返回 `503 authoring-commit-pending`，消息指出待提交的文件。文件可写后，首次读写会在原事务锁内补完保存，再给出完整的作者视图。
 

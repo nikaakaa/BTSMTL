@@ -236,11 +236,11 @@ export function timelinePath(documentId: string) {
 }
 
 let loadController: AbortController | null = null;
-let previewController: AbortController | null = null;
+let previewEffects: AbortController | null = null;
 type DocumentOpenResult = 'opened' | 'cancelled' | 'failed';
 
 useAuthoring.subscribe((state, previous) => {
-  if (state.target !== previous.target) previewController?.abort();
+  if (state.target !== previous.target) previewEffects?.abort();
 });
 
 type PreviewSelection = { kind: 'selected'; target: PlayerContentRefreshTarget; scene: { path: string; revision: string } }
@@ -315,86 +315,108 @@ function acceptSaveJob(receipt: PlayerJobReceipt) {
   if (receipt.stage === 'completed') session.selectRun(receipt.jobId);
 }
 
-async function trackInputPreview(target: AuthoringTarget, preview: NonNullable<InputSaveResult['preview']>,
-  liveId: string, controller: AbortController) {
-  let receipt = preview;
+function sameSaveScene(left: AuthoringEditingView['scene'], right: AuthoringEditingView['scene']) {
+  return left?.path === right?.path && left?.revision === right?.revision;
+}
+
+function saveSceneOutcome(outcome: SaveOutcome, scene: AuthoringEditingView['scene'],
+  current = sameSaveScene(scene, selectedScene(useWorkbench.getState()))): SaveOutcome {
+  return current ? outcome : { ...outcome,
+    message: `${outcome.message}。此回执对应保存时场景 ${scene?.path ?? '未选择'}，当前场景选择已改变` };
+}
+
+async function trackInputPreview(input: {
+  target: AuthoringTarget; scene: AuthoringEditingView['scene']; preview: NonNullable<InputSaveResult['preview']>;
+  liveId: string; controller: AbortController;
+}) {
+  const { target, scene, liveId, controller } = input;
+  let receipt = input.preview;
   const commandId = receipt.commandId;
   if (commandId === null) return;
+  const currentSave = () => {
+    const outcome = useAuthoring.getState().documents[target.documentPath]?.lastSave;
+    return outcome?.compilationState === 'not-required' && outcome.preview?.commandId === commandId ? outcome : null;
+  };
   try {
     while (receipt.stage === 'sent' || receipt.stage === 'submitted') {
       await new Promise(resolve => setTimeout(resolve, 1000));
-      controller.signal.throwIfAborted();
-      receipt = await playerApi.readCommand(liveId, commandId, controller.signal);
-      controller.signal.throwIfAborted();
-      const document = authoringDocument(useAuthoring.getState(), target);
-      const outcome = document.lastSave;
-      if (outcome?.compilationState !== 'not-required') return;
-      const next = { ...outcome, preview: receipt };
-      const job = document.saveRun?.receipt;
-      setDocument({ lastSave: { ...next, message: inputSaveMessage(next) + (job === undefined ? ''
-        : `；封存作业${stageNames[job.stage]}${job.error === null ? '' : `：${job.error}`}`) } }, target);
+      if (currentSave() === null) return;
+      const nextReceipt = await playerApi.readCommand(liveId, commandId);
+      const outcome = currentSave();
+      if (outcome === null) return;
+      if (nextReceipt.stage !== receipt.stage) {
+        const next = { ...outcome, preview: nextReceipt };
+        const job = authoringDocument(useAuthoring.getState(), target).saveRun?.receipt;
+        const jobMessage = job === undefined ? '' : `；封存作业${stageNames[job.stage]}${job.error === null ? '' : `：${job.error}`}`;
+        setDocument({ lastSave: saveSceneOutcome({ ...next, message: inputSaveMessage(next) + jobMessage }, scene) }, target);
+      }
+      receipt = nextReceipt;
     }
-    if (receipt.stage === 'applied') await playerService.refresh();
+    if (receipt.stage === 'applied' && !controller.signal.aborted) await playerService.refresh();
   } catch (error) {
     if (isAbort(error)) return;
-    const outcome = authoringDocument(useAuthoring.getState(), target).lastSave;
-    if (outcome?.compilationState !== 'not-required') return;
-    setDocument({ lastSave: { ...outcome,
-      message: `${inputSaveMessage(outcome)}；预览状态读取失败：${error instanceof Error ? error.message : String(error)}` } }, target);
+    const outcome = currentSave();
+    if (outcome === null) return;
+    setDocument({ lastSave: saveSceneOutcome({ ...outcome,
+      message: `${inputSaveMessage(outcome)}；预览状态读取失败：${error instanceof Error ? error.message : String(error)}` }, scene) }, target);
     consoleActions.error('预览', error);
   }
 }
 
 async function trackPreview(input: {
-  save: SavedCompilation; receipt: PlayerContentRefreshReceipt; controller: AbortController;
-  viewport: { width: number; height: number } | null;
+  target: AuthoringTarget; scene: AuthoringEditingView['scene']; save: SavedCompilation;
+  receipt: PlayerContentRefreshReceipt; controller: AbortController; viewport: { width: number; height: number } | null;
 }) {
+  const { target, scene, save, controller, viewport } = input;
   let receipt = input.receipt;
+  const ownsReceipt = () => {
+    const outcome = useAuthoring.getState().documents[target.documentPath]?.lastSave;
+    return outcome?.compilationState === 'succeeded' && outcome.preview?.requestId === input.receipt.requestId;
+  };
   try {
     while (receipt.stage === 'accepted') {
       await new Promise(resolve => setTimeout(resolve, 1000));
-      input.controller.signal.throwIfAborted();
-      const next = await authoringApi.refreshStatus(receipt.statusPath, input.controller.signal);
-      input.controller.signal.throwIfAborted();
+      if (!ownsReceipt()) return;
+      const next = await authoringApi.refreshStatus(receipt.statusPath);
+      if (!ownsReceipt()) return;
       if (next.stage !== receipt.stage) {
-        const outcome = savedOutcome(input.save, next, '');
-        setDocument({ lastSave: outcome });
-        consoleActions.log(outcome.ok ? 'info' : 'error', '预览', outcome.message, JSON.stringify(next));
+        const outcome = saveSceneOutcome(savedOutcome(save, next, ''), scene);
+        setDocument({ lastSave: outcome }, target);
+        consoleActions.log(outcome.ok ? 'info' : 'error', '预览', `${target.documentPath}：${outcome.message}`, JSON.stringify(next));
       }
       receipt = next;
     }
-    input.controller.signal.throwIfAborted();
-    if (receipt.stage !== 'adopted') return;
-    const live = await playerApi.live(receipt.liveId, input.controller.signal);
-    input.controller.signal.throwIfAborted();
-    const target = live.previewTarget;
-    if (target === null || target.content.kind !== 'scene' || target.content.revision !== receipt.adoptedContent.revision)
+    if (receipt.stage !== 'adopted' || controller.signal.aborted) return;
+    const live = await playerApi.live(receipt.liveId, controller.signal);
+    controller.signal.throwIfAborted();
+    const previewTarget = live.previewTarget;
+    if (previewTarget === null || previewTarget.content.kind !== 'scene' || previewTarget.content.revision !== receipt.adoptedContent.revision)
       throw new Error('Player 当前确认内容与本次采用回执不一致，未提交封存作业');
-    const content = target.content;
-    if (input.viewport === null || target.channels === null || content.source.kind === 'device') {
-      const reason = input.viewport === null ? '没有本次画面尺寸' : target.channels === null ? 'Player 未声明录制通道'
+    const content = previewTarget.content;
+    if (viewport === null || previewTarget.channels === null || content.source.kind === 'device') {
+      const reason = viewport === null ? '没有本次画面尺寸' : previewTarget.channels === null ? 'Player 未声明录制通道'
         : '设备输入没有固定修订';
-      setDocument({ lastSave: { ...savedOutcome(input.save, receipt, ''), message: `已保存、编译并采用；${reason}，未提交封存作业` } });
+      setDocument({ lastSave: { ...savedOutcome(save, receipt, ''), message: `已保存、编译并采用；${reason}，未提交封存作业` } }, target);
       session.selectRun(null);
       await playerService.refresh();
       return;
     }
     const request = await session.prepareRun({ kind: 'adopted',
-      target: { ...target, channels: target.channels, content: { ...content, source: content.source } }, viewport: input.viewport,
-    }, input.controller.signal);
-    input.controller.signal.throwIfAborted();
-    const job = await playerApi.startJob(request, input.controller.signal);
-    input.controller.signal.throwIfAborted();
-    setDocument({ lastSave: savedOutcome(input.save, receipt, '') });
+      target: { ...previewTarget, channels: previewTarget.channels, content: { ...content, source: content.source } }, viewport,
+    }, controller.signal);
+    controller.signal.throwIfAborted();
+    const job = await playerApi.startJob(request, controller.signal);
+    controller.signal.throwIfAborted();
+    setDocument({ lastSave: savedOutcome(save, receipt, '') }, target);
     acceptSaveJob(job);
     await Promise.all([playerService.refresh(), session.refresh()]);
   } catch (error) {
-    if (isAbort(error)) return;
-    const outcome = savedOutcome(input.save, receipt, '');
-    setDocument({ lastSave: {
+    if (isAbort(error) || !ownsReceipt()) return;
+    const outcome = savedOutcome(save, receipt, '');
+    setDocument({ lastSave: saveSceneOutcome({
       ...outcome, ok: false,
       message: `${outcome.message}；${receipt.stage === 'adopted' ? '采用后封存' : '预览状态读取'}失败：${error instanceof Error ? error.message : String(error)}`,
-    } });
+    }, scene) }, target);
     consoleActions.error('预览', error);
   }
 }
@@ -497,12 +519,13 @@ function publishDocument() {
 
 useWorkbench.subscribe((state, previous) => {
   if (state.liveId !== previous.liveId) {
-    previewController?.abort();
+    previewEffects?.abort();
     if (get().target !== null) setDocument({ saveRun: null });
   }
   if (state.generation !== previous.generation) publishDocument();
-  if (JSON.stringify(selectedScene(state)) !== JSON.stringify(selectedScene(previous))) {
-    previewController?.abort();
+  if ((state.sources !== previous.sources || state.contentSelection !== previous.contentSelection) &&
+    !sameSaveScene(selectedScene(state), selectedScene(previous))) {
+    previewEffects?.abort();
     scheduleDocumentReload(get().target);
   }
   if (state.archiveJobs === previous.archiveJobs) return;
@@ -985,8 +1008,8 @@ export const authoringActions = {
     const editingView = editingViewFor(current, drafts);
     const submittedFiles = new Map(drafts.map(({ write, files }) => [write.documentPath, files]));
     const apply = operation === 'apply';
-    previewController?.abort();
-    const controller = previewController = new AbortController();
+    previewEffects?.abort();
+    const controller = previewEffects = new AbortController();
     const viewport = useWorkbench.getState().playerViewport;
     const scene = editingView.scene;
     setDocument({ saving: true, inputRevision: { kind: 'catalog' }, saveRun: null }, target);
@@ -994,7 +1017,7 @@ export const authoringActions = {
       const received = new Map(receipts.map(document => [document.documentPath, document]));
       const missing = editingView.writes.find(write => !write.deleted && !received.has(write.documentPath));
       if (missing !== undefined) throw new Error(`保存回执没有返回文档 ${missing.documentPath}。`);
-      const currentScene = JSON.stringify(scene) === JSON.stringify(selectedScene(useWorkbench.getState()));
+      const currentScene = sameSaveScene(scene, selectedScene(useWorkbench.getState()));
       const previousDocuments = useAuthoring.getState().documents;
       const nextDocuments = { ...previousDocuments };
       const saved = new Map(receipts.flatMap(receipt => {
@@ -1044,8 +1067,7 @@ export const authoringActions = {
       for (const path of deleted) delete nextDocuments[path];
       const selected = nextDocuments[target.documentPath];
       if (selected !== undefined) nextDocuments[target.documentPath] = { ...selected, saving: false,
-        lastSave: currentScene ? lastSave : { ...lastSave,
-          message: `${lastSave.message}。此回执对应保存时场景 ${scene?.path ?? '未选择'}，当前场景选择已改变` } };
+        lastSave: saveSceneOutcome(lastSave, scene, currentScene) };
       const state = useAuthoring.getState();
       const closed = state.target !== null && deleted.includes(state.target.documentPath);
       const directory = state.directory?.filter(document => !deleted.includes(document.documentPath))
@@ -1059,7 +1081,8 @@ export const authoringActions = {
       if (closed || (state.target !== null && received.has(state.target.documentPath))) publishDocument();
       if (deleted.length !== 0 || receipts.some(document => documents[document.documentPath]?.revision === null))
         void authoringActions.listDocuments();
-      return isActiveTarget(target) && currentScene && !controller.signal.aborted;
+      if (!isActiveTarget(target) || !currentScene) controller.abort();
+      return !controller.signal.aborted;
     };
     try {
       if (operation === 'save') {
@@ -1145,11 +1168,11 @@ export const authoringActions = {
         consoleActions.log(result.previewError !== null || result.jobError !== null || stage === 'rejected' || stage === 'not-applied'
           ? 'error' : 'info', '作者', message, documentSaveLog(result));
         setDocument({ inputRevision: { kind: 'saved', items: result.inputs } }, target);
+        if (apply && preview !== null && (stage === 'sent' || stage === 'submitted') && selection?.kind === 'selected')
+          void trackInputPreview({ target, scene, preview, liveId: selection.target.liveId, controller });
         if (apply && currentSkill) {
           if (result.job !== null && !controller.signal.aborted) acceptSaveJob(result.job);
           if (stage === 'applied') await playerService.refresh();
-          if (preview !== null && (stage === 'sent' || stage === 'submitted') && selection?.kind === 'selected')
-            void trackInputPreview(target, preview, selection.target.liveId, controller);
           await session.loadInputs();
           if (result.job !== null) await session.refresh();
         }
@@ -1160,9 +1183,9 @@ export const authoringActions = {
       const currentSkill = accept(result.documents, result.content, outcome);
       consoleActions.log(outcome.ok ? 'info' : 'error', '作者', `${target.documentPath}：${outcome.message}`,
         documentSaveLog({ ...outcome, documents: result.documents }));
-      if (apply && currentSkill && result.preview !== null && !controller.signal.aborted) {
+      if (apply && result.preview !== null) {
         consoleActions.log(outcome.ok ? 'info' : 'error', '预览', outcome.message, JSON.stringify(result.preview));
-        void trackPreview({ save: result, receipt: result.preview, controller, viewport });
+        void trackPreview({ target, scene, save: result, receipt: result.preview, controller, viewport });
       }
     } catch (error) {
       const revisionConflict = error instanceof ApiError && error.status === 409;
