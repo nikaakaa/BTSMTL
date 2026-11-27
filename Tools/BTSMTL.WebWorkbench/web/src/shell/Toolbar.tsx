@@ -116,7 +116,8 @@ function DocumentAuthoringStatus() {
       dirty: documents.reduce((count, owner) => count + Object.keys(owner.edited).length + owner.removed.length, 0),
       removed: documents.reduce((count, owner) => count + owner.removed.length, 0),
       variablesWriting: documents.some(owner => owner.variablesWriting),
-      externalChange: documents.some(owner => owner.externalChange), saving: documents.some(owner => owner.saving), lastSave: document.lastSave,
+      externalChange: documents.some(owner => owner.externalChange), saving: documents.some(owner => owner.saving),
+      lastSave: document.lastSave, saveRunId: document.saveRunId,
       undoDepth: document.undo.length, redoDepth: document.redo.length };
   }));
   useEffect(() => {
@@ -188,7 +189,7 @@ function DocumentAuthoringStatus() {
         onClick={() => void authoringActions.save('compile')}>保存并编译</Button>}
       {canApply && <Button disabled={state.saving || state.deleting} tip="保存后按当前选择编译、发布并请求 Player 应用"
         onClick={() => void authoringActions.save('apply')}>保存并应用</Button>}
-      {lastSave && (dirty === 0 || !lastSave.ok) && <SaveResult outcome={lastSave} />}
+      {lastSave && (dirty === 0 || !lastSave.ok) && <SaveResult outcome={lastSave} jobId={state.saveRunId} />}
     </div>
   );
 }

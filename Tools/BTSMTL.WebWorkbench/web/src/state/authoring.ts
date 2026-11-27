@@ -12,7 +12,7 @@ import { workspaceDocumentsApi, type DocumentType, type MacroInterfaceEdit, type
 import type { VariablesQuery, VariablesValue } from '../api/variables';
 import { playerApi } from '../api/player';
 import { resourceRegistrationApi, scopeQueryKey, type AuthoringScope, type ScopeQuery } from '../api/resourceRegistration';
-import type { PlayerJobReceipt } from '../api/playerRecords';
+import type { PlayerJobId, PlayerJobReceipt } from '../api/playerRecords';
 import type { PreviewQuickEntry } from '../api/previewQuickRecords';
 import type { AuthorTimeline, ExecutionCall, GraphNode, GraphPort, RunSource } from '../api/types';
 import {
@@ -28,7 +28,7 @@ import { consoleActions, selectedScene, selectionActions, useWorkbench, type Sel
 import { documentObservationNotice, graphHierarchy, routeObservation, type DocumentObservationBinding } from './graphModel';
 import { findTimelineClip as findTimelineClipInViews, findTimelineMarker, findTimelineTrack, type TimelineObservationBinding } from './timelineModel';
 import { playerService } from './player';
-import { session, stageNames } from './session';
+import { session } from './session';
 
 // 作者编辑（共享文档 9.x）：当前运行所属文档的 JSON 文件。原文按路径保存；编辑过的文件解析后改写，
 // 保存时整份写回。宿主未启用作者接口时 available=false，作者模式不可用。
@@ -73,7 +73,7 @@ export interface AuthoringDocument {
   programId: string | null;
   inputActorId: string | null;
   inputRevision: { kind: 'catalog' } | { kind: 'saved'; items: InputRevision[] } | { kind: 'rejected'; reason: string };
-  saveRun: { kind: 'waiting' | 'terminal'; receipt: PlayerJobReceipt } | null;
+  saveRunId: PlayerJobId | null;
   revision: string | null;
   sourceRevision: string | null;
   documentRevision: string | null;
@@ -133,7 +133,7 @@ export interface AddedPort {
 export const newDocument = (): Omit<AuthoringDocument, 'kind'> => ({
   rootFile: null, identity: null, sourceIdentity: null, contentDomain: null, authoringType: null, name: '', roles: {}, variables: null, variablesWriting: false, documentSources: [],
   programId: null, inputActorId: null,
-  inputRevision: { kind: 'catalog' }, saveRun: null, revision: null, sourceRevision: null, documentRevision: null,
+  inputRevision: { kind: 'catalog' }, saveRunId: null, revision: null, sourceRevision: null, documentRevision: null,
   files: {}, sourceFiles: {}, edited: {}, removed: [], version: 0, undo: [], redo: [],
   loading: false, externalChange: false, addedPorts: {},
   saving: false, lastSave: null,
@@ -300,19 +300,13 @@ function documentSaveLog<T extends { documents: WorkspaceDocumentInfo[]; content
   return JSON.stringify({ ...receipt, documents: documents.map(({ documentPath, revision }) => ({ documentPath, revision })) }, null, 2);
 }
 
-function acceptSaveJob(receipt: PlayerJobReceipt) {
-  const waiting = receipt.stage === 'queued' || receipt.stage === 'running';
-  const outcome = get().lastSave;
-  setDocument({ saveRun: { kind: waiting ? 'waiting' : 'terminal', receipt } });
-  if (outcome) {
-    const source = outcome.compilationState === 'succeeded'
-      ? savedOutcome(outcome, outcome.preview, '').message
-      : outcome.compilationState === 'not-required' ? inputSaveMessage(outcome) : outcome.message;
-    setDocument({ lastSave: { ...outcome, ok: outcome.compilationState === 'not-required' || waiting || receipt.stage === 'completed',
-      message: `${source}；封存作业${stageNames[receipt.stage]}${receipt.error === null ? '' : `：${receipt.error}`}`,
-    } });
-  }
-  if (receipt.stage === 'completed') session.selectRun(receipt.jobId);
+function bindSaveRun(target: AuthoringTarget, receipt: PlayerJobReceipt, controller: AbortController) {
+  const document = useAuthoring.getState().documents[target.documentPath];
+  if (document === undefined || document.saving) return;
+  setDocument({ saveRunId: receipt.jobId }, target);
+  if (!controller.signal.aborted && (receipt.stage === 'completed' ||
+    useWorkbench.getState().archiveJobs.some(job => job.jobId === receipt.jobId && job.stage === 'completed')))
+    session.selectRun(receipt.jobId);
 }
 
 function sameSaveScene(left: AuthoringEditingView['scene'], right: AuthoringEditingView['scene']) {
@@ -346,9 +340,7 @@ async function trackInputPreview(input: {
       if (outcome === null) return;
       if (nextReceipt.stage !== receipt.stage) {
         const next = { ...outcome, preview: nextReceipt };
-        const job = authoringDocument(useAuthoring.getState(), target).saveRun?.receipt;
-        const jobMessage = job === undefined ? '' : `；封存作业${stageNames[job.stage]}${job.error === null ? '' : `：${job.error}`}`;
-        setDocument({ lastSave: saveSceneOutcome({ ...next, message: inputSaveMessage(next) + jobMessage }, scene) }, target);
+        setDocument({ lastSave: saveSceneOutcome({ ...next, message: inputSaveMessage(next) }, scene) }, target);
       }
       receipt = nextReceipt;
     }
@@ -405,11 +397,10 @@ async function trackPreview(input: {
       target: { ...previewTarget, channels: previewTarget.channels, content: { ...content, source: content.source } }, viewport,
     }, controller.signal);
     controller.signal.throwIfAborted();
-    const job = await playerApi.startJob(request, controller.signal);
-    controller.signal.throwIfAborted();
-    setDocument({ lastSave: savedOutcome(save, receipt, '') }, target);
-    acceptSaveJob(job);
-    await Promise.all([playerService.refresh(), session.refresh()]);
+    const job = await playerApi.startJob(request);
+    if (!ownsReceipt()) return;
+    bindSaveRun(target, job, controller);
+    if (!controller.signal.aborted) await Promise.all([playerService.refresh(), session.refresh()]);
   } catch (error) {
     if (isAbort(error) || !ownsReceipt()) return;
     const outcome = savedOutcome(save, receipt, '');
@@ -518,23 +509,18 @@ function publishDocument() {
 }
 
 useWorkbench.subscribe((state, previous) => {
-  if (state.liveId !== previous.liveId) {
-    previewEffects?.abort();
-    if (get().target !== null) setDocument({ saveRun: null });
-  }
+  if (state.liveId !== previous.liveId) previewEffects?.abort();
   if (state.generation !== previous.generation) publishDocument();
   if ((state.sources !== previous.sources || state.contentSelection !== previous.contentSelection) &&
     !sameSaveScene(selectedScene(state), selectedScene(previous))) {
     previewEffects?.abort();
     scheduleDocumentReload(get().target);
   }
-  if (state.archiveJobs === previous.archiveJobs) return;
-  const saved = get().saveRun;
-  if (saved?.kind !== 'waiting') return;
-  const jobId = saved.receipt.jobId;
-  const receipt = state.archiveJobs.find(job => job.jobId === jobId);
-  if (!receipt) return;
-  if (receipt.stage !== saved.receipt.stage) acceptSaveJob(receipt);
+  if (state.archiveJobs === previous.archiveJobs || previewEffects === null || previewEffects.signal.aborted) return;
+  const jobId = get().saveRunId;
+  if (jobId === null || state.runId === jobId) return;
+  const completed = (job: PlayerJobReceipt) => job.jobId === jobId && job.stage === 'completed';
+  if (state.archiveJobs.some(completed) && !previous.archiveJobs.some(completed)) session.selectRun(jobId);
 });
 
 let pendingListing: { isCurrentRequest(): boolean; promise: Promise<void> } | null = null;
@@ -1012,7 +998,7 @@ export const authoringActions = {
     const controller = previewEffects = new AbortController();
     const viewport = useWorkbench.getState().playerViewport;
     const scene = editingView.scene;
-    setDocument({ saving: true, inputRevision: { kind: 'catalog' }, saveRun: null }, target);
+    setDocument({ saving: true, inputRevision: { kind: 'catalog' }, saveRunId: null }, target);
     const accept = (receipts: WorkspaceDocumentSnapshot[], content: Pick<AuthoringSnapshot, 'files'> | null, lastSave: SaveOutcome) => {
       const received = new Map(receipts.map(document => [document.documentPath, document]));
       const missing = editingView.writes.find(write => !write.deleted && !received.has(write.documentPath));
@@ -1058,7 +1044,7 @@ export const authoringActions = {
           sourceIdentity: receipt.sourceIdentity, contentDomain: receipt.contentDomain, roles: receipt.roles, name: receipt.name,
           draftPreviewEntry: undefined, sourceRevision: null, documentRevision: null, files, sourceFiles: receipt.files, variables: null,
           ...rebaseSavedEdits(current.files, submitted, files, current, current.rootFile), externalChange: false,
-          undo, redo, version: current.version + 1, lastSave: null,
+          undo, redo, version: current.version + 1, lastSave: null, saveRunId: null,
         };
       }
       // 已删除的文档没有回执；保存后仍处于删除状态的从网页移除。
@@ -1161,7 +1147,7 @@ export const authoringActions = {
         const preview = result.preview;
         const stage = preview?.stage;
         const detail = !apply ? null : result.job === null ? result.jobError === null ? `未提交封存作业：${jobBlocked ?? '宿主未返回作业'}` : null
-          : '新输入封存作业已受理，等待完成；旧观察层已过期';
+          : '旧观察层已过期';
         const message = `${inputSaveMessage(result)}（${result.inputs.length} 项）${detail === null ? '' : `；${detail}`}`;
         const currentSkill = accept(result.documents, result.content, { saved: true, compilationState: 'not-required', preview,
           previewError: result.previewError, jobError: result.jobError, ok: true, message, errors: [] });
@@ -1170,8 +1156,8 @@ export const authoringActions = {
         setDocument({ inputRevision: { kind: 'saved', items: result.inputs } }, target);
         if (apply && preview !== null && (stage === 'sent' || stage === 'submitted') && selection?.kind === 'selected')
           void trackInputPreview({ target, scene, preview, liveId: selection.target.liveId, controller });
+        if (apply && result.job !== null) bindSaveRun(target, result.job, controller);
         if (apply && currentSkill) {
-          if (result.job !== null && !controller.signal.aborted) acceptSaveJob(result.job);
           if (stage === 'applied') await playerService.refresh();
           await session.loadInputs();
           if (result.job !== null) await session.refresh();

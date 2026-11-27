@@ -1,5 +1,7 @@
+import type { PlayerJobId } from '../api/playerRecords';
 import type { SaveOutcome } from '../state/authoring';
-import { consoleActions } from '../state/store';
+import { stageNames } from '../state/session';
+import { consoleActions, useWorkbench } from '../state/store';
 import { Button, Tip } from '../ui/controls';
 import { compilationDetails, preparationPhaseDetails } from '../ui/compilationReport';
 import { openPanel } from './layout';
@@ -93,18 +95,24 @@ function commandDetails(command: PreviewCommand | null): string[] {
   return lines;
 }
 
-export function SaveResult({ outcome }: { outcome: SaveOutcome }) {
-  const warning = submissionErrors(outcome).length !== 0 ||
+export function SaveResult({ outcome, jobId }: { outcome: SaveOutcome; jobId: PlayerJobId | null }) {
+  const jobs = useWorkbench(state => jobId === null ? null : state.archiveJobs);
+  const job = jobs?.find(item => item.jobId === jobId);
+  const recording = jobId === null ? null : job === undefined ? '录制已提交' : `录制${stageNames[job.stage]}`;
+  const recordingWarning = job !== undefined && job.stage !== 'queued' && job.stage !== 'running' && job.stage !== 'completed';
+  const warning = recordingWarning || submissionErrors(outcome).length !== 0 ||
     (outcome.compilationState === 'not-required' && (outcome.preview?.stage === 'rejected' || outcome.preview?.stage === 'not-applied')) ||
     (outcome.compilationState === 'succeeded' && (outcome.preview?.stage === 'failed' || outcome.preview?.stage === 'unavailable'));
+  const message = recording === null ? outcome.message : `${outcome.message}；${recording}${job?.error ? `：${job.error}` : ''}`;
   return (
-    <Tip content={`${outcome.message}\n点击查看完整保存结果与原始回执`}>
+    <Tip content={`${message}\n点击查看完整保存结果与原始回执`}>
       <Button variant="ghost" className={outcome.ok && !warning ? styles.dim : styles.warn} onClick={() => {
-        const entryId = consoleActions.log(!outcome.ok ? 'error' : warning ? 'warn' : 'info', '作者', outcome.message,
-          `${resultDetails(outcome)}\n\n${JSON.stringify(outcome, null, 2)}`);
+        const detail = jobId === null ? '' : `\n\n录制作业 ${jobId}${job === undefined ? '' : `\n${JSON.stringify(job, null, 2)}`}`;
+        const entryId = consoleActions.log(!outcome.ok ? 'error' : warning ? 'warn' : 'info', '作者', message,
+          `${resultDetails(outcome)}\n\n${JSON.stringify(outcome, null, 2)}${detail}`);
         consoleActions.focus(entryId);
         openPanel('console');
-      }}>{resultLabel(outcome)}</Button>
+      }}>{recording === null ? resultLabel(outcome) : `${resultLabel(outcome)} · ${recording}`}</Button>
     </Tip>
   );
 }
