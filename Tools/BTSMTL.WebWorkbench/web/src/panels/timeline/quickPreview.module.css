@@ -1,13 +1,23 @@
-.bar {
+.preview {
   flex: none;
   border-bottom: 1px solid var(--line);
 }
 
-.preview {
-  flex: none;
+.preview[data-details] {
   max-height: 55%;
   overflow: auto;
-  border-bottom: 1px solid var(--line);
+}
+
+.preview > .strip {
+  height: calc(var(--panel-bar) + 8px);
+  gap: var(--gap-1);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.strip > :not(.grow) {
+  flex: none;
 }
 
 .details {
@@ -27,23 +37,13 @@
 
 .status {
   color: var(--text-dim);
-  white-space: nowrap;
 }
 
 .status[data-stale] {
   color: var(--warn);
 }
 
-.reason {
-  min-width: 0;
-  flex: 0 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-dim);
-}
-
-.reason[role='alert'] {
+.status[role='alert'] {
   color: var(--reject);
 }
 

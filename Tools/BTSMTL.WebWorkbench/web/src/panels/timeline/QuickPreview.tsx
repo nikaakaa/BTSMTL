@@ -202,8 +202,8 @@ export function QuickBar() {
     return document && choice ? [{ authoring: root!, name: quickEntryName(choice.entry, `${document.displayName} / ${choice.displayName}`) }, ...listed] : listed;
   }, [description, state.documents, active, state.target]);
   const busy = running || progress !== null || state.description.kind === 'loading';
-  return <section className={open ? styles.preview : styles.bar} aria-label="快预览">
-    <PanelBar wrap>
+  return <section className={styles.preview} data-details={open || undefined} aria-label="快预览">
+    <PanelBar className={styles.strip}>
       <strong>快速预览</strong>
       {[{ kind: 'graph', label: '连看', placeholder: '连看入口图' },
         { kind: 'timeline', label: '单看 Timeline', placeholder: '单看某条 Timeline' },
@@ -233,8 +233,6 @@ export function QuickBar() {
           const scheme = description.root?.inputSchemes.find(item => quickInputSourceKey(item.source) === value);
           if (scheme !== undefined) quickPreview.selectScheme(scheme.source);
         }} />}
-      {status && <span role="status" className={styles.status} data-stale={stale || undefined}>{status}</span>}
-      {(failure ?? reason) && <span role={failure ? 'alert' : 'status'} className={styles.reason} title={failure ?? reason ?? undefined}>{failure ?? reason}</span>}
       <span className={styles.grow} />
       {quickJobCancellable(job) && job.kind !== 'settled'
         ? <Button variant="ghost" onClick={() => void quickPreview.cancel()}>{job.kind === 'cancel-failed' ? '重试取消' : '取消'}</Button>
@@ -252,9 +250,13 @@ export function QuickBar() {
           }).finally(() => setRunning(false));
         }}>{running ? '正在准备真实运行' : '真实运行一次'}</Button>}
     </PanelBar>
-    {playerAvailable && sceneApplyReason !== null && <p role="status" className={styles.reason}>{sceneApplyReason}</p>}
-    {runError !== null && <p role="alert" className={styles.reason}>{runError}</p>}
-    {!stale && plan?.graphExecution && <QuickGraphValues execution={plan.graphExecution} instant={instantGraph} />}
+    <PanelBar className={styles.strip}>
+      {status && <span role="status" className={styles.status} data-stale={stale || undefined}>{status}</span>}
+      {(failure ?? reason) && <span role={failure ? 'alert' : 'status'} className={styles.status}>{failure ?? reason}</span>}
+      {playerAvailable && sceneApplyReason !== null && <span role="status" className={styles.status}>{sceneApplyReason}</span>}
+      {runError !== null && <span role="alert" className={styles.status}>{runError}</span>}
+      {!stale && plan?.graphExecution && <QuickGraphValues execution={plan.graphExecution} instant={instantGraph} />}
+    </PanelBar>
     {open && <QuickDetails />}
   </section>;
 }
@@ -266,7 +268,7 @@ function QuickGraphValues({ execution, instant }: {
   const seconds = useWorkbench(state => state.quickPreview.seconds);
   const documents = useAuthoring(state => state.documents);
   const directory = useAuthoring(state => state.directory);
-  if (execution.kind === 'failed') return <p role="alert" className={styles.notice}>图执行失败 · {execution.error}</p>;
+  if (execution.kind === 'failed') return <span role="alert" className={styles.status}>图执行失败 · {execution.error}</span>;
   const values = execution.series.flatMap(series => {
     let low = 0;
     let high = series.samples.length;
@@ -286,13 +288,13 @@ function QuickGraphValues({ execution, instant }: {
       source: { documentPath, graphId, nodeId, edgeId: '', displayPath: invocationPath },
       label: `${name} / ${node?.displayName ?? nodeId}.${port?.displayName ?? portId}` }];
   });
-  return <PanelBar wrap>
+  return <>
     <strong>图执行结果</strong>
     {execution.kind === 'inProgress' && <span>到达预览范围终点时入口仍在运行</span>}
     {values.length === 0 && <span>{instant ? '这个入口没有求值的输出端口' : '到当前时刻没有输出端口求值'}</span>}
     {values.map(({ key, sample, source, label }) => <LocationButton key={key} source={source}
       label={`${label} = ${sample.value}${instant ? '' : `（${sample.seconds.toFixed(3)} 秒）`}`} />)}
-  </PanelBar>;
+  </>;
 }
 
 // 推导停止的原因按作者能懂的话显示。

@@ -52,8 +52,8 @@ export function Fold({ title, name, summary, actions, defaultOpen = false, neste
   );
 }
 
-export function PanelBar({ children, wrap }: { children: ReactNode; wrap?: boolean }) {
-  return <div className={styles.panelBar} data-wrap={wrap}>{children}</div>;
+export function PanelBar({ children, wrap, className }: { children: ReactNode; wrap?: boolean; className?: string }) {
+  return <div className={className ? styles.panelBar + ' ' + className : styles.panelBar} data-wrap={wrap}>{children}</div>;
 }
 
 export function BarSeparator() {
