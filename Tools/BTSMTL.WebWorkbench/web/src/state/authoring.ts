@@ -23,7 +23,6 @@ import {
   storedNodeName, transitionPayload,
 } from './graphDocument';
 import { isWeighted, splitCurve } from './curveSplit';
-import { adapterCatalogCache } from './adapterCatalog';
 import { consoleActions, selectedScene, selectionActions, useWorkbench, type SelectionSlice } from './store';
 import { documentObservationNotice, graphHierarchy, routeObservation, type DocumentObservationBinding } from './graphModel';
 import { findTimelineClip as findTimelineClipInViews, findTimelineMarker, findTimelineTrack, type TimelineObservationBinding } from './timelineModel';
@@ -872,17 +871,8 @@ export const authoringActions = {
 
   async refreshReferenceReplacement(result: ReferenceReplacementCompleted) {
     const owners = referenceReplacementOwners(result).filter(owner => useAuthoring.getState().documents[authoringTargetKey(owner.target)] !== undefined);
-    const [catalogResults, snapshots, resourceCatalog] = await Promise.all([
-      Promise.allSettled([authoringApi.carriers()]),
-      Promise.allSettled(owners.map(owner => workspaceDocumentsApi.open(owner.target.documentPath))),
-      adapterCatalogCache.refresh(authoringApi.catalog),
-    ]);
+    const snapshots = await Promise.allSettled(owners.map(owner => workspaceDocumentsApi.open(owner.target.documentPath)));
     const failures: { text: string; entryId: number | null }[] = [];
-    if (resourceCatalog.kind === 'failed') failures.push(resourceCatalog.failure);
-    const catalogResult = catalogResults[0];
-    const catalog = catalogResult.status === 'fulfilled' ? catalogResult.value : null;
-    if (catalogResult.status === 'rejected') failures.push({ text: '作者引用已替换，载体目录重新读取失败',
-      entryId: consoleActions.error('Project', catalogResult.reason) });
     const conflicts = referenceReplacementConflicts(result, useAuthoring.getState(), 'refresh');
     const blocked = new Set(conflicts.map(item => item.owner));
     const documents = { ...useAuthoring.getState().documents };
@@ -921,8 +911,8 @@ export const authoringActions = {
         };
       }
     });
-    set({ documents, ...(catalog === null ? {} : { carrierRevision: catalog.authoringRevision }) });
-    return { catalog, conflicts, failures };
+    set({ documents });
+    return { conflicts, failures };
   },
 
   revert() {

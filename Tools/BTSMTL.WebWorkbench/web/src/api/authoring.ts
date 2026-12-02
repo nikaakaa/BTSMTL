@@ -755,8 +755,6 @@ export const authoringApi = {
       domain: plan.domain, oldValue: plan.oldValue, newValue: plan.newValue, context: plan.context, expectedRevision: plan.revision }), 'commit'),
   export: async (documentPath: string, kind: DocumentExportKind, editingView: AuthoringEditingView) =>
     readDocumentExport(await postJson<unknown>(documentQueryPath(documentPath, `exports/${kind}`), { editingView })),
-  carriers: (signal?: AbortSignal) => getJson<unknown>('/api/authoring/publication/scopes', signal)
-    .then(value => object({ availability: readAuthoringAvailability, authoringRevision: text })(value, 'Carriers')),
   creationOptions: async (signal?: AbortSignal) => readCreationOptions(await getText('/api/authoring/documents/creation-options', signal)),
   createDocumentDraft: async (request: DocumentCreationRequest) => {
     return readDocumentCreationDraft(JSON.parse(await postText('/api/authoring/documents/create',
