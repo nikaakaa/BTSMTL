@@ -239,14 +239,16 @@ export const playerService = {
     }
   },
 
-  async updateCode(playerBuildId: string) {
+  async updateCode(playerBuildId: string, onFailure?: (entryId: number | null) => void) {
     try {
       const result = await playerApi.updateCode(crypto.randomUUID(), playerBuildId);
       const raw = JSON.stringify(result);
       switch (result.state) {
-        case 'rejected':
-          consoleActions.log('error', source, `代码更新被拒绝：${result.refusals.join('\n')}`, raw);
+        case 'rejected': {
+          const entryId = consoleActions.log('error', source, `代码更新被拒绝：${result.refusals.join('\n')}`, raw);
+          onFailure?.(entryId);
           break;
+        }
         case 'unchanged':
           consoleActions.log('info', source, 'Player 代码没有变化，继续使用当前版本。', raw);
           break;
@@ -257,7 +259,8 @@ export const playerService = {
       }
       return result;
     } catch (error) {
-      consoleActions.error(source, error);
+      const entryId = consoleActions.error(source, error);
+      onFailure?.(entryId);
       return null;
     }
   },

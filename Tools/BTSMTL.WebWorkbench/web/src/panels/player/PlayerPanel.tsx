@@ -169,13 +169,19 @@ function PlayerView() {
   const visible = usePanelVisible();
   const stage = useRef<HTMLDivElement>(null);
   const [captureBinding, setCaptureBinding] = useState<string | null>(null);
-  const [codeUpdate, setCodeUpdate] = useState<{ kind: 'compiling' | 'ready' | 'adopting'; buildId: string } | null>(null);
+  const [codeUpdate, setCodeUpdate] = useState<
+    | { kind: 'compiling' | 'adopting' }
+    | { kind: 'ready'; buildId: string }
+    | { kind: 'failed'; entryId: number | null }
+    | null
+  >(null);
   const selectedLiveId = state.liveId;
-  const codeBusy = codeUpdate !== null && codeUpdate.kind !== 'ready';
+  const codeBusy = codeUpdate?.kind === 'compiling' || codeUpdate?.kind === 'adopting';
   const updateCode = async (buildId: string) => {
-    setCodeUpdate({ kind: 'compiling', buildId });
-    const result = await playerService.updateCode(buildId);
-    setCodeUpdate(result?.state === 'created' ? { kind: 'ready', buildId: result.buildId } : null);
+    setCodeUpdate({ kind: 'compiling' });
+    const result = await playerService.updateCode(buildId, entryId => setCodeUpdate({ kind: 'failed', entryId }));
+    if (result?.state === 'created') setCodeUpdate({ kind: 'ready', buildId: result.buildId });
+    else if (result?.state === 'unchanged') setCodeUpdate(null);
   };
   const player = state.live?.player ?? null;
   const source = player?.source;
@@ -244,10 +250,11 @@ function PlayerView() {
           </MenuButton>
           {codeUpdate?.kind === 'compiling' && <span className={styles.dim}>正在编译 Player 代码…</span>}
           {codeUpdate?.kind === 'adopting' && <span className={styles.dim}>正在采用新代码版本…</span>}
+          {codeUpdate?.kind === 'failed' && <ErrorLine text="Player 代码更新失败 · 查看原因" entryId={codeUpdate.entryId} />}
           {codeUpdate?.kind === 'ready' && (selectedLiveId
             ? <Button variant="ghost" tip="重启所选播放器并重新载入其现有内容" onClick={async () => {
               const buildId = codeUpdate.buildId;
-              setCodeUpdate({ kind: 'adopting', buildId });
+              setCodeUpdate({ kind: 'adopting' });
               const applied = await playerService.adoptCode(selectedLiveId, buildId);
               setCodeUpdate(applied ? null : { kind: 'ready', buildId });
             }}>采用新代码版本</Button>
