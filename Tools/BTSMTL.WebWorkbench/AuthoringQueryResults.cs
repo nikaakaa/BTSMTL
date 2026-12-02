@@ -57,7 +57,20 @@ public static class AuthoringQueryResults
             ArgumentException => ("authoring-request", 400),
             _ => ("authoring-conflict", 409)
         };
-        return Result(new JObject { ["success"] = false, ["code"] = code, ["message"] = exception.Message }, status);
+        var result = new JObject { ["success"] = false, ["code"] = code, ["message"] = exception.Message };
+        if (exception is AuthoringDocumentRevisionConflictException conflict)
+        {
+            result["saved"] = false;
+            result["content"] = null;
+            result["documents"] = new JArray();
+            result["documentConflicts"] = new JArray(conflict.Conflicts.Select(entry => new JObject
+            {
+                ["documentPath"] = entry.DocumentPath,
+                ["expectedRevision"] = entry.ExpectedRevision,
+                ["actualRevision"] = entry.ActualRevision
+            }));
+        }
+        return Result(result, status);
     }
 
     static IResult Result(object? result, int statusCode)

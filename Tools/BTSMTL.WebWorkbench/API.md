@@ -109,7 +109,7 @@
 | `POST /api/authoring/documents/changes?wait=20` | 不重复的 `[{documentPath, revision, includeContent?}]` | 返回 `{success, changes:[{documentPath, revision, document?}]}`，只列发生变化的文档；`includeContent` 为真时附现存文档的原文，修订为空字符串表示文档缺失，等待到期无变化返回空数组 |
 | `GET /api/authoring/documents/elements` | `kind?` | 文档种类的正式模板 |
 | `POST /api/authoring/documents/editing-view` | `editingView` | 按编辑视图解析后的文档快照，不写盘 |
-| `PUT /api/authoring/documents` | `editingView` | 保存作者文档，返回 `{success,documents}`；修订冲突拒绝 |
+| `PUT /api/authoring/documents` | `editingView` | 保存作者文档，返回 `{success,documents}`。修订冲突以 409 返回 `documentConflicts` |
 | `POST /api/authoring/documents/apply?documentPath=` | `{editingView,preview?,job?}` | 保存并调用对应内容的编译，按需刷新 Live 或提交作业，见下文 |
 | `POST /api/authoring/documents/document?documentPath=` | `{offset?,limit?,graphId?,editingView?}` | 文档的图与引用关系，不要求先创建运行 |
 | `GET /api/authoring/documents/creation-options` | 无 | 创建类型、根类型、正式初始 configuration 与语义角色 |
@@ -177,7 +177,7 @@
 | 写盘后输入方案读取拒绝 | HTTP 422，`saved:true,stage:"source-rejected",compilationState:"not-required",content,documents`，附 `diagnostic` 或 `error` |
 | 写盘后编译失败 | HTTP 422，`saved:true,compilationState:"failed",content,documents`。`stage` 为 `compilation-failed`、`compilation-rejected`、`node-compilation` 或 `compilation-diagnostics`，分别携带进程输出、拒绝原因、节点身份或编译诊断报告 |
 | 编译成功后运行不可用 | HTTP 422，`saved:true,stage:"runtime-unavailable",compilationState:"succeeded",runtimeState:"unavailable",content,documents,compilation,error` |
-| 修订冲突 | HTTP 409，`code:"authoring-conflict"`。`saved:false` 时保留草稿，重读当前磁盘修订后继续编辑 |
+| 修订冲突 | HTTP 409，`code:"authoring-conflict"`。修订冲突含 `saved:false` 与 `documentConflicts:[{documentPath,expectedRevision,actualRevision}]`。路径相对于工作区，磁盘文档缺失时实际修订为空字符串。网页重读列出的文档，保留草稿，作者可以再次保存 |
 
 `documents[].files` 返回本次写入的文档原文，包括宿主因接口修改而更新的调用方。当前文档写入后，`content.files` 提供网页投影。当前文档仅以读修订参与编译时，`content` 为 `null`。网页在 `saved:true` 时接收已保存修订，同时按回执阶段显示具体失败原因。
 

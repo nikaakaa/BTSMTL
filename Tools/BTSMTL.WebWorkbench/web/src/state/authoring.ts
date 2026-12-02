@@ -8,7 +8,7 @@ import {
   type DocumentDeleteResult, type AuthoringFormatError, type DocumentSaveResult, type AuthoringSnapshot,
 } from '../api/authoring';
 import { ApiError, isAbort } from '../api/http';
-import { workspaceDocumentsApi, type DocumentType, type MacroInterfaceEdit, type StorageRoles, type WorkspaceDocumentChange, type WorkspaceDocumentElement, type WorkspaceDocumentInfo, type WorkspaceDocumentSnapshot, type WorkspaceDocumentWrite, type WorkspaceFeatures } from '../api/workspaceDocuments';
+import { workspaceDocumentsApi, WorkspaceDocumentSaveConflict, type DocumentType, type MacroInterfaceEdit, type StorageRoles, type WorkspaceDocumentChange, type WorkspaceDocumentElement, type WorkspaceDocumentInfo, type WorkspaceDocumentRevisionConflict, type WorkspaceDocumentSnapshot, type WorkspaceDocumentWrite, type WorkspaceFeatures } from '../api/workspaceDocuments';
 import type { VariablesQuery, VariablesValue } from '../api/variables';
 import { playerApi } from '../api/player';
 import { resourceRegistrationApi, scopeQueryKey, type AuthoringScope, type ScopeQuery } from '../api/resourceRegistration';
@@ -999,6 +999,16 @@ export const authoringActions = {
     const viewport = useWorkbench.getState().playerViewport;
     const scene = editingView.scene;
     setDocument({ saving: true, inputRevision: { kind: 'catalog' }, saveRunId: null }, target);
+    const rejectSave = (lastSave: SaveOutcome, conflicts: readonly WorkspaceDocumentRevisionConflict[] = []) => {
+      const latest = useAuthoring.getState().documents;
+      const updated = { ...latest, [target.documentPath]: { ...latest[target.documentPath], saving: false, lastSave } };
+      for (const { documentPath, expectedRevision } of conflicts) {
+        const owner = updated[documentPath];
+        if (owner !== undefined && (owner.revision ?? '') === expectedRevision)
+          updated[documentPath] = { ...owner, externalChange: true };
+      }
+      set({ documents: updated });
+    };
     const accept = (receipts: WorkspaceDocumentSnapshot[], content: Pick<AuthoringSnapshot, 'files'> | null, lastSave: SaveOutcome) => {
       const received = new Map(receipts.map(document => [document.documentPath, document]));
       const missing = editingView.writes.find(write => !write.deleted && !received.has(write.documentPath));
@@ -1102,8 +1112,7 @@ export const authoringActions = {
         const outcome = { ok: false, message: conflict.message, errors: [], preview: null } satisfies SaveOutcomeMessage & { preview: null };
         if (conflict.saved) accept(conflict.documents, conflict.content,
           { ...outcome, saved: true, compilationState: 'not-started' });
-        else setDocument({ saving: false, externalChange: true,
-          lastSave: { ...outcome, saved: false, compilationState: null } }, target);
+        else rejectSave({ ...outcome, saved: false, compilationState: null }, conflict.documentConflicts);
         consoleActions.log('error', '作者', conflict.message, documentSaveLog(conflict));
         return;
       }
@@ -1174,12 +1183,12 @@ export const authoringActions = {
         void trackPreview({ target, scene, save: result, receipt: result.preview, controller, viewport });
       }
     } catch (error) {
-      const revisionConflict = error instanceof ApiError && error.status === 409;
+      const saveConflict = error instanceof ApiError && error.status === 409;
       const sourceRejected = operation === 'save' && error instanceof ApiError && [400, 409, 422].includes(error.status);
-      setDocument({ saving: false, ...(revisionConflict ? { externalChange: true } : {}), lastSave: {
+      rejectSave({
         ok: false, message: error instanceof Error ? error.message : String(error), errors: [],
-        saved: revisionConflict || sourceRejected ? false : null, compilationState: null, preview: null,
-      } }, target);
+        saved: saveConflict || sourceRejected ? false : null, compilationState: null, preview: null,
+      }, error instanceof WorkspaceDocumentSaveConflict ? error.documentConflicts : []);
       consoleActions.error('作者', error);
     }
   },

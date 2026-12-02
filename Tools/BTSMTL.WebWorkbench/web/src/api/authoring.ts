@@ -4,7 +4,7 @@ import { ApiError, getJson, getText, postJson, postText, query } from './http';
 import { readAuthoringAvailability, type AuthoringAvailability } from './authoringAvailability';
 import { readVariablesValue, type VariablesValue } from './variables';
 import { readQuickEntry } from './previewQuickRecords';
-import { readStorageRoles, readWorkspaceDocumentElements, readWorkspaceDocumentInfo, readWorkspaceDocumentSnapshot, workspaceDocumentKinds, type MacroParameter, type StorageRoles, type WorkspaceDocumentElement, type WorkspaceDocumentInfo, type WorkspaceDocumentSnapshot, type WorkspaceEditingView } from './workspaceDocuments';
+import { readDocumentRevisionConflicts, readStorageRoles, readWorkspaceDocumentElements, readWorkspaceDocumentInfo, readWorkspaceDocumentSnapshot, workspaceDocumentKinds, type MacroParameter, type StorageRoles, type WorkspaceDocumentElement, type WorkspaceDocumentInfo, type WorkspaceDocumentSnapshot, type WorkspaceEditingView } from './workspaceDocuments';
 import { readExecutionScopeSelection, readObjectSelectionMetadata, readResourceReferenceMetadata,
   type ResourceObjectCapability, type ResourceReferenceMetadata } from './resourceRegistration';
 import { array, boolean, choice, hosted, nullable, number, object, opaque, optional, readPlayerCommandResult, readPlayerJobReceipt, readPreviewContentIdentity, text,
@@ -594,6 +594,7 @@ const readSaveReceipt = object({ saved: boolean, ...saveReceiptFields });
 
 const readDocumentSaveConflict = (value: unknown) => ({
   ...readSaveReceipt(value), ...object({ code: text, message: text })(value),
+  documentConflicts: readDocumentRevisionConflicts(value),
 });
 
 function readRejectionDetail(value: unknown) {

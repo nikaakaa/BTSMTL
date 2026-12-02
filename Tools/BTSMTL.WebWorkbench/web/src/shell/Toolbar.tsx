@@ -133,9 +133,8 @@ function DocumentAuthoringStatus() {
     if (state.saving) return;
     const previewRevisions = new Map(source?.documents.map(document => [document.documentPath, document.savedRevision] as const));
     const revisions = new Map(previewRevisions);
-    const opened = useAuthoring.getState().documents;
-    for (const path of revisions.keys()) {
-      if (opened[path] !== undefined) revisions.set(path, opened[path].revision ?? '');
+    for (const [path, owner] of Object.entries(useAuthoring.getState().documents)) {
+      if (owner.externalChange || revisions.has(path)) revisions.set(path, owner.revision ?? '');
     }
     if (state.open && state.documentPath !== undefined && state.revision !== null)
       revisions.set(state.documentPath, state.revision);

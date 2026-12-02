@@ -1,4 +1,4 @@
-import { getJson, postJson, putJson, query } from './http';
+import { ApiError, getJson, postJson, putJson, query } from './http';
 import { array, boolean, choice, hosted, nullable, object, optional, text, type Decoder } from './playerRecords';
 import { readExecutionScopeSelection, type ExecutionScopeSelection } from './resourceRegistration';
 import type { SourceFile } from './types';
@@ -45,6 +45,19 @@ const readList = object({ success: boolean, documents: array(readDocument) });
 const readOpen = object({ success: boolean, document: readWorkspaceDocumentSnapshot });
 const readChange = object({ documentPath: text, revision: text, document: optional(readWorkspaceDocumentSnapshot) });
 export type WorkspaceDocumentChange = ReturnType<typeof readChange>;
+const readRevisionConflict = object({ documentPath: text, expectedRevision: text, actualRevision: text });
+export type WorkspaceDocumentRevisionConflict = ReturnType<typeof readRevisionConflict>;
+const readSaveConflicts = object({ documentConflicts: optional(array(readRevisionConflict)) });
+export const readDocumentRevisionConflicts = (value: unknown) => readSaveConflicts(value).documentConflicts ?? [];
+
+export class WorkspaceDocumentSaveConflict extends ApiError {
+  readonly documentConflicts: readonly WorkspaceDocumentRevisionConflict[];
+
+  constructor(error: ApiError) {
+    super(error.path, error.status, error.reason, error.raw);
+    this.documentConflicts = readDocumentRevisionConflicts(JSON.parse(error.raw));
+  }
+}
 const readChanges = object({ success: boolean, changes: array(readChange) });
 const readElements = object({ success: boolean, elements: readWorkspaceDocumentElements });
 const documentReceiptFields = { success: boolean, documents: array(readWorkspaceDocumentSnapshot) };
@@ -83,5 +96,9 @@ export const workspaceDocumentsApi = {
     macroInterface: MacroInterfaceEdit | null = null) =>
     (macroInterface === null ? putJson<unknown>('/api/authoring/documents', editingView)
       : putJson<unknown>('/api/authoring/documents/macro-interface', { editingView, ...macroInterface }))
-      .then(value => readSave(value)),
+      .then(value => readSave(value))
+      .catch(error => {
+        if (error instanceof ApiError && error.status === 409) throw new WorkspaceDocumentSaveConflict(error);
+        throw error;
+      }),
 };

@@ -167,6 +167,19 @@ namespace BTSMTL.Authoring.Workspace
         public string Revision { get; }
     }
 
+    public sealed class AuthoringDocumentRevisionConflictException : InvalidOperationException
+    {
+        public AuthoringDocumentRevisionConflictException(
+            IReadOnlyList<(string DocumentPath, string ExpectedRevision, string ActualRevision)> conflicts)
+            : base(string.Join(Environment.NewLine, conflicts.Select(conflict =>
+                $"作者文档 '{conflict.DocumentPath}' 已在读取后变化，期望修订 {conflict.ExpectedRevision}、实际 {conflict.ActualRevision}。")))
+        {
+            Conflicts = conflicts;
+        }
+
+        public IReadOnlyList<(string DocumentPath, string ExpectedRevision, string ActualRevision)> Conflicts { get; }
+    }
+
     // 单份文档参与全库身份唯一性检查的键；随快照缓存，未变化的文档不再重新解析。
     sealed class AuthoringDocumentIdentities
     {
@@ -406,12 +419,17 @@ namespace BTSMTL.Authoring.Workspace
                 .GroupBy(read => read.Directory, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key, group => group.Select(read => read.Revision).Distinct(StringComparer.Ordinal).Single(),
                     StringComparer.OrdinalIgnoreCase);
+            List<(string DocumentPath, string ExpectedRevision, string ActualRevision)> conflicts = null;
             foreach (var read in expected)
             {
                 string actual = documents.TryGetValue(read.Key, out AuthoringDocumentSnapshot document) ? document.Revision : "";
-                if (actual != read.Value)
-                    throw new InvalidOperationException($"作者文档 '{read.Key}' 已在读取后变化，期望修订 {read.Value}、实际 {actual}。");
+                if (actual == read.Value)
+                    continue;
+                string documentPath = document?.DocumentPath ?? Path.GetRelativePath(Workspace, read.Key).Replace('\\', '/');
+                (conflicts ??= new()).Add((documentPath, read.Value, actual));
             }
+            if (conflicts != null)
+                throw new AuthoringDocumentRevisionConflictException(conflicts);
             if (plan != null)
                 writes = plan(captured, Edit(captured, writes), writes);
             IReadOnlyList<AuthoringDocumentSnapshot> edited = Edit(captured, writes);
