@@ -8,7 +8,7 @@ import { authoringActions, authoringDocument, documentDeleted, scopeDocument, us
 import { runLabel, session, stageNames } from '../state/session';
 import { consoleActions, contentActions, contentSelectionKey, inputRootKey, previewContentChoices, runActions, useWorkbench } from '../state/store';
 import { transport } from '../state/transport';
-import { quickBounds, quickPlan, quickPreview } from '../state/quickPreview';
+import { quickBounds, quickInputDocument, quickPlan, quickPreview } from '../state/quickPreview';
 import { Button, MenuButton, Select, TextInput, Tip, type MenuEntry } from '../ui/controls';
 import { CrumbArrow, RedoIcon, UndoIcon } from '../ui/icons';
 import { usePanelMenu } from './GroupActions';
@@ -97,15 +97,19 @@ function ScopeAuthoringStatus() {
   </div>;
 }
 
-function quickAuthoringSource(state: ReturnType<typeof useWorkbench.getState>) {
-  const description = state.quickPreview.description;
-  return state.host?.quickAuthoring === true && state.previewMode === 'quick' && description.kind === 'ready'
-    ? description.reply.data.source : null;
+function quickAuthoringWatch(state: ReturnType<typeof useWorkbench.getState>) {
+  const { description, scheme } = state.quickPreview;
+  if (state.previewMode !== 'quick' || description.kind !== 'ready') return { source: null, root: null, scheme: null };
+  return {
+    source: state.host?.quickAuthoring === true ? description.reply.data.source : null,
+    root: description.reply.data.root,
+    scheme,
+  };
 }
 
 function DocumentAuthoringStatus() {
   const canApply = useWorkbench(state => state.host?.modes.find(mode => mode.id === state.previewMode)?.createsRun === true);
-  const source = useWorkbench(quickAuthoringSource);
+  const { source, root, scheme } = useWorkbench(useShallow(quickAuthoringWatch));
   const projectTools = useAuthoring(state => state.workspaceFeatures?.projectTools === true);
   const state = useAuthoring(useShallow(current => {
     const document = authoringDocument(current);
@@ -132,6 +136,8 @@ function DocumentAuthoringStatus() {
   useEffect(() => {
     if (state.saving) return;
     const previewRevisions = new Map(source?.documents.map(document => [document.documentPath, document.savedRevision] as const));
+    const input = quickInputDocument(root, scheme);
+    if (input !== null) previewRevisions.set(input.documentPath, input.savedRevision);
     const revisions = new Map(previewRevisions);
     for (const [path, owner] of Object.entries(useAuthoring.getState().documents)) {
       if (owner.externalChange || revisions.has(path)) revisions.set(path, owner.revision ?? '');
@@ -152,10 +158,11 @@ function DocumentAuthoringStatus() {
         if (changes.length) {
           for (const change of changes) revisions.set(change.documentPath, change.revision);
           authoringActions.acceptExternalChanges(changes, opened);
-          if (source === quickAuthoringSource(useWorkbench.getState()) && changes.some(({ documentPath, revision }) => {
+          const active = quickAuthoringWatch(useWorkbench.getState());
+          if (source === active.source && root === active.root && scheme === active.scheme && changes.some(({ documentPath, revision }) => {
             const previewRevision = previewRevisions.get(documentPath);
             return previewRevision !== undefined && previewRevision !== revision;
-          })) quickPreview.invalidate('预览引用的作者文档已变化');
+          })) quickPreview.invalidate('预览引用的作者文档或输入方案已变化');
         }
       } catch (error) {
         if (watch.signal.aborted) return;
@@ -166,7 +173,7 @@ function DocumentAuthoringStatus() {
     };
     void check();
     return () => { watch.abort(); if (timer !== null) clearTimeout(timer); };
-  }, [state.open, state.documentPath, state.revision, state.saving, state.externalConflicts, source]);
+  }, [state.open, state.documentPath, state.revision, state.saving, state.externalConflicts, source, root, scheme]);
   if (!state.open) return null;
   const dirty = state.dirty;
   const lastSave = state.lastSave;

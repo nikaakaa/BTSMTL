@@ -168,6 +168,17 @@ export function quickInputSourceKey(source: PreviewQuickInputSource | null): str
     : JSON.stringify(source?.kind ?? null);
 }
 
+function findInputScheme(root: PreviewQuickDescription['root'], selection: PreviewQuickInputSource | null) {
+  const key = quickInputSourceKey(selection);
+  return root?.inputSchemes.find(item => quickInputSourceKey(item.source) === key);
+}
+
+export function quickInputDocument(root: PreviewQuickDescription['root'], selection: PreviewQuickInputSource | null) {
+  const source = findInputScheme(root, selection)?.source;
+  if (source?.kind === 'documentInput') return source;
+  return source?.kind === 'rootDefaults' ? root?.defaultInput ?? null : null;
+}
+
 function currentGraphEntry(target: PreviewQuickAuthoringTarget): PreviewQuickAuthoringTarget {
   const { entry, documentPath } = target;
   if (entry.kind !== 'graphEntry' || useAuthoring.getState().target?.documentPath !== documentPath) return target;
@@ -239,7 +250,7 @@ function selectedRequest(request: PreviewQuickRequest): boolean {
   const description = state.description.reply.data;
   const source = description.source;
   if (source === null) return false;
-  const scheme = description.root?.inputSchemes.find(item => quickInputSourceKey(item.source) === quickInputSourceKey(state.scheme));
+  const scheme = findInputScheme(description.root, state.scheme);
   // 跟随当前内容的请求在宿主交回修订前只核对目标、编辑内容与方案身份。
   const following = request.sourceRevision === null;
   return state.target?.root === request.target.root &&
@@ -543,7 +554,7 @@ function preparation(supersede = false) {
   if (target === null || target.root === null) return { kind: 'unavailable', reason: '选择作者文档和入口图或 Timeline' } as const;
   const data = state.description.reply.data;
   if (data.source === null || data.root === null) return { kind: 'unavailable', reason: '宿主没有返回当前根的来源与输入方案' } as const;
-  const scheme = data.root.inputSchemes.find(item => quickInputSourceKey(item.source) === quickInputSourceKey(state.scheme));
+  const scheme = findInputScheme(data.root, state.scheme);
   if (scheme === undefined) return { kind: 'unavailable', reason: '选择宿主提供的输入方案' } as const;
   if (!supersede && (state.job.kind === 'starting' || state.job.kind === 'starting-cancelled' || state.job.kind === 'running' ||
     state.job.kind === 'cancelling' || ((state.job.kind === 'failed' || state.job.kind === 'cancel-failed') && quickJobCancellable(state.job))))
@@ -636,7 +647,7 @@ export const quickPreview = {
       const data = reply.data;
       const previous = current().scheme;
       const selected = previous ?? data.root?.currentInputScheme ?? null;
-      const offered = data.root?.inputSchemes.find(item => quickInputSourceKey(item.source) === quickInputSourceKey(selected));
+      const offered = findInputScheme(data.root, selected);
       set({ description: { kind: 'ready', target, reply: { ...reply, data } }, documents: data.documents, scheme: offered?.source ?? selected });
       const job = current().job;
       if (job.kind !== 'idle' && !selectedRequest(job.request)) invalidateJob();
