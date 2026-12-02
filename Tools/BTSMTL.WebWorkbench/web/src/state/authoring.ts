@@ -1187,6 +1187,7 @@ export const authoringActions = {
   acceptExternalChanges(changes: readonly WorkspaceDocumentChange[], watched: Readonly<Record<string, AuthoringDocument>>) {
     const { target, documents } = useAuthoring.getState();
     if (Object.values(documents).some(document => document.saving)) return;
+    const adopted = new Set<string>();
     let next = documents;
     let reloadActive = false;
     for (const { documentPath, revision, document: snapshot } of changes) {
@@ -1204,10 +1205,19 @@ export const authoringActions = {
           sourceIdentity: snapshot.sourceIdentity, contentDomain: snapshot.contentDomain, roles: snapshot.roles, name: snapshot.name,
           version: current.version + 1, externalChange: false, sourceFiles: snapshot.files, sourceRevision: null, variables: null,
           files: usesGraphModels(snapshot) ? savedTimelineFiles(current.files, snapshot.files) : snapshot.files };
+        adopted.add(documentPath);
         reloadActive ||= target?.documentPath === documentPath;
       }
       if (next === documents) next = { ...documents };
       next[documentPath] = updated;
+    }
+    if (adopted.size !== 0) {
+      const affectsAdopted = (entry: Snapshot) => adopted.has(entry.owner.documentPath) ||
+        Object.keys(entry.relatedDocuments).some(path => adopted.has(path));
+      for (const [path, document] of Object.entries(next)) {
+        if (document.undo.some(affectsAdopted) || document.redo.some(affectsAdopted))
+          next[path] = { ...document, undo: [], redo: [] };
+      }
     }
     if (next !== documents) set({ documents: next });
     if (reloadActive) publishDocument();
