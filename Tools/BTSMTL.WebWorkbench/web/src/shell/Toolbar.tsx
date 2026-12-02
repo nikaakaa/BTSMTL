@@ -8,7 +8,7 @@ import { authoringActions, authoringDocument, documentDeleted, scopeDocument, us
 import { runLabel, session, stageNames } from '../state/session';
 import { consoleActions, contentActions, contentSelectionKey, inputRootKey, previewContentChoices, runActions, useWorkbench } from '../state/store';
 import { transport } from '../state/transport';
-import { quickBounds, quickInputDocument, quickPlan, quickPreview } from '../state/quickPreview';
+import { quickBounds, quickDocumentRevisions, quickPlan, quickPreview } from '../state/quickPreview';
 import { Button, MenuButton, Select, TextInput, Tip, type MenuEntry } from '../ui/controls';
 import { CrumbArrow, RedoIcon, UndoIcon } from '../ui/icons';
 import { usePanelMenu } from './GroupActions';
@@ -135,9 +135,7 @@ function DocumentAuthoringStatus() {
   }));
   useEffect(() => {
     if (state.saving) return;
-    const previewRevisions = new Map(source?.documents.map(document => [document.documentPath, document.savedRevision] as const));
-    const input = quickInputDocument(root, scheme);
-    if (input !== null) previewRevisions.set(input.documentPath, input.savedRevision);
+    const previewRevisions = quickDocumentRevisions(source, root, scheme);
     const revisions = new Map(previewRevisions);
     for (const [path, owner] of Object.entries(useAuthoring.getState().documents)) {
       if (owner.externalChange || revisions.has(path)) revisions.set(path, owner.revision ?? '');

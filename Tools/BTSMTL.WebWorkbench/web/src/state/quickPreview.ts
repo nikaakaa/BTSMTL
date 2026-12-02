@@ -7,7 +7,7 @@ import type {
 } from '../api/previewQuickRecords';
 import { playerApi } from '../api/player';
 import { shareSurface, sharedSurfaceAvailable } from '../shell/sharedSurface';
-import { authoringOwner, authoringRootFiles, authoringTargetKey } from '../api/authoring';
+import { authoringOwner, authoringRootFiles, authoringTargetKey, type AuthoringEditingView } from '../api/authoring';
 import { authoringActions, currentDocument, useAuthoring, type ClipTimeRaw } from './authoring';
 import { graphEntriesOf } from './graphDocument';
 import { consoleActions, getState, selectedScene, useWorkbench } from './store';
@@ -173,10 +173,13 @@ function findInputScheme(root: PreviewQuickDescription['root'], selection: Previ
   return root?.inputSchemes.find(item => quickInputSourceKey(item.source) === key);
 }
 
-export function quickInputDocument(root: PreviewQuickDescription['root'], selection: PreviewQuickInputSource | null) {
-  const source = findInputScheme(root, selection)?.source;
-  if (source?.kind === 'documentInput') return source;
-  return source?.kind === 'rootDefaults' ? root?.defaultInput ?? null : null;
+export function quickDocumentRevisions(source: PreviewQuickDescription['source'], root: PreviewQuickDescription['root'],
+                                       selection: PreviewQuickInputSource | null) {
+  const revisions = new Map(source?.documents.map(document => [document.documentPath, document.savedRevision] as const));
+  const scheme = findInputScheme(root, selection)?.source;
+  const input = scheme?.kind === 'rootDefaults' ? root?.defaultInput : scheme;
+  if (input != null) revisions.set(input.documentPath, input.savedRevision);
+  return revisions;
 }
 
 function currentGraphEntry(target: PreviewQuickAuthoringTarget): PreviewQuickAuthoringTarget {
@@ -231,8 +234,21 @@ function selectionKey(workbench = getState()) {
   return JSON.stringify(source.kind === 'timeline' ? [source.kind, source.timeline.content, source.timeline.scene]
     : source.kind === 'scene' ? [source.kind, source.scene] : source);
 }
-const matchesEditingView = (target: PreviewQuickTarget) => target.root?.kind !== 'webEditingView' ||
-  JSON.stringify(target.root.editingView) === JSON.stringify(authoringActions.editingView());
+function matchesEditingView(request: AuthoringEditingView, current: AuthoringEditingView,
+                            description: PreviewQuickDescription | null, selection: PreviewQuickInputSource | null) {
+  const { reads: requested, ...requestInputs } = request;
+  const { reads, ...currentInputs } = current;
+  if (JSON.stringify(requestInputs) !== JSON.stringify(currentInputs)) return false;
+  const observed = new Map(reads.map(read => [read.documentPath, read.revision]));
+  if (requested.some(read => observed.get(read.documentPath) !== read.revision)) return false;
+  if (requested.length === reads.length) return true;
+  const captured = quickDocumentRevisions(description?.source ?? null, description?.root ?? null, selection);
+  for (const read of requested) captured.delete(read.documentPath);
+  return reads.every(read => {
+    const revision = captured.get(read.documentPath);
+    return revision === undefined || revision === read.revision;
+  });
+}
 
 function sourceUnavailableReason(): string | null {
   const workbench = getState();
@@ -637,16 +653,19 @@ export const quickPreview = {
       set({ target });
       const reply = await previewApi.describeQuick(target, controller.signal);
       if (controller.signal.aborted) return;
-      if (scope !== selectionKey() || !matchesEditingView(target)) { quickPreview.invalidate('来源或网页编辑内容已变化，请重新读取'); return; }
-      if (!reply.success || reply.data === null) {
+      const data = reply.data;
+      const selected = current().scheme ?? data?.root?.currentInputScheme ?? null;
+      if (scope !== selectionKey() || (target.root?.kind === 'webEditingView' &&
+        !matchesEditingView(target.root.editingView, authoringActions.editingView(), data, selected))) {
+        quickPreview.invalidate('来源或网页编辑内容已变化，请重新读取');
+        return;
+      }
+      if (!reply.success || data === null) {
         set({ description: { kind: 'failed', reply, reason: reply.message ?? reply.code ?? '读取快预览来源失败' } });
         consoleActions.log('error', '快预览', reply.message ?? reply.code ?? '读取快预览来源失败', reply.rawJson);
         invalidateJob();
         return;
       }
-      const data = reply.data;
-      const previous = current().scheme;
-      const selected = previous ?? data.root?.currentInputScheme ?? null;
       const offered = findInputScheme(data.root, selected);
       set({ description: { kind: 'ready', target, reply: { ...reply, data } }, documents: data.documents, scheme: offered?.source ?? selected });
       const job = current().job;
@@ -826,11 +845,16 @@ useAuthoring.subscribe((authoring, previous) => {
   });
   if (!changed) return;
   const document = authoring.documents[root.authoring.documentPath];
-  if (document !== undefined && state.description.kind === 'ready' && state.scheme !== null) {
+  if (document !== undefined && state.description.kind === 'ready') {
     const editingView = authoringActions.editingView();
     const savedRevision = document.revision ?? '';
-    if (root.authoring.savedRevision === savedRevision && JSON.stringify(root.editingView) === JSON.stringify(editingView)) return;
-    contentFollow = true;
-    set({ target: { ...target, root: { ...root, authoring: { ...root.authoring, savedRevision }, editingView } } });
-  } else quickPreview.invalidate('网页编辑内容或作者来源已变化，请重新读取');
+    if (root.authoring.savedRevision === savedRevision &&
+      matchesEditingView(root.editingView, editingView, state.description.reply.data, state.scheme)) return;
+    if (state.scheme !== null) {
+      contentFollow = true;
+      set({ target: { ...target, root: { ...root, authoring: { ...root.authoring, savedRevision }, editingView } } });
+      return;
+    }
+  }
+  quickPreview.invalidate('网页编辑内容或作者来源已变化，请重新读取');
 });
