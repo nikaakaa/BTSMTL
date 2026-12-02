@@ -4,8 +4,9 @@
 }
 
 .preview[data-details] {
-  max-height: 55%;
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  height: 55%;
 }
 
 .preview > .strip {
@@ -22,6 +23,7 @@
 
 .details {
   padding: 0 var(--gap-2) var(--gap-2);
+  overflow: auto;
 }
 
 .cursor, .output {
