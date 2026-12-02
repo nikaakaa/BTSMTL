@@ -109,14 +109,23 @@ function DocumentAuthoringStatus() {
   const projectTools = useAuthoring(state => state.workspaceFeatures?.projectTools === true);
   const state = useAuthoring(useShallow(current => {
     const document = authoringDocument(current);
-    const documents = Object.values(current.documents);
+    let dirty = 0, removed = 0;
+    let variablesWriting = false, saving = false;
+    const conflicts: [documentPath: string, hasDraft: boolean][] = [];
+    for (const [path, owner] of Object.entries(current.documents)) {
+      const removedFiles = owner.removed.length;
+      const changedFiles = Object.keys(owner.edited).length + removedFiles;
+      dirty += changedFiles;
+      removed += removedFiles;
+      variablesWriting ||= owner.variablesWriting;
+      saving ||= owner.saving;
+      if (owner.externalChange) conflicts.push([path, changedFiles > 0]);
+    }
     return { open: current.author && current.target !== null, documentPath: current.target?.documentPath, revision: document.revision,
       ready: document.documentGraphs !== null && !document.loading,
       deleting: documentDeleted(document),
-      dirty: documents.reduce((count, owner) => count + Object.keys(owner.edited).length + owner.removed.length, 0),
-      removed: documents.reduce((count, owner) => count + owner.removed.length, 0),
-      variablesWriting: documents.some(owner => owner.variablesWriting),
-      externalChange: documents.some(owner => owner.externalChange), saving: documents.some(owner => owner.saving),
+      dirty, removed, variablesWriting, saving,
+      externalConflicts: conflicts.length === 0 ? null : JSON.stringify(conflicts),
       lastSave: document.lastSave, saveRunId: document.saveRunId,
       undoDepth: document.undo.length, redoDepth: document.redo.length };
   }));
@@ -158,7 +167,7 @@ function DocumentAuthoringStatus() {
     };
     void check();
     return () => { watch.abort(); if (timer !== null) clearTimeout(timer); };
-  }, [state.open, state.documentPath, state.revision, state.saving, state.externalChange, source]);
+  }, [state.open, state.documentPath, state.revision, state.saving, state.externalConflicts, source]);
   if (!state.open) return null;
   const dirty = state.dirty;
   const lastSave = state.lastSave;
@@ -168,7 +177,7 @@ function DocumentAuthoringStatus() {
         onClick={() => authoringActions.undo()}><UndoIcon /></Button>
       <Button variant="ghost" aria-label="重做" className={styles.iconButton} disabled={!state.redoDepth} tip="重做（Ctrl+Y／Ctrl+Shift+Z）"
         onClick={() => authoringActions.redo()}><RedoIcon /></Button>
-      {state.externalChange && (
+      {state.externalConflicts !== null && (
         <Tip content="磁盘来源在别处被修改；保存会拒绝旧修订，还原会丢弃网页修改">
           <span className={styles.warn} tabIndex={0}>外部已修改</span>
         </Tip>
