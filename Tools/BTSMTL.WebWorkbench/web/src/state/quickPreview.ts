@@ -259,8 +259,13 @@ function resolveFollow(request: PreviewQuickRequest, reply: PreviewQuickStatusRe
   if (job.kind !== 'idle') set({ job: { ...job, request: resolved } as Job });
   if (selected) {
     autoAttempt = requestKey(resolved);
-    set({ description: { kind: 'ready', target: request.target, reply: { success: true, pending: false, code: null, message: null, data: status.description, rawJson: reply.rawJson } }, documents: status.description.documents,
-      scheme: status.plan.input });
+    const directory = new Map(current().documents.map(document => [document.documentPath, document]));
+    for (const document of status.description.documents) directory.set(document.documentPath, document);
+    const documents = [...directory.values()];
+    const data = { ...status.description, documents };
+    set({ description: { kind: 'ready', target: request.target,
+      reply: { success: true, pending: false, code: null, message: null, data, rawJson: reply.rawJson } },
+      documents, scheme: status.plan.input });
   }
   return resolved;
 }

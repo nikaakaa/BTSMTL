@@ -26,7 +26,7 @@ public interface IPreviewQuickEnvironment
     IReadOnlyList<TimelineStaticInputRequest> Requests { get; }
     IReadOnlyDictionary<string, OrchestrationValueKind> InputKinds { get; }
     Task<PreviewQuickDocumentChoice[]> Documents();
-    Task<IPreviewQuickCapture> Capture(PreviewQuickRoot root, Action<string>? mark, CancellationToken cancellation);
+    Task<IPreviewQuickCapture> Capture(PreviewQuickRoot root, bool includeDirectory, Action<string>? mark, CancellationToken cancellation);
     string? SelectPlayerBuild(IEnumerable<JsonNode> builds);
     IPreviewInputKeyAdapter Keys { get; }
 }

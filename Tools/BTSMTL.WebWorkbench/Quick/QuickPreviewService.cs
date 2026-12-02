@@ -26,10 +26,9 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
     readonly object m_CompileGate = new();
     (string Key, Task<QuickPreviewCompilation> Task)? m_Compiled;
 
-    Task<QuickPreviewCompilation> CompileQuick(IPreviewQuickCapture capture, Action<string>? mark = null)
+    Task<QuickPreviewCompilation> CompileQuick(IPreviewQuickCapture capture)
     {
         string key = capture.ContentKey;
-        mark?.Invoke("计算编译键");
         lock (m_CompileGate)
         {
             if (m_Compiled is { } cached && cached.Key == key && !cached.Task.IsFaulted && !cached.Task.IsCanceled)
@@ -49,7 +48,7 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
             IPreviewQuickEnvironment actor = await adapter.Open(target, cancellation);
             if (target.Root == null)
                 return QuickReply(true, false, null, null, Describe(actor, await actor.Documents(), null, null));
-            var capture = await actor.Capture(target.Root, null, cancellation);
+            var capture = await actor.Capture(target.Root, includeDirectory: true, mark: null, cancellation);
             var compiled = await CompileQuick(capture).WaitAsync(cancellation);
             return QuickReply(true, false, null, null, Describe(actor, capture, compiled, new QuickPreviewInputs(capture, actor)));
         }
@@ -286,12 +285,13 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
             deadline.Token.ThrowIfCancellationRequested();
             IPreviewQuickEnvironment actor = await adapter.Open(request.Target, deadline.Token);
             Mark("读取场景与角色声明");
-            var capture = await actor.Capture(request.Target.Root!, Mark, deadline.Token);
+            var capture = await actor.Capture(request.Target.Root!, includeDirectory: false, Mark, deadline.Token);
+            Mark("捕获作者来源");
             deadline.Token.ThrowIfCancellationRequested();
             if (request.SourceRevision != null && capture.Identity.Revision != request.SourceRevision)
                 throw new InvalidOperationException("作者文档或场景已变化，请重新读取快预览来源。");
             var inputs = new QuickPreviewInputs(capture, actor);
-            var compiled = await CompileQuick(capture, Mark).WaitAsync(deadline.Token);
+            var compiled = await CompileQuick(capture).WaitAsync(deadline.Token);
             Mark("编译");
             var input = inputs.Resolve(request.Input, request.RangeEndSeconds, compiled);
             Mark("读取输入方案");

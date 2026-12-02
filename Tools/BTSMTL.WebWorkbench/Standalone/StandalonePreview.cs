@@ -55,10 +55,12 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
     async Task<PreviewQuickDocumentChoice[]> IPreviewQuickEnvironment.Documents() =>
         Choices(await documents.Repository.Read()).ToArray();
 
-    public async Task<IPreviewQuickCapture> Capture(PreviewQuickRoot root, Action<string>? mark, CancellationToken cancellation)
+    public async Task<IPreviewQuickCapture> Capture(PreviewQuickRoot root, bool includeDirectory, Action<string>? mark,
+        CancellationToken cancellation)
     {
         PreviewQuickAuthoringTarget target = root.Authoring;
         IReadOnlyList<AuthoringDocumentSnapshot> saved = await documents.Repository.Read(cancellation);
+        mark?.Invoke("作者仓库读取");
         AuthoringDocumentSnapshot? previous = saved.FirstOrDefault(document => document.DocumentPath == target.DocumentPath);
         string savedRevision = previous?.Revision ?? "";
         if (target.SavedRevision != savedRevision)
@@ -106,7 +108,9 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
             document.Revision, savedRevision, document.Revision != savedRevision);
         string kind = root is PreviewQuickWebRoot ? "webEditingView" : "authoringDocument";
         var identity = new PreviewQuickSource(kind, target, revision, null, [snapshot, .. dependencies]);
-        var choices = Choices(saved.Where(item => item.DocumentPath != document.DocumentPath)).Append(choice).ToArray();
+        PreviewQuickDocumentChoice[] choices = includeDirectory
+            ? Choices(saved.Where(item => item.DocumentPath != document.DocumentPath)).Append(choice).ToArray()
+            : [choice];
         return new CaptureView(document, choice.DisplayName, timeline, graphs, sources, declarations, identity, choices);
     }
 

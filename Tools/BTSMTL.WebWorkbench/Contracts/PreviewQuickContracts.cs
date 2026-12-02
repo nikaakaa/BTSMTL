@@ -45,7 +45,7 @@ public sealed record PreviewQuickDocumentInput([property: JsonRequired] string D
     [property: JsonRequired] string SchemeId) : PreviewQuickInputSource;
 public sealed record PreviewQuickRootInputs : PreviewQuickInputSource;
 // SourceRevision 与 Input.Revision 为 null 表示跟随当前内容：宿主只捕获一次，按本次捕获的来源与方案推导，
-// 并在作业状态里交回实际修订和完整来源描述；非 null 时须与本次捕获一致。
+// 并在作业状态里交回实际修订和当前文档的来源描述；入口目录由 describe 读取。非 null 时须与本次捕获一致。
 public sealed record PreviewQuickInput([property: JsonRequired] PreviewQuickInputSource Source,
     string? Revision, PreviewQuickInputPoint[]? Points = null,
     PreviewQuickConditionPoint[]? Conditions = null);

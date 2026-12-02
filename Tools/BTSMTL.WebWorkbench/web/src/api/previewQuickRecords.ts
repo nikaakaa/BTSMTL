@@ -127,7 +127,7 @@ export interface PreviewQuickTarget {
   scenePublication?: SourceFile;
   root: PreviewQuickRoot | null;
 }
-// 两个修订为 null 表示跟随当前内容：宿主只捕获一次，在作业状态里交回实际修订与完整来源描述。
+// 两个修订为 null 时跟随当前内容。作业回交实际修订及当前文档的来源描述。
 export interface PreviewQuickInput {
   source: PreviewQuickInputSource;
   revision: string | null;
