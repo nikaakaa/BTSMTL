@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+
 namespace BTSMTL.WebWorkbench;
 
 public static class StandaloneWorkbench

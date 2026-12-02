@@ -2,7 +2,7 @@
 
 本文按实际界面操作说明 HTTP、WebSocket 和数据合同。BTSMTL 工作台挂载作者文档、合同查询、资源、编译发布、输入方案和播放器接口，持有播放器队列、常驻进程池、实时会话、内容刷新、画面传输及代码更新。BTSMTL 同时持有快速路线的输入日程、静态查询、路线推导、投影及快档播放器调度；项目适配解释作者合同、资源、输入、运行包和原生播放器值。UI 负责布局、手势和同一正式文档的本地编辑事务。
 
-部署时让 Host、Player 和静态前端采用匹配版本。独立版和外部 .NET 宿主可以调用 [MapStandaloneWorkbench](Standalone/StandaloneWorkbench.cs) 接入相同的作者与 Float32 预览服务。使用 `WorkbenchApplication.Create(args, configure)` 时，`configure` 在公共 JSON 配置之后、应用构建之前运行，可登记宿主服务和 JSON 转换。运行命令见[宿主示例](README.md#接入-net-宿主)。
+部署时让 Host、Player 和静态前端采用匹配版本。独立启动项目和外部 .NET 宿主引用同一个 [Standalone 类库](Standalone/BTSMTL.WebWorkbench.Standalone.csproj)，调用 [MapStandaloneWorkbench](Standalone/StandaloneWorkbench.cs) 接入作者与 Float32 预览服务。使用 `WorkbenchApplication.Create(args, configure)` 时，`configure` 在公共 JSON 配置之后、应用构建之前运行，可登记宿主服务和 JSON 转换。运行命令见[宿主示例](README.md#接入-net-宿主)。
 
 ## 接入与公共规则
 

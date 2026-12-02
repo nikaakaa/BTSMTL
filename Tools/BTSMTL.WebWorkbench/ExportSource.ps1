@@ -41,7 +41,7 @@ try {
     $workbench = Join-Path $snapshot 'Tools/BTSMTL.WebWorkbench'
     $projects = [Collections.Generic.Queue[string]]::new()
     $visited = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    $projects.Enqueue((Join-Path $workbench 'Standalone/BTSMTL.WebWorkbench.Standalone.csproj'))
+    $projects.Enqueue((Join-Path $workbench 'StandaloneApp/BTSMTL.WebWorkbench.StandaloneApp.csproj'))
     while ($projects.Count -gt 0) {
         $project = $projects.Dequeue()
         if (!$visited.Add($project)) { continue }
