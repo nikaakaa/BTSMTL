@@ -4,7 +4,7 @@
 
 ## 独立源码包
 
-在开发仓库中可按提交导出独立版源码。Git 读取指定提交，.NET SDK 求出独立宿主的项目引用和编译输入。导出包含网页、文档、示例、许可、依赖锁文件和 `SOURCE_REVISION`。
+在开发仓库中可按提交导出独立版源码。Git 读取指定提交，.NET SDK 从该提交的 Standalone 工程确认启动项目并求出项目引用和编译输入。导出包含网页、文档、示例、许可、依赖锁文件和 `SOURCE_REVISION`。
 
 ```powershell
 ./Tools/BTSMTL.WebWorkbench/ExportSource.ps1 -OutputPath ./.codex/tmp/BTSMTL-WebWorkbench-Source.zip

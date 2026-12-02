@@ -41,16 +41,21 @@ try {
     $workbench = Join-Path $snapshot 'Tools/BTSMTL.WebWorkbench'
     $projects = [Collections.Generic.Queue[string]]::new()
     $visited = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-    $projects.Enqueue((Join-Path $workbench 'StandaloneApp/BTSMTL.WebWorkbench.StandaloneApp.csproj'))
+    $standaloneProjects = @(Get-ChildItem -LiteralPath $workbench -Directory -Filter 'Standalone*' |
+        ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -File -Filter '*.csproj' } |
+        Select-Object -ExpandProperty FullName)
+    foreach ($project in $standaloneProjects) { $projects.Enqueue($project) }
+    $launchers = 0
     while ($projects.Count -gt 0) {
         $project = $projects.Dequeue()
         if (!$visited.Add($project)) { continue }
         Add-SourceFile $project
         $evaluation = @('-getItem:ProjectReference,Compile,AdditionalFiles,EmbeddedResource,Content',
-            '-getProperty:MSBuildAllProjects,DirectoryBuildPropsPath,DirectoryBuildTargetsPath,NuGetLockFilePath')
+            '-getProperty:MSBuildAllProjects,DirectoryBuildPropsPath,DirectoryBuildTargetsPath,NuGetLockFilePath,OutputType')
         $model = dotnet msbuild $project -nologo /nr:false /p:UseSharedCompilation=false /p:Configuration=Release @evaluation
         if ($LASTEXITCODE -ne 0) { throw "无法求出 $project 的构建输入。" }
         $inputs = ($model -join [Environment]::NewLine) | ConvertFrom-Json
+        if ($project -in $standaloneProjects -and $inputs.Properties.OutputType -eq 'Exe') { $launchers++ }
         foreach ($reference in $inputs.Items.ProjectReference) {
             $projects.Enqueue($reference.FullPath)
         }
@@ -70,6 +75,8 @@ try {
         $lockFile = [IO.Path]::GetFullPath($lockPath, $projectDirectory)
         if ([IO.File]::Exists($lockFile)) { Add-SourceFile $lockFile }
     }
+
+    if ($launchers -ne 1) { throw "修订 $commit 应包含一个独立工作台启动项目，实际找到 $launchers 个。" }
 
     foreach ($name in @('.gitattributes', '.gitignore', 'LICENSE', 'Tools/BTSMTL.WebWorkbench/Start.ps1',
         'Tools/BTSMTL.WebWorkbench/.gitignore', 'Tools/BTSMTL.WebWorkbench/README.md', 'Tools/BTSMTL.WebWorkbench/API.md')) {
