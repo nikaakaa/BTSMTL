@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -261,6 +262,9 @@ namespace BTSMTL.Authoring.Workspace
 
     public sealed class AuthoringDocumentRepository
     {
+        static readonly StringComparer DirectoryNames =
+            RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
+                ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         static readonly Func<AuthoringDocumentSnapshot, IEnumerable<AuthoringDocumentElement>> NoDeclaredElements =
             _ => Array.Empty<AuthoringDocumentElement>();
         readonly AuthoringDocumentCache m_Cache;
@@ -295,23 +299,25 @@ namespace BTSMTL.Authoring.Workspace
         public Task<AuthoringDocumentSnapshot> Open(string identityOrPath) => Commits.Read(() =>
             Task.FromResult(Path.IsPathRooted(identityOrPath) || AuthoringDocumentKind.All.Any(kind =>
                     identityOrPath.Replace('\\', '/').StartsWith(kind.Directory + "/", StringComparison.OrdinalIgnoreCase))
-                ? ReadDirectory(identityOrPath) ?? throw new FileNotFoundException($"找不到作者文档 '{identityOrPath}'。")
+                ? ReadDirectory(identityOrPath, new Dictionary<string, ILookup<string, string>>(StringComparer.Ordinal)) ??
+                    throw new FileNotFoundException($"找不到作者文档 '{identityOrPath}'。")
                 : Capture().Single(document => document.Identity == identityOrPath)));
 
         public Task<Dictionary<string, AuthoringDocumentSnapshot>> ReadChanges(
             IReadOnlyDictionary<string, string> revisions) => Commits.Read(() =>
         {
             var changed = new Dictionary<string, AuthoringDocumentSnapshot>(StringComparer.Ordinal);
+            var directories = new Dictionary<string, ILookup<string, string>>(StringComparer.Ordinal);
             foreach (var expected in revisions)
             {
-                AuthoringDocumentSnapshot document = ReadDirectory(expected.Key);
+                AuthoringDocumentSnapshot document = ReadDirectory(expected.Key, directories);
                 if ((document?.Revision ?? "") != expected.Value)
                     changed.Add(expected.Key, document);
             }
             return Task.FromResult(changed);
         });
 
-        AuthoringDocumentSnapshot ReadDirectory(string documentPath)
+        AuthoringDocumentSnapshot ReadDirectory(string documentPath, Dictionary<string, ILookup<string, string>> directories)
         {
             string requested = Inside(Path.Combine(Workspace, documentPath))
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
@@ -324,9 +330,12 @@ namespace BTSMTL.Authoring.Workspace
             string directory = Workspace;
             for (int index = 0; index < depth; index++)
             {
-                string segment = segments[index];
-                directory = Directory.EnumerateDirectories(directory, segment)
-                    .SingleOrDefault(path => string.Equals(Path.GetFileName(path), segment, StringComparison.OrdinalIgnoreCase));
+                if (!directories.TryGetValue(directory, out var children))
+                {
+                    children = Directory.EnumerateDirectories(directory).ToLookup(Path.GetFileName, DirectoryNames);
+                    directories.Add(directory, children);
+                }
+                directory = children[segments[index]].SingleOrDefault();
                 if (directory == null)
                     return null;
             }

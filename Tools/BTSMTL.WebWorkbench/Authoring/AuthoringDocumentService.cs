@@ -83,7 +83,7 @@ public sealed class AuthoringDocumentService
             T current = await read();
             if (changed(current) || elapsed.Elapsed >= wait)
                 return current;
-            await Task.Delay(100, cancellation);
+            await Task.Delay(250, cancellation);
         }
     }
 

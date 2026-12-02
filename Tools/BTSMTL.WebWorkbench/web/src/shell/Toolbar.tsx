@@ -101,7 +101,7 @@ function quickAuthoringWatch(state: ReturnType<typeof useWorkbench.getState>) {
   const { description, scheme } = state.quickPreview;
   if (state.previewMode !== 'quick' || description.kind !== 'ready') return { source: null, root: null, scheme: null };
   return {
-    source: state.host?.quickAuthoring === true ? description.reply.data.source : null,
+    source: description.reply.data.source,
     root: description.reply.data.root,
     scheme,
   };
