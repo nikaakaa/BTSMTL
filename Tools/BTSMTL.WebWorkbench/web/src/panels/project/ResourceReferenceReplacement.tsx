@@ -23,7 +23,8 @@ export function ResourceReferenceReplacement({ source, candidates, currentContex
   source: Pick<AdapterCatalogItem, 'domain' | 'value' | 'display'>; candidates: AdapterCatalogItem[]; currentContext: string | null;
   conflicts(plan: ReferenceReplacementPrepared): ReferenceReplacementConflict[];
   onPrepare(input: ReferenceReplacementInput, signal: AbortSignal): Promise<ReferenceReplacementPrepared>;
-  onCommit(plan: ReferenceReplacementPrepared): Promise<ReferenceReplacementCompleted>;
+  onCommit(plan: ReferenceReplacementPrepared, onSaved: (result: ReferenceReplacementCompleted) => void):
+    Promise<{ result: ReferenceReplacementCompleted; refresh: ReferenceReplacementRefresh }>;
   onRefresh(result: ReferenceReplacementCompleted): Promise<ReferenceReplacementRefresh>;
   onOpenSkill(skill: string): void;
 }) {
@@ -64,10 +65,10 @@ export function ResourceReferenceReplacement({ source, candidates, currentContex
   };
   const commit = async (plan: ReferenceReplacementPrepared) => {
     setStage({ kind: 'committing' });
-    let result: ReferenceReplacementCompleted;
-    try { result = await onCommit(plan); }
-    catch (error) { fail(error); return; }
-    await refresh(result);
+    try {
+      const receipt = await onCommit(plan, result => setStage({ kind: 'refreshing', result }));
+      setStage({ kind: 'saved', ...receipt });
+    } catch (error) { fail(error); }
   };
   const result = stage.kind === 'prepared' ? stage.plan : stage.kind === 'saved' || stage.kind === 'refreshing' ? stage.result : null;
   const saved = stage.kind === 'saved' || stage.kind === 'refreshing';

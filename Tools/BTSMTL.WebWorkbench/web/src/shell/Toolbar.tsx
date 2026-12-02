@@ -4,7 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { clockPosition, type PlayerJobReceipt } from '../api/playerRecords';
 import { workspaceDocumentsApi } from '../api/workspaceDocuments';
 import { documentLabel, projectActions } from '../state/project';
-import { authoringActions, authoringDocument, documentDeleted, scopeDocument, useAuthoring } from '../state/authoring';
+import { authoringActions, authoringDocument, documentDeleted, scopeDocument, useAuthoring, watchAuthoringChanges } from '../state/authoring';
 import { runLabel, session, stageNames } from '../state/session';
 import { consoleActions, contentActions, contentSelectionKey, inputRootKey, previewContentChoices, runActions, useWorkbench } from '../state/store';
 import { transport } from '../state/transport';
@@ -134,7 +134,6 @@ function DocumentAuthoringStatus() {
       undoDepth: document.undo.length, redoDepth: document.redo.length };
   }));
   useEffect(() => {
-    if (state.saving) return;
     const previewRevisions = quickDocumentRevisions(source, root, scheme);
     const revisions = new Map(previewRevisions);
     for (const [path, owner] of Object.entries(useAuthoring.getState().documents)) {
@@ -144,7 +143,8 @@ function DocumentAuthoringStatus() {
       revisions.set(state.documentPath, state.revision);
     if (!revisions.size) return;
 
-    const watch = new AbortController();
+    const watch = watchAuthoringChanges();
+    if (watch === null) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const check = async () => {
       const opened = useAuthoring.getState().documents;

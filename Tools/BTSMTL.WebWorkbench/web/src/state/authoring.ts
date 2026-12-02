@@ -236,7 +236,19 @@ export function timelinePath(documentId: string) {
 
 let loadController: AbortController | null = null;
 let previewEffects: AbortController | null = null;
+let documentChangeWatch: AbortController | null = null;
 type DocumentOpenResult = 'opened' | 'cancelled' | 'failed';
+
+export function watchAuthoringChanges() {
+  if (Object.values(useAuthoring.getState().documents).some(document => document.saving)) return null;
+  documentChangeWatch?.abort();
+  return documentChangeWatch = new AbortController();
+}
+
+function beginDocumentSave(target: AuthoringTarget, patch: Partial<AuthoringDocument> = {}) {
+  documentChangeWatch?.abort();
+  setDocument({ ...patch, saving: true }, target);
+}
 
 useAuthoring.subscribe((state, previous) => {
   if (state.target !== previous.target) previewEffects?.abort();
@@ -862,58 +874,26 @@ export const authoringActions = {
     }
   },
 
-  async commitReferenceReplacement(plan: ReferenceReplacementPrepared) {
-    const conflicts = referenceReplacementConflicts(plan);
+  async commitReferenceReplacement(plan: ReferenceReplacementPrepared, onSaved: (result: ReferenceReplacementCompleted) => void) {
+    const state = useAuthoring.getState();
+    const conflicts = referenceReplacementConflicts(plan, state);
     if (conflicts.length !== 0)
       throw new Error(`先处理本次引用替换涉及的网页文档：${conflicts.map(item => `${item.owner}${item.path === null ? '' : `/${item.path}`}（${item.reason}）`).join('；')}`);
-    return authoringApi.commitReferenceReplacement(plan);
+    const owner = state.target;
+    if (owner !== null) {
+      if (authoringDocument(state, owner).saving) throw new Error('作者文档正在保存，请等待当前保存完成。');
+      beginDocumentSave(owner);
+    }
+    try {
+      const result = await authoringApi.commitReferenceReplacement(plan);
+      onSaved(result);
+      return { result, refresh: await refreshReferenceReplacement(result, owner?.documentPath) };
+    } finally {
+      if (owner !== null) setDocument({ saving: false }, owner);
+    }
   },
 
-  async refreshReferenceReplacement(result: ReferenceReplacementCompleted) {
-    const owners = referenceReplacementOwners(result).filter(owner => useAuthoring.getState().documents[authoringTargetKey(owner.target)] !== undefined);
-    const snapshots = await Promise.allSettled(owners.map(owner => workspaceDocumentsApi.open(owner.target.documentPath)));
-    const failures: { text: string; entryId: number | null }[] = [];
-    const conflicts = referenceReplacementConflicts(result, useAuthoring.getState(), 'refresh');
-    const blocked = new Set(conflicts.map(item => item.owner));
-    const documents = { ...useAuthoring.getState().documents };
-    snapshots.forEach((snapshot, index) => {
-      const { target, paths } = owners[index];
-      const key = authoringTargetKey(target);
-      const document = documents[key];
-      if (document === undefined) return;
-      if (snapshot.status === 'rejected') {
-        documents[key] = { ...document, externalChange: true };
-        failures.push({ text: `作者引用已替换，${target.documentPath} 文档重新读取失败`, entryId: consoleActions.error('Project', snapshot.reason) });
-      } else {
-        const savedFiles = snapshot.value.files;
-        const changedBaselines = [...new Set([...Object.keys(document.edited), ...document.removed])]
-          .filter(path => !paths.has(path) && savedFiles[path] !== document.sourceFiles[path]);
-        for (const path of changedBaselines)
-          conflicts.push({ owner: target.documentPath, path, reason: '该未保存文件的磁盘内容也已变化' });
-        if (blocked.has(target.documentPath) || changedBaselines.length !== 0) {
-          documents[key] = { ...document, externalChange: true };
-          return;
-        }
-        if (isActiveTarget(target)) {
-          loadController?.abort();
-          loadController = new AbortController();
-        }
-        const history = (items: Snapshot[]) => items.map(item => item.owner.documentPath !== key ? item : ({ ...item,
-          edited: Object.fromEntries(Object.entries(item.edited).filter(([path]) => !paths.has(path))),
-          removed: item.removed.filter(path => !paths.has(path)),
-        }));
-        documents[key] = { ...document, kind: snapshot.value.kind, rootFile: snapshot.value.rootFile, identity: snapshot.value.identity, authoringType: snapshot.value.authoringType ?? null, revision: snapshot.value.revision,
-          sourceIdentity: snapshot.value.sourceIdentity, contentDomain: snapshot.value.contentDomain, roles: snapshot.value.roles, name: snapshot.value.name,
-          sourceFiles: snapshot.value.files,
-          files: usesGraphModels(snapshot.value) ? document.files : savedFiles,
-          sourceRevision: null, externalChange: false,
-          undo: history(document.undo), redo: history(document.redo), version: document.version + 1,
-        };
-      }
-    });
-    set({ documents });
-    return { conflicts, failures };
-  },
+  refreshReferenceReplacement,
 
   revert() {
     const state = get();
@@ -988,7 +968,7 @@ export const authoringActions = {
     const controller = previewEffects = new AbortController();
     const viewport = useWorkbench.getState().playerViewport;
     const scene = editingView.scene;
-    setDocument({ saving: true, inputRevision: { kind: 'catalog' }, saveRunId: null }, target);
+    beginDocumentSave(target, { inputRevision: { kind: 'catalog' }, saveRunId: null });
     const rejectSave = (lastSave: SaveOutcome, conflicts: readonly WorkspaceDocumentRevisionConflict[] = []) => {
       const latest = useAuthoring.getState().documents;
       const updated = { ...latest, [target.documentPath]: { ...latest[target.documentPath], saving: false, lastSave } };
@@ -1512,12 +1492,13 @@ function referenceReplacementOwners(plan: ReferenceReplacementResult) {
   });
 }
 
-export function referenceReplacementConflicts(plan: ReferenceReplacementResult, state = useAuthoring.getState(), phase: 'commit' | 'refresh' = 'commit') {
+export function referenceReplacementConflicts(plan: ReferenceReplacementResult, state = useAuthoring.getState(),
+  phase: 'commit' | 'refresh' = 'commit', saveOwner?: string) {
   const conflicts: { owner: string; path: string | null; reason: string }[] = [];
   for (const { target, paths } of referenceReplacementOwners(plan)) {
     const document = state.documents[authoringTargetKey(target)];
     if (document === undefined) continue;
-    const documentReason = document.saving ? '正在保存' : document.loading ? '正在读取'
+    const documentReason = document.saving && target.documentPath !== saveOwner ? '正在保存' : document.loading ? '正在读取'
       : phase === 'commit' && document.externalChange ? '磁盘来源已变化' : null;
     if (documentReason !== null) {
       conflicts.push({ owner: target.documentPath, path: null, reason: documentReason });
@@ -1529,6 +1510,52 @@ export function referenceReplacementConflicts(plan: ReferenceReplacementResult, 
     }
   }
   return conflicts;
+}
+
+async function refreshReferenceReplacement(result: ReferenceReplacementCompleted, saveOwner?: string) {
+  const owners = referenceReplacementOwners(result).filter(owner => useAuthoring.getState().documents[authoringTargetKey(owner.target)] !== undefined);
+  const snapshots = await Promise.allSettled(owners.map(owner => workspaceDocumentsApi.open(owner.target.documentPath)));
+  const failures: { text: string; entryId: number | null }[] = [];
+  const conflicts = referenceReplacementConflicts(result, useAuthoring.getState(), 'refresh', saveOwner);
+  const blocked = new Set(conflicts.map(item => item.owner));
+  const documents = { ...useAuthoring.getState().documents };
+  snapshots.forEach((snapshot, index) => {
+    const { target, paths } = owners[index];
+    const key = authoringTargetKey(target);
+    const document = documents[key];
+    if (document === undefined) return;
+    if (snapshot.status === 'rejected') {
+      documents[key] = { ...document, externalChange: true };
+      failures.push({ text: `作者引用已替换，${target.documentPath} 文档重新读取失败`, entryId: consoleActions.error('Project', snapshot.reason) });
+      return;
+    }
+    const savedFiles = snapshot.value.files;
+    const changedBaselines = [...new Set([...Object.keys(document.edited), ...document.removed])]
+      .filter(path => !paths.has(path) && savedFiles[path] !== document.sourceFiles[path]);
+    for (const path of changedBaselines)
+      conflicts.push({ owner: target.documentPath, path, reason: '该未保存文件的磁盘内容也已变化' });
+    if (blocked.has(target.documentPath) || changedBaselines.length !== 0) {
+      documents[key] = { ...document, externalChange: true };
+      return;
+    }
+    if (isActiveTarget(target)) {
+      loadController?.abort();
+      loadController = new AbortController();
+    }
+    const history = (items: Snapshot[]) => items.map(item => item.owner.documentPath !== key ? item : ({ ...item,
+      edited: Object.fromEntries(Object.entries(item.edited).filter(([path]) => !paths.has(path))),
+      removed: item.removed.filter(path => !paths.has(path)),
+    }));
+    documents[key] = { ...document, kind: snapshot.value.kind, rootFile: snapshot.value.rootFile, identity: snapshot.value.identity, authoringType: snapshot.value.authoringType ?? null, revision: snapshot.value.revision,
+      sourceIdentity: snapshot.value.sourceIdentity, contentDomain: snapshot.value.contentDomain, roles: snapshot.value.roles, name: snapshot.value.name,
+      sourceFiles: snapshot.value.files,
+      files: usesGraphModels(snapshot.value) ? document.files : savedFiles,
+      sourceRevision: null, externalChange: false,
+      undo: history(document.undo), redo: history(document.redo), version: document.version + 1,
+    };
+  });
+  set({ documents });
+  return { conflicts, failures };
 }
 
 // ── 撤销：每步前保存编辑副本、待删文件与新节点端口；编辑在文档上原地进行，快照取深拷贝 ──
