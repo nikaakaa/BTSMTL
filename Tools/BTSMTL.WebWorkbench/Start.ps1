@@ -5,6 +5,7 @@
 )
 
 $ErrorActionPreference = 'Stop'
+$invocationDirectory = (Get-Location).ProviderPath
 $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $processTemp = Join-Path $repositoryRoot '.codex/tmp/system-temp'
 $buildArtifacts = Join-Path $repositoryRoot '.codex/tmp/web-workbench/build'
@@ -35,8 +36,8 @@ try {
         throw '网页工作台编译失败，服务未启动。'
     }
     $serviceArguments = @('--urls', "http://127.0.0.1:$Port", '--contentRoot', $PSScriptRoot,
-        '--Workspace', [IO.Path]::GetFullPath($Workspace))
-    if ($AnimationLibrary) { $serviceArguments += @('--AnimationLibrary', [IO.Path]::GetFullPath($AnimationLibrary)) }
+        '--Workspace', [IO.Path]::GetFullPath($Workspace, $invocationDirectory))
+    if ($AnimationLibrary) { $serviceArguments += @('--AnimationLibrary', [IO.Path]::GetFullPath($AnimationLibrary, $invocationDirectory)) }
     dotnet (Join-Path $buildArtifacts 'bin/BTSMTL.WebWorkbench.Standalone/release/BTSMTL.WebWorkbench.Standalone.dll') @serviceArguments
     if ($LASTEXITCODE -ne 0) {
         throw '网页工作台服务退出，原因见上方日志。'
