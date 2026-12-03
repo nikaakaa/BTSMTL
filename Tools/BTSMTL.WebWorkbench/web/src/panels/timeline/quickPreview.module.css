@@ -9,7 +9,7 @@
   height: 55%;
 }
 
-.preview > .strip {
+.strip {
   height: calc(var(--panel-bar) + 8px);
   gap: var(--gap-1);
   overflow-x: auto;

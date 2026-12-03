@@ -374,15 +374,20 @@ function QuickDetails() {
 }
 
 export function QuickGraphRoute({ graph }: { graph: AuthoringGraph }) {
+  const entryKind = useWorkbench(state => state.previewMode === 'quick'
+    ? state.quickPreview.target?.root?.authoring.entry.kind : undefined);
   const plan = useQuickPlan();
   const stale = useWorkbench(quickPlanStale);
   const seconds = useWorkbench(state => state.quickPreview.seconds);
   const name = useQuickName();
-  if (plan === null || plan.sourceType === 'graphExecution') return null;
-  const segments = plan.segments.filter(segment => segment.stateSource?.documentPath === graph.owner && segment.stateSource.graphId === graph.id && segment.start <= seconds && seconds < segment.end);
-  return <PanelBar wrap><strong>快速预览{stale ? '（内容已变化）' : ''}</strong>{segments.length ? segments.map((segment, index) =>
-    <Button key={index} variant="ghost" tip={`播放区间 ${segment.start}–${segment.end} ${unitName(plan.clock.unit)}；${segment.conditionDependencies.map(item => `${item.label}：${item.written ? '依赖条件写入' : '未写入，按默认值'}`).join('；')}`}
-      onClick={() => { quickPreview.seek(segment.start); if (segment.stateSource) locate(segment.stateSource); }}>
-      {name(segment.stateSource, segment.state)} {segment.start.toFixed(3)}–{segment.end.toFixed(3)}{segment.conditionDependencies.some(item => item.written) ? ' · 条件写入' : ''}</Button>) : <span>当前时刻没有播放这张图</span>}
-  </PanelBar>;
+  if (entryKind !== 'graph' && entryKind !== 'timeline') return null;
+  const segments = plan?.segments.filter(segment => segment.stateSource?.documentPath === graph.owner
+    && segment.stateSource.graphId === graph.id && segment.start <= seconds && seconds < segment.end);
+  return <PanelBar className={styles.strip}>
+    <strong>快速预览{stale ? '（内容已变化）' : ''}</strong>
+    {plan === null ? <span className={styles.status}>路线尚未生成</span> : segments?.length ? segments.map((segment, index) =>
+      <Button key={index} variant="ghost" tip={`播放区间 ${segment.start}–${segment.end} ${unitName(plan.clock.unit)}；${segment.conditionDependencies.map(item => `${item.label}：${item.written ? '依赖条件写入' : '未写入，按默认值'}`).join('；')}`}
+        onClick={() => { quickPreview.seek(segment.start); if (segment.stateSource) locate(segment.stateSource); }}>
+        {name(segment.stateSource, segment.state)} {segment.start.toFixed(3)}–{segment.end.toFixed(3)}{segment.conditionDependencies.some(item => item.written) ? ' · 条件写入' : ''}</Button>) : <span>当前时刻没有播放这张图</span>}
+    </PanelBar>;
 }
