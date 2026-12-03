@@ -279,7 +279,7 @@ HTTP Live 与 WS `status.live` 共用同一完整读取器，均解码 `player.s
 | `GET /api/preview/player-jobs/{id}/files/{path}` | 清单内的原文件路径 | 原文件正文 |
 | `GET /api/preview/player-jobs/{id}/summary` | 档案概况 | `PlayerSummary`，含实际帧范围、场景／输入／内容修订及通道可用性 |
 
-作业请求包含 `requestId,playerBuildId,projectParameters,outputDirectory,width,height,quality,channels,mode`。新作业使用 `real`。创建选项以显式构建或最新发布构建确定 `playerBuildId`。未提供画面尺寸时使用 1280×720。适配器的 `CreationParameters` 解释项目参数，并通过 `PlayerJobParameters.DefaultChannels` 指定默认录制通道。网页用返回的构建、尺寸、项目参数、通道和目录提交作业，重试沿用同一次选择。`ResolveOutputDirectory` 返回符合项目约定的本机绝对目录，录制载入、档案复用和快预览发布使用这一约定。请求、Live、构建和档案身份分别保存。
+作业请求包含 `requestId,playerBuildId,projectParameters,outputDirectory,width,height,quality,channels,mode`。新作业使用 `real`。构建需同时具备 `preview-player.json` 和清单指定的播放器程序，才进入播放器列表和默认录制候选。创建选项使用显式构建或最新可用构建。目录里没有可用构建时，默认请求返回 409。显式指定的构建未安装完整时返回 404。未提供画面尺寸时使用 1280×720。适配器的 `CreationParameters` 解释项目参数，并通过 `PlayerJobParameters.DefaultChannels` 指定默认录制通道。网页用返回的构建、尺寸、项目参数、通道和目录提交作业，重试沿用同一次选择。`ResolveOutputDirectory` 返回符合项目约定的本机绝对目录，录制载入、档案复用和快预览发布使用这一约定。请求、Live、构建和档案身份分别保存。
 
 宿主在发出录制载入命令前核对 Player 实际声明的观察协议、执行方式和本次请求的通道。请求 `images` 时，Player 需声明 `image/jpeg`。只采集逻辑等数据的作业可以使用无图像编码的 Player。出现能力差异时，作业进入 `unavailable`，回执给出具体缺项。
 

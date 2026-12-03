@@ -2,7 +2,6 @@ using System.Buffers.Binary;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace BTSMTL.WebWorkbench;
 
@@ -12,11 +11,7 @@ public sealed class UnityPreviewImageSource(PlayerPreviewJobs jobs, PlayerLiveSe
     static readonly JsonSerializerOptions s_Json = new(JsonSerializerDefaults.Web);
 
     public PreviewImageSourceDescription Describe() => adapter.ImageDescription;
-    public PreviewImageBuild[] Builds()
-    {
-        JsonNode result = JsonSerializer.SerializeToNode(jobs.Builds(), s_Json)!;
-        return result["items"]!.AsArray().Select(build => adapter.DescribeBuild(build!)).ToArray();
-    }
+    public PreviewImageBuild[] Builds() => jobs.Builds().Select(adapter.DescribeBuild).ToArray();
     public PreviewImageContent Read(Guid jobId, int imageIndex) => readImage(jobId, imageIndex);
 
     public void RequireLive(Guid id) => live.Read(id);
