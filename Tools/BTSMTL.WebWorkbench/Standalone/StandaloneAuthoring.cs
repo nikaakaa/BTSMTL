@@ -192,8 +192,14 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         BtsmtlGraphVariableKinds variableKinds = VariableKinds(captured);
         var sharedGraphs = new StandaloneSharedGraphs(captured);
         var relations = new List<object>();
+        var callees = new HashSet<AuthoringDocumentSnapshot>();
         AuthoringGraphProjection[] graphs = GraphFiles(document.Kind, document.Files.Keys)
-            .Select(file => ProjectGraph(document, file, layout, variableKinds, sharedGraphs, relations)).ToArray();
+            .Select(file => ProjectGraph(document, file, layout, variableKinds, sharedGraphs, relations, callees)).ToArray();
+        var draftRevisions = (input.EditingView?.Writes ?? []).ToDictionary(write => write.DocumentPath,
+            write => write.ExpectedRevision, StringComparer.Ordinal);
+        AuthoringDocumentReadRevision[] dependencyReads = callees.OrderBy(callee => callee.DocumentPath, StringComparer.Ordinal)
+            .Select(callee => new AuthoringDocumentReadRevision(callee.DocumentPath,
+                draftRevisions.GetValueOrDefault(callee.DocumentPath, callee.Revision))).ToArray();
         SkillAuthoringFile[] files = document.Files.OrderBy(file => file.Key, StringComparer.Ordinal)
             .Select(file => new SkillAuthoringFile(file.Key, file.Value)).ToArray();
         var source = new SkillAuthoringSnapshot(document.DocumentPath, document.Revision, files, files,
@@ -202,7 +208,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         {
             skill = document.DocumentPath, programId = DefaultEntry(document),
             sourceRevision = document.Revision, inputRevision = document.Revision, tickRate = StandalonePreview.TickRate,
-            graphs, relations, sources = new[] { source },
+            graphs, relations, sources = new[] { source }, dependencyReads,
             elements = JsonSerializer.Deserialize<JsonElement>(AuthoringJsonText.Compact(Documents.Elements(captured, null)))
         });
     }
@@ -428,7 +434,8 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         (string)document.Root[document.Kind == AuthoringDocumentKind.Timeline ? "m_Name" : "name"]!;
 
     static AuthoringGraphProjection ProjectGraph(AuthoringDocumentSnapshot document, string file, JObject? layout,
-        BtsmtlGraphVariableKinds variableKinds, StandaloneSharedGraphs sharedGraphs, List<object> relations)
+        BtsmtlGraphVariableKinds variableKinds, StandaloneSharedGraphs sharedGraphs, List<object> relations,
+        HashSet<AuthoringDocumentSnapshot> callees)
     {
         JObject stored = document.Read(file);
         BtsmtlGraphDocument graph = BtsmtlGraphDocumentJson.Read(stored);
@@ -457,7 +464,10 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             var result = new AuthoringGraphNode(id, (string?)node["_name"] ?? label, type, route,
                 position is null ? null : new((double)position["x"]!, (double)position["y"]!), node.Path);
             if (callee is not null)
+            {
                 relations.Add(StandaloneMacroAuthoring.Relation(projection, result, callee));
+                callees.Add(callee);
+            }
             return result;
         }, node => NodePorts((string)node["type"]!, node, variableKinds, graph, sharedGraphs).Select(port => new AuthoringGraphPort((string)node["UID"]!,
             port.Id, port.DisplayName, port.IsInput ? "input" : "output", port.IsFlow, PortType(port), route,

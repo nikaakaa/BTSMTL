@@ -112,7 +112,7 @@
 | `GET /api/authoring/documents/types` | 无 | `types` 为文档类型目录，`features` 声明 `projectTools` 与 `animationLibrary`。语义角色随单份文档返回 |
 | `GET /api/authoring/documents` | `kind?` | 文档目录及适配提供的元数据 |
 | `GET /api/authoring/documents/content` | `documentPath`，可选 `revision` | 文档原文与修订；带上已读 `revision` 且未变化时只回 `{success, changed:false, revision}`，不含正文 |
-| `POST /api/authoring/documents/changes?wait=20` | 不重复的 `[{documentPath, revision, includeContent?}]` | 返回 `{success, changes:[{documentPath, revision, document?}]}`，只列发生变化的文档；`includeContent` 为真时附现存文档的原文，修订为空字符串表示文档缺失，等待到期无变化返回空数组 |
+| `POST /api/authoring/documents/changes?wait=20` | `[{documentPath, revision, includeContent?}]`，同一路径可带多个读取方的修订 | 返回 `{success, changes:[{documentPath, revision, document?}]}`。每个路径只查询一次，当前修订与任一约定修订不符时返回一项。请求 `includeContent` 的读取方修订落后时附现存文档原文。空修订表示文档缺失。 |
 | `GET /api/authoring/documents/elements` | `kind?` | 文档种类的正式模板 |
 | `POST /api/authoring/documents/editing-view` | `editingView` | 按编辑视图解析后的文档快照，不写盘 |
 | `PUT /api/authoring/documents` | `editingView` | 保存作者文档，返回 `{success,documents}`。修订冲突以 409 返回 `documentConflicts` |
@@ -196,6 +196,8 @@
 独立宿主的创建目录使用 `macro` 创建共享子图，文件继续保存在 `Graphs/<目录>/graph.json`，根数据声明 `m_ContentDomain = "macro"` 和 `Ownership = "Shared"`。调用节点的 `m_Subgraph` 引用被调用图的 `AuthoringId`。类型查询返回调用端口，节点字段查询返回可用共享目标及随引用保存的参数默认值，文档投影的 `relations` 声明可打开的目标文档。创建目录的 `graphParameters` 声明两组成员与可用值类型，草稿接收这些成员中的 `{name,type}`，为每个参数生成稳定身份。共享子图的图投影用 `macroInterface` 返回现有值参数和支持的类型。保存接口使用 `PUT /api/authoring/documents/macro-interface`，请求包含 `editingView`、`documentPath`、`inputs` 和 `outputs`。保留参数提交 `{id,name,type}`，新增参数提交 `{name,type}`。宿主在作者库的同一事务中核对修订，检查图内锚点与调用节点之间的连线，提交子图和实际需要更新默认值的调用方。所有受影响的文档随正常保存回执返回。快预览从所选入口图或 Timeline 所用图出发，把传递引用的子图和变量声明纳入同一个作者快照。
 
 独立宿主在作者类型目录声明 `features.sharedGraphReferrers`。对共享子图调用 `POST /api/authoring/documents/queries/referrers?documentPath=…`，提交该子图的 `identity` 和当前 `editingView`，即可取得各调用方的文档、文件、节点身份及引用字段位置。节点字段查询从同一编辑视图读取共享子图调用关系。能沿调用回到当前共享子图的候选带有 conflict，查看器显示原因并禁止选择。删除使用原来的文档保存入口。作者库持写锁核对提交后的完整视图，发现仍在使用待删的共享子图或变量声明时拒绝整次提交。
+
+独立宿主的图投影随 `relations` 返回去重后的 `dependencyReads`，每项包含 `documentPath` 和 `revision`。这些修订来自本次图投影实际读取的共享子图。编辑视图有子图草稿时，使用其 `expectedRevision`。网页在同一 `documents/changes` 请求中跟踪这些修订。未打开的共享子图只返回修订，调用方随后通过原图投影和字段接口重读端口名称与检查器。
 
 ## Live 生命周期、载入与控制
 

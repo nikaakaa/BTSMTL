@@ -34,6 +34,7 @@ export type WorkspaceDocumentElement = ReturnType<typeof readElement>;
 export const readWorkspaceDocumentElements = array(readElement);
 export type WorkspaceDocumentWrite = Pick<WorkspaceDocumentSnapshot, 'kind' | 'documentPath' | 'files'> & { expectedRevision: string; deleted?: boolean };
 export type WorkspaceDocumentRead = Pick<WorkspaceDocumentInfo, 'documentPath' | 'revision'>;
+export const readWorkspaceDocumentReads = array(object({ documentPath: text, revision: text }));
 export type WorkspaceEditingView = {
   writes: WorkspaceDocumentWrite[];
   reads: WorkspaceDocumentRead[];
@@ -66,7 +67,7 @@ export const readWorkspaceDocumentView = object({ ...documentReceiptFields, elem
 const readEditingView = object({
   writes: array(object({ kind: choice(...workspaceDocumentKinds), documentPath: text, expectedRevision: text, files: readFiles,
     deleted: optional(boolean) })),
-  reads: array(object({ documentPath: text, revision: text })), execution: readExecutionScopeSelection,
+  reads: readWorkspaceDocumentReads, execution: readExecutionScopeSelection,
   // Host 的 Scene 可空，未选场景时写出 null。
   scene: optional(nullable(object({ path: text, revision: text }))),
 });

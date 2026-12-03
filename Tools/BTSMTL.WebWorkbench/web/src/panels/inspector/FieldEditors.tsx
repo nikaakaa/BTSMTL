@@ -9,7 +9,7 @@ import { ApiError, isAbort } from '../../api/http';
 import type { WorkspaceDocumentElement } from '../../api/workspaceDocuments';
 import type { VariableDeclarationChanges, VariableEntry, VariableType, VariablesQuery } from '../../api/variables';
 import {
-  authoringActions, authoringDocument, graphPath, timelinePath, useAuthoring, useCurrentDocument, useInputContext, useAuthoringElements,
+  authoringActions, authoringDependencyRevisions, authoringDocument, graphPath, timelinePath, useAuthoring, useCurrentDocument, useInputContext, useAuthoringElements,
   type JsonKey, type JsonMutation,
 } from '../../state/authoring';
 import { inputAuthoring } from '../../state/authoringInputs';
@@ -368,6 +368,7 @@ type DescriptionSource = { kind: 'node'; graphId: string; nodeId: string }
 
 function useDescription(skill: AuthoringTarget | null, source: DescriptionSource | null) {
   const version = useAuthoring(state => authoringDocument(state).version);
+  const dependencyRevisions = useAuthoring(useShallow(authoringDependencyRevisions));
   const carrierRevision = useAuthoring(state => state.carrierRevision);
   const scene = useWorkbench(state => selectedScene(state));
   const [description, setDescription] = useState<Description | null>(null);
@@ -405,7 +406,7 @@ function useDescription(skill: AuthoringTarget | null, source: DescriptionSource
       });
     }, 150);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [skill, key, version, carrierRevision, scene]);
+  }, [skill, key, version, dependencyRevisions, carrierRevision, scene]);
   return { description, issues };
 }
 

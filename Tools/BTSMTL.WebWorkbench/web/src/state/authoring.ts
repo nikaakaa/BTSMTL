@@ -8,7 +8,7 @@ import {
   type DocumentDeleteResult, type AuthoringFormatError, type DocumentSaveResult, type AuthoringSnapshot,
 } from '../api/authoring';
 import { ApiError, isAbort } from '../api/http';
-import { workspaceDocumentsApi, WorkspaceDocumentSaveConflict, type DocumentType, type MacroInterfaceEdit, type StorageRoles, type WorkspaceDocumentChange, type WorkspaceDocumentElement, type WorkspaceDocumentInfo, type WorkspaceDocumentRevisionConflict, type WorkspaceDocumentSnapshot, type WorkspaceDocumentWrite, type WorkspaceFeatures } from '../api/workspaceDocuments';
+import { workspaceDocumentsApi, WorkspaceDocumentSaveConflict, type DocumentType, type MacroInterfaceEdit, type StorageRoles, type WorkspaceDocumentChange, type WorkspaceDocumentElement, type WorkspaceDocumentInfo, type WorkspaceDocumentRead, type WorkspaceDocumentRevisionConflict, type WorkspaceDocumentSnapshot, type WorkspaceDocumentWrite, type WorkspaceFeatures } from '../api/workspaceDocuments';
 import type { VariablesQuery, VariablesValue } from '../api/variables';
 import { playerApi } from '../api/player';
 import { resourceRegistrationApi, scopeQueryKey, type AuthoringScope, type ScopeQuery } from '../api/resourceRegistration';
@@ -96,6 +96,7 @@ export interface AuthoringDocument {
   // 作者 JSON 与当前未保存修改的图投影；来源被拒时给出原因。
   documentGraphs: AuthoringGraph[] | null;
   documentRelations: AuthoringGraphRelation[];
+  dependencyReads: WorkspaceDocumentRead[];
   documentError: string | null;
   tickRate: number | null;
   execution: AuthoringEditingView['execution'];
@@ -136,7 +137,7 @@ export const newDocument = (): Omit<AuthoringDocument, 'kind'> => ({
   files: {}, sourceFiles: {}, edited: {}, removed: [], version: 0, undo: [], redo: [],
   loading: false, externalChange: false, addedPorts: {},
   saving: false, lastSave: null,
-  documentGraphs: null, documentRelations: [], documentError: null, tickRate: null, execution: { previewScope: null, runtimeScope: null },
+  documentGraphs: null, documentRelations: [], dependencyReads: [], documentError: null, tickRate: null, execution: { previewScope: null, runtimeScope: null },
 });
 
 export const variablesDrafts = (values: readonly VariablesValue[]): Record<string, AuthoringDocument> =>
@@ -154,6 +155,8 @@ export const useAuthoring = create<AuthoringState>()(() => ({
 
 export const authoringDocument = (state: AuthoringState, target = state.target): Omit<AuthoringDocument, 'kind'> =>
   target === null ? closedDocument : state.documents[authoringTargetKey(target)];
+export const authoringDependencyRevisions = (state: AuthoringState) =>
+  new Map(authoringDocument(state).dependencyReads.map(({ documentPath, revision }) => [documentPath, revision]));
 
 export const ownsAuthoringGraph = (state: AuthoringState, id: string): boolean => {
   const target = state.target;
@@ -615,6 +618,7 @@ async function readDocument(target: AuthoringTarget, signal: AbortSignal) {
     }
     const key = authoringTargetKey(target);
     documents[key] = { ...documents[key], documentGraphs: document.graphs, documentRelations: document.relations,
+      dependencyReads: document.dependencyReads,
       documentSources: document.sources.map(source => source.skill),
       sourceRevision: document.sourceRevision, documentRevision: document.inputRevision,
       documentError: null, tickRate: document.tickRate, programId: document.programId };
@@ -1164,12 +1168,17 @@ export const authoringActions = {
   },
 
   acceptExternalChanges(changes: readonly WorkspaceDocumentChange[], watched: Readonly<Record<string, AuthoringDocument>>) {
-    const { target, documents } = useAuthoring.getState();
+    const state = useAuthoring.getState();
+    const { target, documents } = state;
     if (Object.values(documents).some(document => document.saving)) return;
+    const dependencyRevisions = authoringDependencyRevisions(state);
     const adopted = new Set<string>();
     let next = documents;
     let reloadActive = false;
+    let dependencyChanged = false;
     for (const { documentPath, revision, document: snapshot } of changes) {
+      const dependencyRevision = dependencyRevisions.get(documentPath);
+      dependencyChanged ||= dependencyRevision !== undefined && dependencyRevision !== revision;
       const current = documents[documentPath];
       if (current === undefined || watched[documentPath]?.revision !== current.revision) continue;
       let updated: AuthoringDocument;
@@ -1199,6 +1208,7 @@ export const authoringActions = {
       }
     }
     if (next !== documents) set({ documents: next });
+    if (dependencyChanged && adopted.size === 0) scheduleDocumentReload(target);
     if (reloadActive) publishDocument();
   },
 

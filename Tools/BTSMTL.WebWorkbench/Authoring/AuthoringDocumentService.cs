@@ -56,9 +56,14 @@ public sealed class AuthoringDocumentService
 
     public async Task<JObject> Changes(AuthoringDocumentWatch[] watches, TimeSpan wait, CancellationToken cancellation)
     {
-        var revisions = watches.ToDictionary(item => item.DocumentPath, item => item.Revision, StringComparer.Ordinal);
-        var withContent = watches.Where(item => item.IncludeContent)
-            .Select(item => item.DocumentPath).ToHashSet(StringComparer.Ordinal);
+        var revisions = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var contentRevisions = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (AuthoringDocumentWatch watch in watches)
+        {
+            AddRevision(revisions, watch);
+            if (watch.IncludeContent)
+                AddRevision(contentRevisions, watch);
+        }
         var changed = await WaitForChange(() => m_Documents.ReadChanges(revisions),
             current => current.Count > 0 || revisions.Count == 0, wait, cancellation);
         return new JObject
@@ -67,11 +72,17 @@ public sealed class AuthoringDocumentService
             ["changes"] = new JArray(changed.Select(item =>
             {
                 var change = new JObject { ["documentPath"] = item.Key, ["revision"] = item.Value?.Revision ?? "" };
-                if (item.Value != null && withContent.Contains(item.Key))
+                if (item.Value != null && contentRevisions.TryGetValue(item.Key, out string? revision) && item.Value.Revision != revision)
                     change["document"] = Describe(item.Value, true);
                 return change;
             }))
         };
+
+        static void AddRevision(Dictionary<string, string?> revisions, AuthoringDocumentWatch watch)
+        {
+            if (!revisions.TryAdd(watch.DocumentPath, watch.Revision) && revisions[watch.DocumentPath] != watch.Revision)
+                revisions[watch.DocumentPath] = null;
+        }
     }
 
     static async Task<T> WaitForChange<T>(Func<Task<T>> read, Func<T, bool> changed, TimeSpan wait,

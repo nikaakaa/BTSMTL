@@ -4,7 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { clockPosition, type PlayerJobReceipt } from '../api/playerRecords';
 import { workspaceDocumentsApi } from '../api/workspaceDocuments';
 import { documentLabel, projectActions } from '../state/project';
-import { authoringActions, authoringDocument, documentDeleted, scopeDocument, useAuthoring, watchAuthoringChanges } from '../state/authoring';
+import { authoringActions, authoringDependencyRevisions, authoringDocument, documentDeleted, scopeDocument, useAuthoring, watchAuthoringChanges } from '../state/authoring';
 import { runLabel, session, stageNames } from '../state/session';
 import { consoleActions, contentActions, contentSelectionKey, inputRootKey, previewContentChoices, runActions, useWorkbench } from '../state/store';
 import { transport } from '../state/transport';
@@ -111,6 +111,7 @@ function DocumentAuthoringStatus() {
   const canApply = useWorkbench(state => state.host?.modes.find(mode => mode.id === state.previewMode)?.createsRun === true);
   const { source, root, scheme } = useWorkbench(useShallow(quickAuthoringWatch));
   const projectTools = useAuthoring(state => state.workspaceFeatures?.projectTools === true);
+  const dependencyRevisions = useAuthoring(useShallow(authoringDependencyRevisions));
   const state = useAuthoring(useShallow(current => {
     const document = authoringDocument(current);
     let dirty = 0, removed = 0;
@@ -135,12 +136,18 @@ function DocumentAuthoringStatus() {
   }));
   useEffect(() => {
     const previewRevisions = quickDocumentRevisions(source, root, scheme);
-    const revisions = new Map(previewRevisions);
+    const revisions = new Map<string, string[]>(Array.from(previewRevisions, ([path, revision]) => [path, [revision]]));
     for (const [path, owner] of Object.entries(useAuthoring.getState().documents)) {
-      if (owner.externalChange || revisions.has(path)) revisions.set(path, owner.revision ?? '');
+      if (owner.externalChange || revisions.has(path) || dependencyRevisions.has(path))
+        revisions.set(path, [owner.revision ?? '']);
     }
     if (state.open && state.documentPath !== undefined && state.revision !== null)
-      revisions.set(state.documentPath, state.revision);
+      revisions.set(state.documentPath, [state.revision]);
+    for (const [path, revision] of dependencyRevisions) {
+      const baselines = revisions.get(path);
+      if (baselines === undefined) revisions.set(path, [revision]);
+      else if (!baselines.includes(revision)) baselines.push(revision);
+    }
     if (!revisions.size) return;
 
     const watch = watchAuthoringChanges();
@@ -150,11 +157,15 @@ function DocumentAuthoringStatus() {
       const opened = useAuthoring.getState().documents;
       let delay = 0;
       try {
-        const changes = await workspaceDocumentsApi.changes(Array.from(revisions, ([documentPath, revision]) =>
-          ({ documentPath, revision, includeContent: opened[documentPath] !== undefined })), 20, watch.signal);
+        const expected = Array.from(revisions, ([documentPath, baselines]) => {
+          const owner = opened[documentPath];
+          return baselines.map(revision => ({ documentPath, revision,
+            includeContent: owner !== undefined && (owner.revision ?? '') === revision }));
+        }).flat();
+        const changes = await workspaceDocumentsApi.changes(expected, 20, watch.signal);
         if (watch.signal.aborted) return;
         if (changes.length) {
-          for (const change of changes) revisions.set(change.documentPath, change.revision);
+          for (const change of changes) revisions.set(change.documentPath, [change.revision]);
           authoringActions.acceptExternalChanges(changes, opened);
           const active = quickAuthoringWatch(useWorkbench.getState());
           if (source === active.source && root === active.root && scheme === active.scheme && changes.some(({ documentPath, revision }) => {
@@ -171,7 +182,7 @@ function DocumentAuthoringStatus() {
     };
     void check();
     return () => { watch.abort(); if (timer !== null) clearTimeout(timer); };
-  }, [state.open, state.documentPath, state.revision, state.saving, state.externalConflicts, source, root, scheme]);
+  }, [state.open, state.documentPath, state.revision, state.saving, state.externalConflicts, dependencyRevisions, source, root, scheme]);
   if (!state.open) return null;
   const dirty = state.dirty;
   const lastSave = state.lastSave;
