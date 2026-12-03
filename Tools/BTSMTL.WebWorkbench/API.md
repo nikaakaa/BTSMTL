@@ -173,7 +173,7 @@
 
 ### 保存、编译与采用
 
-`editingView.writes` 包含新建、修改和删除的文档。新建和修改发送完整文件，已存在的文档带读取时的 `expectedRevision`。`reads` 登记已打开文档的修订，提交事务按该修订核对磁盘。当前文档无修改时，可以通过读修订直接编译。`documents/apply` 接收 `{editingView,preview?,job?}`。可选 `preview` 为 `{requestId,liveId,projectParameters,channels}`，项目参数由适配解释。可选 `job` 使用完整的 `StartPlayerJobRequest`。
+`editingView.writes` 包含新建、修改和删除的文档。新建和修改发送完整文件，已存在的文档带读取时的 `expectedRevision`。`reads` 登记已打开文档的修订，提交事务按该修订核对磁盘。当前文档无修改时，可以通过读修订直接编译。`documents/apply` 接收 `{editingView,preview?,job?}`。可选 `preview` 为 `{requestId,liveId,projectParameters,channels}`，项目参数由适配解释。可选 `job` 为 `{playerBuildId,creation:{requestId,projectParameters,width,height}}`。`creation` 与 `POST /api/preview/player-jobs/creation-options` 的输入相同。宿主确认只改了输入后生成作业请求，并用已保存的输入修订提交。包含技能内容的保存沿编译和 Player 采用流程执行。
 
 | 保存结果 | 必须处理的回执 |
 | --- | --- |
@@ -187,7 +187,7 @@
 
 `documents[].files` 返回本次写入的文档原文，包括宿主因接口修改而更新的调用方。当前文档写入后，`content.files` 提供网页投影。当前文档仅以读修订参与编译时，`content` 为 `null`。网页在 `saved:true` 时接收已保存修订，同时按回执阶段显示具体失败原因。
 
-内容刷新回执单独使用 `stage=accepted/adopted/failed/unavailable`，并提供 `statusPath`；通过 `GET /api/preview/refreshes/{id}` 继续读取原请求。只有实际载入 ACK 为 applied 才为 adopted。切换文档、场景或所选 Player 后，页面继续按原请求读取回执，结果只更新发起保存的文档。自动提交录制需要本次保存的文档、场景和 Player 仍处于原选择。作业提交后，原文档按作业 ID 从公共作业目录显示封存状态和原始失败原因。在同一保存上下文中录制成功时，工作台自动打开该档案。只改输入时，宿主更新引用本目录方案的实际输入修订后载入或提交作业；包含技能内容的保存不能直接以旧场景包自动启动新档案，回执会给出 `jobError`。
+内容刷新回执单独使用 `stage=accepted/adopted/failed/unavailable`，并提供 `statusPath`；通过 `GET /api/preview/refreshes/{id}` 继续读取原请求。只有实际载入 ACK 为 applied 才为 adopted。切换文档、场景或所选 Player 后，页面继续按原请求读取回执，结果只更新发起保存的文档。自动提交录制需要本次保存的文档、场景和 Player 仍处于原选择。作业提交后，原文档按作业 ID 从公共作业目录显示封存状态和原始失败原因。在同一保存上下文中录制成功时，工作台自动打开该档案。只改输入时，宿主用本次保存的输入修订载入和提交作业。准备或提交作业失败时，`jobError` 保留原因，`saved` 仍对应实际文档写入。包含技能内容时，网页等待 Player 采用新场景包，再以该场景包准备封存。
 
 作者库写入由工作区根目录的 `.transaction.lock` 串行。Unity Editor 与 Host 同时保存时后到者等待，锁等待超过 30 秒报错。引用、私有图与 Timeline 的新增删除应放在同一次 `editingView` 中提交。若提交日志已写入而文件仍无法替换，保存及随后的读取返回 `503 authoring-commit-pending`，消息指出待提交的文件。文件可写后，首次读写会在原事务锁内补完保存，再给出完整的作者视图。
 

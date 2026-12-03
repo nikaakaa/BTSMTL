@@ -28,6 +28,9 @@ public sealed record PlayerPreviewCreationOptions(Guid RequestId, JsonElement Pr
     string OutputDirectory, int Width, int Height, int Quality, string FrameRangeBasis,
     PlayerObservationChannel[] Channels, PlayerPreviewMode Mode);
 
+public sealed record PlayerRecordingSelection([property: JsonRequired] string PlayerBuildId,
+    [property: JsonRequired] PlayerPreviewCreationRequest Creation);
+
 public sealed record StartLivePlayerRequest([property: JsonRequired] Guid RequestId,
     [property: JsonRequired] string PlayerBuildId, int Width = 1280, int Height = 720, bool HideWindow = false);
 

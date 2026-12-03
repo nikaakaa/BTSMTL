@@ -405,6 +405,7 @@ export type PlayerLoadRequest = {
 export type PlayerBuildId = ReturnType<typeof buildId>;
 export type StartPlayerJobRequest = ReturnType<typeof readPlayerJobRequest>;
 export type PlayerCreationRequest = Pick<StartPlayerJobRequest, 'requestId' | 'projectParameters' | 'width' | 'height'>;
+export type PlayerRecordingSelection = { playerBuildId: PlayerBuildId; creation: PlayerCreationRequest };
 export type PlayerJobReceipt = ReturnType<typeof readPlayerJobReceipt>;
 export type PlayerCommandReceipt = ReturnType<typeof readPlayerCommandReceipt>;
 export type PlayerJobStage = PlayerJobReceipt['stage'];

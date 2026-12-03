@@ -12,7 +12,7 @@ import { workspaceDocumentsApi, WorkspaceDocumentSaveConflict, type DocumentType
 import type { VariablesQuery, VariablesValue } from '../api/variables';
 import { playerApi } from '../api/player';
 import { resourceRegistrationApi, scopeQueryKey, type AuthoringScope, type ScopeQuery } from '../api/resourceRegistration';
-import type { PlayerJobId, PlayerJobReceipt } from '../api/playerRecords';
+import type { PlayerBuildId, PlayerJobId, PlayerJobReceipt } from '../api/playerRecords';
 import type { PreviewQuickEntry } from '../api/previewQuickRecords';
 import type { AuthorTimeline, ExecutionCall, GraphNode, GraphPort, RunSource } from '../api/types';
 import {
@@ -257,8 +257,9 @@ useAuthoring.subscribe((state, previous) => {
   if (state.target !== previous.target) previewEffects?.abort();
 });
 
-type PreviewSelection = { kind: 'selected'; target: PlayerContentRefreshTarget; scene: { path: string; revision: string } }
-  | { kind: 'unavailable'; reason: string };
+type PreviewSelection =
+  | { kind: 'selected'; target: PlayerContentRefreshTarget; scene: { path: string; revision: string }; playerBuildId: PlayerBuildId }
+  | { kind: 'unavailable'; reason: string; playerBuildId?: PlayerBuildId };
 type SavedCompilation = Pick<Extract<DocumentSaveResult, { compilationState: 'succeeded' }>, 'saved' | 'compilationState' | 'compilation'>;
 
 export async function selectedPreview(inputSource?: RunSource, parameters?: Readonly<Record<string, unknown>>): Promise<PreviewSelection> {
@@ -269,18 +270,18 @@ export async function selectedPreview(inputSource?: RunSource, parameters?: Read
   const liveId = state.liveId;
   if (!liveId) return { kind: 'unavailable', reason: '未选择 Player，预览未刷新' };
   try {
-    const live = await playerApi.live(liveId);
-    if (live.previewTarget === null) {
-      const error = live.player?.state === 'failed' ? live.player.error : null;
-      return { kind: 'unavailable', reason: error === null
+    const { buildId: playerBuildId, player, previewTarget } = await playerApi.live(liveId);
+    if (previewTarget === null) {
+      const error = player?.state === 'failed' ? player.error : null;
+      return { kind: 'unavailable', playerBuildId, reason: error === null
         ? '所选 Player 尚无已确认载入的内容，预览未刷新' : `所选 Player 载入失败：${error}` };
     }
-    const { liveId: targetLiveId, content, channels } = live.previewTarget;
+    const { liveId: targetLiveId, content, channels } = previewTarget;
     if (content.kind !== 'scene')
-      return { kind: 'unavailable', reason: '所选 Player 当前载入 Timeline，文档刷新需要场景内容' };
+      return { kind: 'unavailable', playerBuildId, reason: '所选 Player 当前载入 Timeline，文档刷新需要场景内容' };
     if (channels === null)
-      return { kind: 'unavailable', reason: '所选 Player 上次载入未声明录制通道，重新载入内容后才能刷新预览' };
-    return { kind: 'selected', target: { requestId: crypto.randomUUID(), liveId: targetLiveId,
+      return { kind: 'unavailable', playerBuildId, reason: '所选 Player 上次载入未声明录制通道，重新载入内容后才能刷新预览' };
+    return { kind: 'selected', playerBuildId, target: { requestId: crypto.randomUUID(), liveId: targetLiveId,
       projectParameters: { ...parameters, scene: content.scene, sceneRevision: content.revision, source: inputSource ?? content.source },
       channels }, scene: { path: content.scene, revision: content.revision } };
   } catch (error) {
@@ -1071,11 +1072,11 @@ export const authoringActions = {
         consoleActions.log('info', '作者', `${target.documentPath}：${message}`, documentSaveLog(result));
         return true;
       }
-      const jobBlocked = apply ? session.canStart() : null;
-      const [selection, job] = apply ? await Promise.all([
-        selectedPreview(inputSource, parameters),
-        jobBlocked === null ? session.prepareRun({ kind: 'selection' }) : Promise.resolve(undefined),
-      ]) : [null, undefined] as const;
+      const recording = apply ? session.captureRecording() : null;
+      const selection = apply ? await selectedPreview(inputSource, parameters) : null;
+      const playerBuildId = selection?.playerBuildId;
+      const job = recording?.kind === 'selected' && playerBuildId !== undefined
+        ? { playerBuildId, creation: recording.creation } : undefined;
       const reply = await authoringApi.save(target, {
         editingView,
         preview: selection?.kind === 'selected' ? selection.target : null,
@@ -1135,7 +1136,9 @@ export const authoringActions = {
       if (result.compilationState === 'not-required') {
         const preview = result.preview;
         const stage = preview?.stage;
-        const detail = !apply ? null : result.job === null ? result.jobError === null ? `未提交封存作业：${jobBlocked ?? '宿主未返回作业'}` : null
+        const jobBlocked = recording?.kind === 'unavailable' ? recording.reason
+          : job === undefined && selection?.kind === 'unavailable' ? selection.reason : '宿主未返回作业';
+        const detail = !apply ? null : result.job === null ? result.jobError === null ? `未提交封存作业：${jobBlocked}` : null
           : '旧观察层已过期';
         const message = `${inputSaveMessage(result)}（${result.inputs.length} 项）${detail === null ? '' : `；${detail}`}`;
         const currentSkill = accept(result.documents, result.content, { saved: true, compilationState: 'not-required', preview,

@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace BTSMTL.WebWorkbench;
 
 public sealed record AuthoringDocumentApplyRequest([property: JsonRequired] AuthoringDocumentEditingView EditingView,
-    JsonElement? Preview = null, JsonElement? Job = null, bool InputsOnly = false);
+    JsonElement? Preview = null, PlayerRecordingSelection? Job = null, bool InputsOnly = false);
 public sealed record AuthoringDocumentDeleteRequest([property: JsonRequired] string ExpectedRevision,
     [property: JsonRequired] AuthoringDocumentEditingView EditingView);
 public sealed record AuthoringDocumentExportRequest([property: JsonRequired] AuthoringDocumentEditingView EditingView);

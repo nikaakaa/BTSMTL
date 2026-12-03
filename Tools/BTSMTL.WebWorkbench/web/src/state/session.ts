@@ -3,7 +3,7 @@ import { playerApi } from '../api/player';
 import { previewApi } from '../api/preview';
 import {
   newPlayerJobId, readPlayerJobId, readPlayerJobRequest,
-  type PlayerJobId, type PlayerJobReceipt, type PlayerJobStage, type PlayerPreviewTarget, type PlayerSceneContent,
+  type PlayerCreationRequest, type PlayerJobId, type PlayerJobReceipt, type PlayerJobStage, type PlayerPreviewTarget, type PlayerSceneContent,
 } from '../api/playerRecords';
 import { archive } from './archive';
 import {
@@ -67,6 +67,12 @@ function selectedStart(modeId = getState().previewMode) {
   if (state.localInputLimit === null) return { kind: 'unavailable', reason: `填写${limit.displayName}` } as const;
   return { kind: 'selected', mode: mode.id, liveId, scene, viewport: state.playerViewport,
     source: { kind: 'local', [limit.name]: state.localInputLimit, players: state.inputChoices } } as const;
+}
+
+function recordingRequest({ scene, source, viewport }: {
+  scene: { path: string; revision: string }; source: PlayerSceneContent['source']; viewport: { width: number; height: number };
+}): PlayerCreationRequest {
+  return { requestId: newPlayerJobId(), projectParameters: { scene: scene.path, sceneRevision: scene.revision, source }, ...viewport };
 }
 
 async function refresh() {
@@ -142,8 +148,7 @@ export const session = {
     };
     if (selected.kind === 'unavailable') throw new Error(selected.reason);
     const [options, playerBuildId] = await Promise.all([
-      playerApi.creationOptions({ requestId: newPlayerJobId(), projectParameters: {
-        scene: selected.scene.path, sceneRevision: selected.scene.revision, source: selected.source }, ...selected.viewport }, signal),
+      playerApi.creationOptions(recordingRequest(selected), signal),
       input.kind === 'adopted' ? Promise.resolve(input.target.playerBuildId)
         : playerApi.live(selected.liveId, signal).then(live => live.buildId),
     ]);
@@ -197,6 +202,11 @@ export const session = {
   canStart(): string | null {
     const selected = selectedStart();
     return selected.kind === 'unavailable' ? selected.reason : null;
+  },
+
+  captureRecording() {
+    const selected = selectedStart();
+    return selected.kind === 'unavailable' ? selected : { kind: selected.kind, creation: recordingRequest(selected) };
   },
 
   // “新建运行”按钮：按宿主声明的建运行档位检查，点下时把请求档位切过去，不要求先在顶栏选档。

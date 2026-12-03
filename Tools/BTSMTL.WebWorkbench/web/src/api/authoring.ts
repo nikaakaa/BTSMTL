@@ -8,7 +8,7 @@ import { readDocumentRevisionConflicts, readStorageRoles, readWorkspaceDocumentE
 import { readExecutionScopeSelection, readObjectSelectionMetadata, readResourceReferenceMetadata,
   type ResourceObjectCapability, type ResourceReferenceMetadata } from './resourceRegistration';
 import { array, boolean, choice, hosted, nullable, number, object, opaque, optional, readPlayerCommandResult, readPlayerJobReceipt, readPreviewContentIdentity, text,
-  type StartPlayerJobRequest } from './playerRecords';
+  type PlayerRecordingSelection, type StartPlayerJobRequest } from './playerRecords';
 
 // 作者文档 HTTP 接口：文档文件原文、作者合同、编辑视图、编译发布与内容修订。
 // 文件文本原样返回，网页只在编辑的文件上解析、改写并整份写回。
@@ -519,7 +519,7 @@ export type PlayerContentRefreshTarget = Pick<StartPlayerJobRequest, 'projectPar
 export interface DocumentSaveRequest {
   editingView: AuthoringEditingView;
   preview: PlayerContentRefreshTarget | null;
-  job?: StartPlayerJobRequest;
+  job?: PlayerRecordingSelection;
   // 只保存输入方案闭包；包含其他修改时 Host 以 409 not-input-only 拒绝且不写盘。
   inputsOnly?: boolean;
 }
