@@ -5,6 +5,7 @@ import { openPanel } from '../../shell/layout';
 import { PanelBar } from '../../ui/blocks';
 import { ErrorLine } from '../../ui/ErrorLine';
 import { Button } from '../../ui/controls';
+import { RunSubmissionButton } from '../RunSubmissionButton';
 import { QuickRouteComparison } from './QuickRouteComparison';
 import styles from './quickPreview.module.css';
 
@@ -15,7 +16,6 @@ export function RunBar() {
     runId: state.runId, failure: state.failure, runSubmission: state.runSubmission,
     job: state.receipt ?? state.archiveJobs.find(item => item.jobId === state.runId) ?? null,
   })));
-  const start = useWorkbench(useShallow(session.runSubmissionAction));
   const quick = useWorkbench(state => state.host?.modes.find(item => item.id === 'quick') ?? null);
   const status = runId === null
     ? mode?.createsRun ? '还没有运行。新建一次运行后，这里按时间显示实际经过的状态和 Timeline。'
@@ -32,9 +32,7 @@ export function RunBar() {
         openPanel('console');
       }}>查看运行回执</Button>}
       {runId !== null && <Button variant="ghost" onClick={() => session.selectRun(null)}>退出回看</Button>}
-      <Button disabled={start.blocked !== null} tip={start.blocked ?? (runSubmission === 'unconfirmed'
-        ? '用本次作业身份确认原请求的受理结果' : '按当前场景和输入方案运行一次并录制')}
-        onClick={() => void session.startNewRun()}>{start.label}</Button>
+      <RunSubmissionButton />
       {quick !== null && <Button variant="ghost" disabled={!quick.available} tip={quick.reason}
         onClick={() => session.selectPreviewMode(quick.id)}>改用{quick.displayName}</Button>}
     </PanelBar>

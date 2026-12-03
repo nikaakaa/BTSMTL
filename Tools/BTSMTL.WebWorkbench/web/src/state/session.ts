@@ -243,6 +243,8 @@ export const session = {
 
   // “新建运行”按宿主声明的录制档位检查，收到作业后进入对应的回看。
   canStartNewRun(state = getState()): string | null {
+    if (state.runSubmission === 'submitting') return runSubmittingLabel;
+    if (state.runSubmission === 'unconfirmed') return '请先在「运行」确认原录制提交';
     const mode = state.host?.modes.find(item => item.createsRun);
     if (!mode) return '宿主没有可新建运行的档位';
     const selected = selectedStart(mode.id, state);
@@ -250,8 +252,10 @@ export const session = {
   },
 
   runSubmissionAction(state: WorkbenchState) {
-    if (state.runSubmission === 'unconfirmed') return { label: '确认录制提交', blocked: null };
-    return { label: '新建运行', blocked: state.runSubmission === 'submitting' ? runSubmittingLabel : session.canStartNewRun(state) };
+    if (state.runSubmission === 'unconfirmed')
+      return { label: '确认录制提交', blocked: null, hint: '用本次作业身份确认原请求的受理结果' };
+    const blocked = session.canStartNewRun(state);
+    return { label: '新建运行', blocked, hint: blocked ?? '按当前场景和输入方案运行一次并录制' };
   },
 
   async startNewRun() {

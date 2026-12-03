@@ -260,7 +260,7 @@ function RunMenu({ recordingOptions }: { recordingOptions: boolean }) {
     })));
   entries.push({ kind: 'separator' });
   if (start !== null)
-    entries.push({ label: start.label, onSelect: () => void session.startNewRun(), disabled: start.blocked !== null, tip: start.blocked });
+    entries.push({ label: start.label, onSelect: () => void session.startNewRun(), disabled: start.blocked !== null, tip: start.hint });
   if (cancellable)
     entries.push({ label: '取消运行', onSelect: () => void session.cancelRun(runId), tip: '请求取消，最终状态以同一作业回执为准' });
   entries.push({ label: '刷新列表', onSelect: () => void session.refresh() });

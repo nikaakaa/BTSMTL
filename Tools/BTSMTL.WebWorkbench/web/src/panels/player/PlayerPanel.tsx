@@ -16,6 +16,7 @@ import { consoleActions, getState, isQuickPreviewActive, selectedPreviewScene, s
 import { Empty, PanelBar } from '../../ui/blocks';
 import { Button, MenuButton, type MenuEntry } from '../../ui/controls';
 import { ErrorLine } from '../../ui/ErrorLine';
+import { RunSubmissionButton } from '../RunSubmissionButton';
 import styles from './player.module.css';
 import { playerTools } from '../../extensions';
 
@@ -167,7 +168,6 @@ function PlayerView() {
     preparationFailure: current.runId === null ? current.failure : null,
     scenePreview: current.scenePreview, sources: current.sources, selection: current.selection,
   })));
-  const startBlocked = useWorkbench(() => session.canStartNewRun());
   const reviewingArchive = state.runId !== null;
   const visible = usePanelVisible();
   const stage = useRef<HTMLDivElement>(null);
@@ -267,8 +267,7 @@ function PlayerView() {
               const result = await playerService.loadContent(content!);
               if (result?.stage === 'applied') session.selectRun(null);
             }}>载入</Button>}
-          <Button disabled={startBlocked !== null} tip={startBlocked ?? '按当前场景和输入方案运行一次并录制'}
-            onClick={() => void session.startNewRun()}>新建运行</Button>
+          <RunSubmissionButton />
           {state.preparationFailure !== null && <ErrorLine text={state.preparationFailure.reason} entryId={state.preparationFailure.entryId} />}
           {ready && <span className={styles.split}>
             <Button variant="ghost" pressed={orbit} tip="左键拖动旋转 · 右键或 Shift 拖动平移 · 滚轮缩放"

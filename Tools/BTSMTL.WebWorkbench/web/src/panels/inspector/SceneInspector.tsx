@@ -8,18 +8,17 @@ import { openPanel } from '../../shell/layout';
 import { Empty, Facts, Fold } from '../../ui/blocks';
 import { Button, NumberInput, Select, TextInput } from '../../ui/controls';
 import { ErrorLine } from '../../ui/ErrorLine';
+import { RunSubmissionButton } from '../RunSubmissionButton';
 import styles from '../panel.module.css';
 
 // 场景检查器正文：当前所选场景的运行设置（输入来源、输入方案、新建运行）、场景方案与输入声明。
 export function SceneDetails() {
   const kind = useWorkbench(state => state.contentSelection?.kind);
-  const startBlocked = useWorkbench(() => session.canStartNewRun());
   const failure = useWorkbench(state => state.runId === null ? state.failure : null);
   return <>
     <Fold title="运行" defaultOpen>
-      <Button tip={startBlocked} disabled={!!startBlocked} onClick={() => void session.startNewRun()}>新建运行</Button>
+      <RunSubmissionButton showReason />
       {failure !== null && <ErrorLine text={failure.reason} entryId={failure.entryId} />}
-      {startBlocked && <Empty text={startBlocked} />}
       {kind === 'scene' && <RunSources />}
     </Fold>
     {kind === 'scene' && <>
