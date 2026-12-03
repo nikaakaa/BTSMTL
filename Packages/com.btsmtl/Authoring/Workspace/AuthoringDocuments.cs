@@ -415,16 +415,26 @@ namespace BTSMTL.Authoring.Workspace
         public AuthoringDocumentElement ResolveContentElement(IReadOnlyList<AuthoringDocumentSnapshot> documents,
             string domain, string sourceIdentity) => EnumerateElements(documents, domain, sourceIdentity).First();
 
-        public Task<IReadOnlyList<AuthoringDocumentSnapshot>> Save(IReadOnlyList<AuthoringDocumentWrite> writes,
+        public async Task<IReadOnlyList<AuthoringDocumentSnapshot>> Save(IReadOnlyList<AuthoringDocumentWrite> writes,
             IReadOnlyList<AuthoringDocumentRead> reads,
             Func<IReadOnlyList<AuthoringDocumentSnapshot>, IReadOnlyList<AuthoringDocumentSnapshot>,
-                IReadOnlyList<AuthoringDocumentWrite>, IReadOnlyList<AuthoringDocumentWrite>> plan = null) => Commits.Write(() =>
+                IReadOnlyList<AuthoringDocumentWrite>, IReadOnlyList<AuthoringDocumentWrite>> plan = null)
         {
-            writes = Prepare(writes);
+            var (documents, _) = await Save<object>(writes, reads, (captured, requested) =>
+                (plan == null ? requested : plan(captured, Edit(captured, requested), requested), null)).ConfigureAwait(false);
+            return documents;
+        }
+
+        public Task<(IReadOnlyList<AuthoringDocumentSnapshot> Documents, TResult Result)> Save<TResult>(
+            IReadOnlyList<AuthoringDocumentWrite> writes, IReadOnlyList<AuthoringDocumentRead> reads,
+            Func<IReadOnlyList<AuthoringDocumentSnapshot>, AuthoringDocumentWrite[],
+                (IReadOnlyList<AuthoringDocumentWrite> Writes, TResult Result)> plan) => Commits.Write(() =>
+        {
+            AuthoringDocumentWrite[] requested = Prepare(writes);
             IReadOnlyList<AuthoringDocumentSnapshot> captured = Capture();
             var documents = captured.ToDictionary(document => document.DirectoryPath, StringComparer.OrdinalIgnoreCase);
             var expected = reads.Select(read => (Directory: Inside(read.DirectoryPath), read.Revision))
-                .Concat(writes.Select(write => (Directory: write.DirectoryPath, Revision: write.ExpectedRevision)))
+                .Concat(requested.Select(write => (Directory: write.DirectoryPath, Revision: write.ExpectedRevision)))
                 .GroupBy(read => read.Directory, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(group => group.Key, group => group.Select(read => read.Revision).Distinct(StringComparer.Ordinal).Single(),
                     StringComparer.OrdinalIgnoreCase);
@@ -439,10 +449,9 @@ namespace BTSMTL.Authoring.Workspace
             }
             if (conflicts != null)
                 throw new AuthoringDocumentRevisionConflictException(conflicts);
-            if (plan != null)
-                writes = plan(captured, Edit(captured, writes), writes);
-            IReadOnlyList<AuthoringDocumentSnapshot> edited = Edit(captured, writes);
-            m_ValidateEdit?.Invoke(captured, edited, writes);
+            var (planned, result) = plan(captured, requested);
+            IReadOnlyList<AuthoringDocumentSnapshot> edited = Edit(captured, planned);
+            m_ValidateEdit?.Invoke(captured, edited, planned);
             var roots = new HashSet<(string, string)>();
             var contents = new HashSet<(string, string)>();
             foreach (AuthoringDocumentSnapshot document in edited)
@@ -456,7 +465,7 @@ namespace BTSMTL.Authoring.Workspace
                         throw new InvalidDataException($"作者内容 '{content.Domain}' 的身份 '{content.Source}' 有多个正式来源。");
             }
             var changes = new List<AuthoringFileChange>();
-            foreach (AuthoringDocumentWrite write in writes)
+            foreach (AuthoringDocumentWrite write in planned)
             {
                 string directory = write.DirectoryPath;
                 var previous = documents.TryGetValue(directory, out AuthoringDocumentSnapshot document)
@@ -471,13 +480,13 @@ namespace BTSMTL.Authoring.Workspace
                     changes.Add(new AuthoringFileChange(DocumentFile(directory, removed), null));
             }
             Commits.Commit(changes);
-            foreach (AuthoringDocumentWrite write in writes)
+            foreach (AuthoringDocumentWrite write in planned)
                 if (write.IsDeletion && Directory.Exists(write.DirectoryPath) && !Directory.EnumerateFileSystemEntries(write.DirectoryPath).Any())
                     Directory.Delete(write.DirectoryPath);
-            return Task.FromResult(edited);
+            return Task.FromResult((edited, result));
         });
 
-        IReadOnlyList<AuthoringDocumentWrite> Prepare(IReadOnlyList<AuthoringDocumentWrite> writes) => writes.Select(write =>
+        AuthoringDocumentWrite[] Prepare(IReadOnlyList<AuthoringDocumentWrite> writes) => writes.Select(write =>
         {
             string directory = Inside(write.DirectoryPath);
             string library = Path.Combine(Workspace, write.Kind.Directory) + Path.DirectorySeparatorChar;

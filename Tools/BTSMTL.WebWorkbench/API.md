@@ -107,6 +107,8 @@
 
 作者内容以工作区文档为单位读写：`documentPath` 为工作区相对路径，`kind` 为文档种类（如技能、Timeline）。读写都带修订：编辑视图 `editingView` 为 `{writes:[{kind,documentPath,expectedRevision,files:{<相对路径>:<完整 JSON 原文>}}],reads:[{documentPath,revision}],execution?,scene?}`，`writes` 是本次未保存内容，`reads` 是查询所依据的已读修订；任一修订与磁盘不符时拒绝，不覆盖外部修改。查询都可带同一 `editingView`，按未保存内容回答，不需要先保存。
 
+保存事务先读取一次工作区并核对 `reads` 与 `writes` 的修订。修订匹配后，项目适配器用这份快照整理草稿。存储按同一份快照校验并原子提交；修订不匹配时，工作台收到 HTTP 409 和发生变化的文档修订。
+
 | 方法与路径 | 参数或请求 | 响应 |
 | --- | --- | --- |
 | `GET /api/authoring/documents/types` | 无 | `types` 为文档类型目录，`features` 声明 `projectTools` 与 `animationLibrary`。语义角色随单份文档返回 |

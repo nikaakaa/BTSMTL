@@ -139,7 +139,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             string? text = saved?.Files.GetValueOrDefault(file);
             if (text == write.Files[file]) continue;
             JObject edited = AuthoringJsonText.Parse(write.Files[file]);
-            BtsmtlGraphDocument graph = BtsmtlGraphDocumentJson.Read(text is null ? edited : AuthoringJsonText.Parse(text));
+            BtsmtlGraphDocument graph = BtsmtlGraphDocumentJson.Read(text is null ? edited : saved!.Read(file));
             if (text is not null) graph.Replace(edited);
             files[file] = AuthoringJsonText.Text(BtsmtlGraphDocumentJson.Write(graph));
         }

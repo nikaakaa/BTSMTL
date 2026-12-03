@@ -116,8 +116,12 @@ public sealed class AuthoringDocumentService
 
     public async Task<JObject> Save(AuthoringDocumentEditingView request)
     {
-        AuthoringDocumentWrite[] writes = Adapter.PrepareSave(Workspace, Writes(request), await m_Documents.Read(), request);
-        return DocumentReceipts(await m_Documents.Save(writes, Reads(request)), writes);
+        var (documents, writes) = await m_Documents.Save(Writes(request), Reads(request), (captured, requested) =>
+        {
+            AuthoringDocumentWrite[] planned = Adapter.PrepareSave(Workspace, requested, captured, request);
+            return (planned, planned);
+        });
+        return DocumentReceipts(documents, writes);
     }
 
     public async Task<JObject> Save(AuthoringDocumentEditingView request,
