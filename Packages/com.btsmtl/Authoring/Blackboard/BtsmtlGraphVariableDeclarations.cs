@@ -86,6 +86,8 @@ namespace BTSMTL.Graphs
 
     public sealed partial class BtsmtlGraphVariableDeclarations
     {
+        public const string PickerKind = "graph-variable";
+
         string m_OwnerId;
         string m_Revision;
         IReadOnlyList<BtsmtlGraphVariableDeclaration> m_Variables = Array.Empty<BtsmtlGraphVariableDeclaration>();

@@ -30,7 +30,7 @@ sealed class StandaloneVariableNodeType(Type type, string displayName, CompileVa
     }
 
     public (string? OwnerId, string? VariableId) Binding(JObject source) =>
-        ((string?)source[m_Owner.SerializedMemberPath.Single()], (string?)source[m_Variable.SerializedMemberPath.Single()]);
+        new AuthoringVariableBinding(m_Owner, m_Variable).Read(source);
 
     public IBtsmtlVariableFlowNode Create(JObject source)
     {

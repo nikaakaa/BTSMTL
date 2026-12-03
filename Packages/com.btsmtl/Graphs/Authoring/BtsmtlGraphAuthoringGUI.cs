@@ -62,7 +62,7 @@ namespace BTSMTL.Graphs
                 EditorGUI.BeginChangeCheck();
                 object edited;
                 var label = new GUIContent(field.DisplayName ?? field.FieldId);
-                if (field.PickerKind == "graph-variable")
+                if (field.PickerKind == BtsmtlGraphVariableDeclarations.PickerKind)
                 {
                     var reference = (IBtsmtlVariableFlowNode)target;
                     GraphVariableDescriptor[] candidates = graph.Variables.CreateContract().Descriptors
