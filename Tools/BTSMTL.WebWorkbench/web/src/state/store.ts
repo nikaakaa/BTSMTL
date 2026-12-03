@@ -45,12 +45,8 @@ export interface ContentSlice {
 export const contentSelectionKey = (selection: ContentSelection | null) => selection === null ? null
   : selection.kind === 'scene' ? `scene:${selection.path}` : `timeline:${selection.package}`;
 
-// 每个 Unity 场景只有一份正式发布（“场景 GUID/修订/scene.json”，发布时删掉旧修订），按场景名显示；文档刷新临时包不列出。
 export function previewContentChoices(sources: Sources) {
-  const scenes = sources.quickScenes.filter(scene => {
-    const parts = scene.publication.path.split('/');
-    return parts.length === 3 && parts[0] === scene.sceneGuid;
-  }).map(scene => ({ value: `scene:${scene.publication.path}`,
+  const scenes = sources.quickScenes.map(scene => ({ value: `scene:${scene.publication.path}`,
     label: scene.scenePath.slice(scene.scenePath.lastIndexOf('/') + 1).replace(/\.unity$/, ''),
     sceneGuid: scene.sceneGuid, scenePath: scene.scenePath, revision: scene.publication.revision,
     selection: { kind: 'scene', path: scene.publication.path } as const }));
