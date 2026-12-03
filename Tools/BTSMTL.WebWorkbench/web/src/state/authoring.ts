@@ -270,8 +270,11 @@ export async function selectedPreview(inputSource?: RunSource, parameters?: Read
   if (!liveId) return { kind: 'unavailable', reason: '未选择 Player，预览未刷新' };
   try {
     const live = await playerApi.live(liveId);
-    if (live.previewTarget === null)
-      return { kind: 'unavailable', reason: '所选 Player 尚无已确认载入的内容，预览未刷新' };
+    if (live.previewTarget === null) {
+      const error = live.player?.state === 'failed' ? live.player.error : null;
+      return { kind: 'unavailable', reason: error === null
+        ? '所选 Player 尚无已确认载入的内容，预览未刷新' : `所选 Player 载入失败：${error}` };
+    }
     const { liveId: targetLiveId, content, channels } = live.previewTarget;
     if (content.kind !== 'scene')
       return { kind: 'unavailable', reason: '所选 Player 当前载入 Timeline，文档刷新需要场景内容' };
@@ -293,13 +296,16 @@ const previewMessages = {
   unavailable: '预览不可用',
 } satisfies Record<PlayerContentRefreshReceipt['stage'], string>;
 
-function savedOutcome(save: SavedCompilation, preview: PlayerContentRefreshReceipt | null, noPreviewReason: string): SaveOutcome {
-  const detail = preview === null ? noPreviewReason : `${previewMessages[preview.stage]}${preview.error === null ? '' : `：${preview.error}`}`;
-  return {
-    saved: save.saved, compilationState: save.compilationState, compilation: save.compilation, preview,
-    ok: preview === null || preview.stage === 'accepted' || preview.stage === 'adopted',
-    message: `已保存，${save.compilation.artifactReused ? '本次复用已编译产物' : '本次编译完成'}；${detail}`, errors: [],
-  };
+function savedOutcome(save: SavedCompilation, preview: PlayerContentRefreshReceipt | null, unavailableReason: string | null = null): SaveOutcome {
+  const { saved, compilationState, compilation } = save;
+  const outcome = { saved, compilationState, compilation, errors: [] };
+  const compiled = `已保存，${compilation.artifactReused ? '本次复用已编译产物' : '本次编译完成'}`;
+  if (preview === null && unavailableReason !== null)
+    return { ...outcome, preview, ok: false, runtimeState: 'unavailable', message: `${compiled}；${unavailableReason}` };
+
+  const detail = preview === null ? '未请求运行应用' : `${previewMessages[preview.stage]}${preview.error === null ? '' : `：${preview.error}`}`;
+  return { ...outcome, preview, ok: preview === null || preview.stage === 'accepted' || preview.stage === 'adopted',
+    message: `${compiled}；${detail}` };
 }
 
 function inputSaveMessage(outcome: Pick<InputSaveResult, 'preview' | 'previewError' | 'jobError'>) {
@@ -386,7 +392,7 @@ async function trackPreview(input: {
       const next = await authoringApi.refreshStatus(receipt.statusPath);
       if (!ownsReceipt()) return;
       if (next.stage !== receipt.stage) {
-        const outcome = saveSceneOutcome(savedOutcome(save, next, ''), scene);
+        const outcome = saveSceneOutcome(savedOutcome(save, next), scene);
         setDocument({ lastSave: outcome }, target);
         consoleActions.log(outcome.ok ? 'info' : 'error', '预览', `${target.documentPath}：${outcome.message}`, JSON.stringify(next));
       }
@@ -402,7 +408,7 @@ async function trackPreview(input: {
     if (viewport === null || previewTarget.channels === null || content.source.kind === 'device') {
       const reason = viewport === null ? '没有本次画面尺寸' : previewTarget.channels === null ? 'Player 未声明录制通道'
         : '设备输入没有固定修订';
-      setDocument({ lastSave: { ...savedOutcome(save, receipt, ''), message: `已保存、编译并采用；${reason}，未提交封存作业` } }, target);
+      setDocument({ lastSave: { ...savedOutcome(save, receipt), message: `已保存、编译并采用；${reason}，未提交封存作业` } }, target);
       session.selectRun(null);
       await playerService.refresh();
       return;
@@ -417,7 +423,7 @@ async function trackPreview(input: {
     if (!controller.signal.aborted) await Promise.all([playerService.refresh(), session.refresh()]);
   } catch (error) {
     if (isAbort(error) || !ownsReceipt()) return;
-    const outcome = savedOutcome(save, receipt, '');
+    const outcome = savedOutcome(save, receipt);
     setDocument({ lastSave: saveSceneOutcome({
       ...outcome, ok: false,
       message: `${outcome.message}；${receipt.stage === 'adopted' ? '采用后封存' : '预览状态读取'}失败：${error instanceof Error ? error.message : String(error)}`,
@@ -1147,8 +1153,7 @@ export const authoringActions = {
         }
         return;
       }
-      const outcome = savedOutcome(result, result.preview,
-        selection === null ? '未请求运行应用' : selection.kind === 'unavailable' ? selection.reason : '');
+      const outcome = savedOutcome(result, result.preview, selection?.kind === 'unavailable' ? selection.reason : null);
       const currentSkill = accept(result.documents, result.content, outcome);
       consoleActions.log(outcome.ok ? 'info' : 'error', '作者', `${target.documentPath}：${outcome.message}`,
         documentSaveLog({ ...outcome, documents: result.documents }));
