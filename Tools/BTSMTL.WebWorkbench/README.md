@@ -142,10 +142,12 @@ $exampleHost = Join-Path $workbench 'Examples/Host'
 $workspace = Join-Path (Get-Location).Path 'example-authoring'
 New-Item -ItemType Directory -Force -Path $workspace | Out-Null
 & "$workbench/BuildWeb.ps1" -OutputDirectory "$exampleHost/wwwroot"
-dotnet run --project "$exampleHost/WorkbenchExampleHost.csproj" --no-launch-profile -- --contentRoot $exampleHost --Workspace $workspace --urls http://127.0.0.1:5370
+dotnet run --project "$exampleHost/WorkbenchExampleHost.csproj" --no-launch-profile --disable-build-servers -- --contentRoot $exampleHost --Workspace $workspace --urls http://127.0.0.1:5370
 ```
 
 `Start.ps1` 和外部宿主使用同一个 `BuildWeb.ps1`。脚本按锁文件还原编译所需的依赖，并将网页写入指定的 `wwwroot`。构建会替换输出目录中的文件，请为宿主使用专有的网页目录。
+
+示例宿主默认按同目录的 `packages.lock.json` 还原 .NET 依赖。将示例移到自己的仓库时，带上该锁文件。需要调整依赖时，先用 `dotnet restore <示例宿主.csproj> --force-evaluate -p:RestoreLockedMode=false` 更新锁文件，再按上面的命令启动。
 
 打开[示例宿主](http://127.0.0.1:5370)，从 Project 新建图或 Timeline。保存后重新打开文档，使用「快速预览」执行所选入口。要使用随包的动画素材，在启动命令末尾添加 `--AnimationLibrary "$workbench/Examples/AnimationLibrary/library.json"`。
 
