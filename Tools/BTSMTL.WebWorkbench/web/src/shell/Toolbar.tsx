@@ -229,7 +229,7 @@ function RunMenu() {
     replays: state.sources?.replays, localAvailable: state.inputCatalog !== null, roots: state.inputTimeline?.roots, inputRoot: state.inputRoot,
   })));
   const startBlocked = useWorkbench(() => session.canStartNewRun());
-  const current = jobs.find(job => job.jobId === runId);
+  const current = receipt ?? jobs.find(job => job.jobId === runId);
   const cancellable = runId !== null && (receipt?.stage === 'queued' || receipt?.stage === 'running');
   const inputs: MenuEntry[] = [
     ...(localAvailable ? [{
@@ -261,7 +261,7 @@ function RunMenu() {
   return (
     <MenuButton label="运行" variant="ghost" entries={entries} caret>
       <span className={styles.dim}>运行</span>
-      {current ? <span className={styles.runLabel}>{shortTime(current)} · {stageNames[receipt?.stage ?? current.stage]}</span> : <span className={styles.dim}>无</span>}
+      {current ? <span className={styles.runLabel}>{shortTime(current)} · {stageNames[current.stage]}</span> : <span className={styles.dim}>无</span>}
     </MenuButton>
   );
 }

@@ -185,6 +185,7 @@ export const session = {
       controller = new AbortController();
       void updateRun(jobId, generation, controller.signal);
     }
+    return generation;
   },
 
   canStart(): string | null {
@@ -210,24 +211,20 @@ export const session = {
     try {
       const result = await playerApi.cancelJob(jobId);
       consoleActions.log(result.cancellationRequested ? 'info' : 'warn', source, result.reason, JSON.stringify(result));
-      await refresh();
     } catch (error) {
       consoleActions.error(source, error);
     }
   },
 
   async startRun() {
-    let pending = sessionStorage.getItem(pendingRequestKey);
+    const pending = sessionStorage.getItem(pendingRequestKey);
+    let receipt: PlayerJobReceipt;
     try {
-      if (!pending) {
-        pending = JSON.stringify(await session.prepareRun({ kind: 'selection' }));
-        sessionStorage.setItem(pendingRequestKey, pending);
-      }
-      const request = readPlayerJobRequest(JSON.parse(pending), 'pending-player-job');
-      const receipt = await playerApi.startJob(request);
-      sessionStorage.removeItem(pendingRequestKey);
-      await refresh();
-      session.selectRun(receipt.jobId);
+      const request = pending === null
+        ? await session.prepareRun({ kind: 'selection' })
+        : readPlayerJobRequest(JSON.parse(pending), 'pending-player-job');
+      if (pending === null) sessionStorage.setItem(pendingRequestKey, JSON.stringify(request));
+      receipt = await playerApi.startJob(request);
     } catch (error) {
       const entryId = consoleActions.error(source, error);
       if (entryId !== null) {
@@ -235,7 +232,10 @@ export const session = {
         session.selectRun(null);
         runActions.setData(getState().generation, { failure: { reason: 'Player 作业未启动', entryId } });
       }
+      return;
     }
+    sessionStorage.removeItem(pendingRequestKey);
+    runActions.setReceipt(session.selectRun(receipt.jobId), receipt);
   },
 
   async loadInputs(signal?: AbortSignal): Promise<number | null> {
