@@ -17,18 +17,23 @@ public sealed class PlayerPreviewModeConverter() : JsonStringEnumConverter<Playe
 
 public sealed record PlayerPreviewRequest([property: JsonRequired] Guid RequestId,
     [property: JsonRequired] string PlayerBuildId, [property: JsonRequired] JsonElement ProjectParameters,
-    [property: JsonRequired] string OutputDirectory, int Width = 1280, int Height = 720, int Quality = 75,
-    PlayerObservationChannel[]? Channels = null, PlayerPreviewMode? Mode = null);
+    [property: JsonRequired] string OutputDirectory, int Width = PlayerPreviewRequest.DefaultWidth,
+    int Height = PlayerPreviewRequest.DefaultHeight, int Quality = 75,
+    PlayerObservationChannel[]? Channels = null, PlayerPreviewMode? Mode = null)
+{
+    public const int DefaultWidth = 1280;
+    public const int DefaultHeight = 720;
+}
 
 public sealed record PlayerPreviewCreationRequest([property: JsonRequired] Guid RequestId,
-    [property: JsonRequired] JsonElement ProjectParameters, [property: JsonRequired] int Width,
-    [property: JsonRequired] int Height);
+    [property: JsonRequired] JsonElement ProjectParameters, int Width = PlayerPreviewRequest.DefaultWidth,
+    int Height = PlayerPreviewRequest.DefaultHeight);
 
-public sealed record PlayerPreviewCreationOptions(Guid RequestId, JsonElement ProjectParameters,
+public sealed record PlayerPreviewCreationOptions(Guid RequestId, string PlayerBuildId, JsonElement ProjectParameters,
     string OutputDirectory, int Width, int Height, int Quality, string FrameRangeBasis,
     PlayerObservationChannel[] Channels, PlayerPreviewMode Mode);
 
-public sealed record PlayerRecordingSelection([property: JsonRequired] string PlayerBuildId,
+public sealed record PlayerRecordingSelection(string? PlayerBuildId,
     [property: JsonRequired] PlayerPreviewCreationRequest Creation);
 
 public sealed record StartLivePlayerRequest([property: JsonRequired] Guid RequestId,

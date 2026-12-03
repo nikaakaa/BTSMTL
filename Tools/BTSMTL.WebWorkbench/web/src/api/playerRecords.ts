@@ -188,7 +188,7 @@ export const readLivePlayers = array(readLivePlayer);
 export const readViewerStatus = object({ type: choice('status'), live: readLivePlayer });
 // 帧段等项目参数由宿主在创建选项中给出，页面原样送回作业请求。
 export const readPlayerCreationOptions = hosted({
-  requestId: jobId, projectParameters: opaque,
+  requestId: jobId, playerBuildId: buildId, projectParameters: opaque,
   outputDirectory: text, width: number, height: number, frameRangeBasis: text,
   quality: number, channels: array(observationChannel), mode: previewMode,
 });
@@ -404,8 +404,9 @@ export type PlayerLoadRequest = {
 };
 export type PlayerBuildId = ReturnType<typeof buildId>;
 export type StartPlayerJobRequest = ReturnType<typeof readPlayerJobRequest>;
-export type PlayerCreationRequest = Pick<StartPlayerJobRequest, 'requestId' | 'projectParameters' | 'width' | 'height'>;
-export type PlayerRecordingSelection = { playerBuildId: PlayerBuildId; creation: PlayerCreationRequest };
+export type PlayerCreationRequest = Pick<StartPlayerJobRequest, 'requestId' | 'projectParameters'> &
+  Partial<Pick<StartPlayerJobRequest, 'width' | 'height'>>;
+export type PlayerRecordingSelection = { playerBuildId?: PlayerBuildId; creation: PlayerCreationRequest };
 export type PlayerJobReceipt = ReturnType<typeof readPlayerJobReceipt>;
 export type PlayerCommandReceipt = ReturnType<typeof readPlayerCommandReceipt>;
 export type PlayerJobStage = PlayerJobReceipt['stage'];

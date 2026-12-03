@@ -24,22 +24,27 @@ public sealed partial class PlayerPreviewJobs
 
     internal string ResolveOutputDirectory(string directory) => m_Adapter.ResolveOutputDirectory(directory);
 
-    public PlayerPreviewCreationOptions CreationOptions(PlayerPreviewCreationRequest input)
+    public PlayerPreviewCreationOptions CreationOptions(PlayerPreviewCreationRequest input, string? playerBuildId = null)
     {
+        playerBuildId ??= (string?)PublishedBuilds().MaxBy(BuildTime, StringComparer.Ordinal)?["buildId"]
+            ?? throw new PlayerInputUnavailableException(NoPublishedBuilds);
         PlayerJobParameters parameters = m_Adapter.CreationParameters(input.ProjectParameters);
-        return new(input.RequestId, parameters.Value,
+        return new(input.RequestId, playerBuildId, parameters.Value,
             Path.Combine(m_Runs, "PlayerArchives", input.RequestId.ToString("N")), input.Width, input.Height, 75,
             parameters.FrameRangeBasis, parameters.DefaultChannels.ToArray(), PlayerPreviewMode.Real);
     }
 
-    public string? UnavailableReason => PublishedBuilds().Any()
-        ? null : $"预览播放器目录 '{m_Players}' 中没有可用构建。";
+    string NoPublishedBuilds => $"预览播放器目录 '{m_Players}' 中没有可用构建。";
+
+    public string? UnavailableReason => PublishedBuilds().Any() ? null : NoPublishedBuilds;
 
     public object Builds() => new
     {
         Directory = m_Players,
-        Items = PublishedBuilds().OrderByDescending(build => (string?)build["builtAt"], StringComparer.Ordinal).ToArray()
+        Items = PublishedBuilds().OrderByDescending(BuildTime, StringComparer.Ordinal).ToArray()
     };
+
+    static string? BuildTime(JsonNode build) => (string?)build["builtAt"];
 
     internal string Executable(string buildId)
     {
@@ -79,7 +84,8 @@ public static class PlayerPreviewApi
         RouteGroupBuilder routes = app.MapGroup("/api/preview");
         routes.MapPost("/player-jobs", (PlayerPreviewRequest request, HttpContext context) =>
             jobs.Start(request, live, context.Connection.LocalPort));
-        routes.MapPost("/player-jobs/creation-options", (PlayerPreviewCreationRequest request) => jobs.CreationOptions(request));
+        routes.MapPost("/player-jobs/creation-options", (PlayerPreviewCreationRequest request, string? playerBuildId) =>
+            jobs.CreationOptions(request, playerBuildId));
         routes.MapGet("/player-jobs", jobs.ListJobs);
         routes.MapGet("/player-jobs/{jobId:guid}", (Guid jobId) => jobs.ReadJob(jobId));
         routes.MapPost("/player-jobs/{jobId:guid}/cancel", (Guid jobId) => jobs.Cancel(jobId));

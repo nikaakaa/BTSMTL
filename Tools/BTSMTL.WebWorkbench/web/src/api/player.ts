@@ -9,7 +9,7 @@ import {
   readPlayerJob, readPlayerJobReceipt, readPlayerJobs, readPlayerLogic,
   readPlayerPresentation, readPlayerSummary, readPlayerUnavailable,
   readPlayerCurves, readPlayerCurveSamples,
-  type PlayerArchiveRange, type PlayerCreationRequest, type PlayerJobId, type PlayerLoadRequest, type StartPlayerJobRequest,
+  type PlayerArchiveRange, type PlayerBuildId, type PlayerCreationRequest, type PlayerJobId, type PlayerLoadRequest, type StartPlayerJobRequest,
 } from './playerRecords';
 import { readRouteLanes } from './previewQuickRecords';
 import type {
@@ -27,8 +27,8 @@ export const playerApi = {
   images: (signal?: AbortSignal) => getJson<ImageSourceAvailability>('/api/preview/images', signal),
   builds: (signal?: AbortSignal) => getJson<{ items: PlayerBuild[] }>('/api/preview/players', signal),
   jobs: (signal?: AbortSignal) => decoded('/api/preview/player-jobs', readPlayerJobs, signal),
-  creationOptions: (request: PlayerCreationRequest, signal?: AbortSignal) =>
-    postJson<unknown>('/api/preview/player-jobs/creation-options', request, signal)
+  creationOptions: (request: PlayerCreationRequest, playerBuildId?: PlayerBuildId, signal?: AbortSignal) =>
+    postJson<unknown>(`/api/preview/player-jobs/creation-options${query({ playerBuildId })}`, request, signal)
       .then(value => readPlayerCreationOptions(value)),
   startJob: (request: StartPlayerJobRequest, signal?: AbortSignal) =>
     postJson<unknown>('/api/preview/player-jobs', request, signal).then(value => readPlayerJobReceipt(value)),

@@ -173,7 +173,7 @@
 
 ### 保存、编译与采用
 
-`editingView.writes` 包含新建、修改和删除的文档。新建和修改发送完整文件，已存在的文档带读取时的 `expectedRevision`。`reads` 登记已打开文档的修订，提交事务按该修订核对磁盘。当前文档无修改时，可以通过读修订直接编译。`documents/apply` 接收 `{editingView,preview?,job?}`。可选 `preview` 为 `{requestId,liveId,projectParameters,channels}`，项目参数由适配解释。可选 `job` 为 `{playerBuildId,creation:{requestId,projectParameters,width,height}}`。`creation` 与 `POST /api/preview/player-jobs/creation-options` 的输入相同。宿主确认只改了输入后生成作业请求，并用已保存的输入修订提交。包含技能内容的保存沿编译和 Player 采用流程执行。
+`editingView.writes` 包含新建、修改和删除的文档。新建和修改发送完整文件，已存在的文档带读取时的 `expectedRevision`。`reads` 登记已打开文档的修订，提交事务按该修订核对磁盘。当前文档无修改时，可以通过读修订直接编译。`documents/apply` 接收 `{editingView,preview?,job?}`。可选 `preview` 为 `{requestId,liveId,projectParameters,channels}`，项目参数由适配解释。可选 `job` 为 `{playerBuildId?,creation:{requestId,projectParameters,width?,height?}}`。`creation` 与作业选项接口的请求体一致，省略构建时由宿主选定。宿主确认只改了输入后，用已保存的输入修订提交作业。包含技能内容的保存沿编译和 Player 采用流程执行。
 
 | 保存结果 | 必须处理的回执 |
 | --- | --- |
@@ -264,7 +264,7 @@ HTTP Live 与 WS `status.live` 共用同一完整读取器，均解码 `player.s
 
 | 方法与路径 | 请求／用途 | 响应合同 |
 | --- | --- | --- |
-| `POST /api/preview/player-jobs/creation-options` | `{requestId,projectParameters,width,height}`，取得项目默认范围、录制通道和输出目录 | `requestId,projectParameters,outputDirectory,width,height,quality,channels,mode,frameRangeBasis` |
+| `POST /api/preview/player-jobs/creation-options` | `{requestId,projectParameters,width?,height?}`，可用查询参数 `playerBuildId` 指定构建 | `requestId,playerBuildId,projectParameters,outputDirectory,width,height,quality,channels,mode,frameRangeBasis` |
 | `POST /api/preview/player-jobs` | 完整 `StartPlayerJobRequest` | `PlayerJobReceipt`，包含原请求、job/build 身份、stage 和 `statusPath` |
 | `GET /api/preview/player-jobs` | 作业列表与队列情况 | `capacity,concurrency,queued,archiveCacheCapacity,items` |
 | `GET /api/preview/player-jobs/{id}` | 当前作业及可用档案 | `{receipt,archive}` |
@@ -273,7 +273,7 @@ HTTP Live 与 WS `status.live` 共用同一完整读取器，均解码 `player.s
 | `GET /api/preview/player-jobs/{id}/files/{path}` | 清单内的原文件路径 | 原文件正文 |
 | `GET /api/preview/player-jobs/{id}/summary` | 档案概况 | `PlayerSummary`，含实际帧范围、场景／输入／内容修订及通道可用性 |
 
-作业请求包含 `requestId,playerBuildId,projectParameters,outputDirectory,width,height,quality,channels,mode`。新作业使用 `real`。适配器的 `CreationParameters` 解释项目参数，并通过 `PlayerJobParameters.DefaultChannels` 指定默认录制通道。网页新建运行使用 `creation-options` 返回的项目参数、通道和输出目录。 `ResolveOutputDirectory` 返回符合项目约定的本机绝对目录，录制载入、档案复用和快预览发布使用这一约定。请求、Live、构建和档案身份分别保存。
+作业请求包含 `requestId,playerBuildId,projectParameters,outputDirectory,width,height,quality,channels,mode`。新作业使用 `real`。创建选项以显式构建或最新发布构建确定 `playerBuildId`。未提供画面尺寸时使用 1280×720。适配器的 `CreationParameters` 解释项目参数，并通过 `PlayerJobParameters.DefaultChannels` 指定默认录制通道。网页用返回的构建、尺寸、项目参数、通道和目录提交作业，重试沿用同一次选择。`ResolveOutputDirectory` 返回符合项目约定的本机绝对目录，录制载入、档案复用和快预览发布使用这一约定。请求、Live、构建和档案身份分别保存。
 
 宿主在发出录制载入命令前核对 Player 实际声明的观察协议、执行方式和本次请求的通道。请求 `images` 时，Player 需声明 `image/jpeg`。只采集逻辑等数据的作业可以使用无图像编码的 Player。出现能力差异时，作业进入 `unavailable`，回执给出具体缺项。
 

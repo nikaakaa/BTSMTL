@@ -3,7 +3,8 @@ import { playerApi } from '../api/player';
 import { previewApi } from '../api/preview';
 import {
   newPlayerJobId, readPlayerJobId, readPlayerJobRequest,
-  type PlayerCreationRequest, type PlayerJobId, type PlayerJobReceipt, type PlayerJobStage, type PlayerPreviewTarget, type PlayerSceneContent,
+  type PlayerCreationRequest, type PlayerJobId, type PlayerJobReceipt, type PlayerJobStage, type PlayerPreviewMode,
+  type PlayerPreviewTarget, type PlayerSceneContent,
 } from '../api/playerRecords';
 import { archive } from './archive';
 import {
@@ -21,8 +22,9 @@ export type ArchivePreviewTarget = Omit<PlayerPreviewTarget, 'channels' | 'conte
   content: Omit<PlayerSceneContent, 'source'> & { source: Exclude<PlayerSceneContent['source'], { kind: 'device' }> };
 };
 
-type RunPreparation = { kind: 'selection' } | {
-  kind: 'adopted'; target: ArchivePreviewTarget; viewport: { width: number; height: number };
+type Viewport = { width: number; height: number };
+type RunPreparation = { kind: 'selection'; mode?: PlayerPreviewMode } | {
+  kind: 'adopted'; target: ArchivePreviewTarget; viewport: Viewport | null;
 };
 
 export const stageNames: Record<PlayerJobStage, string> = {
@@ -39,23 +41,24 @@ let controller: AbortController | null = null;
 
 function selectedStart(modeId = getState().previewMode) {
   const state = getState();
-  if (!state.hostAvailable) return { kind: 'unavailable', reason: '宿主不可用' } as const;
-  const mode = state.host?.modes.find(item => item.id === modeId);
+  const { host } = state;
+  if (!state.hostAvailable || host === null) return { kind: 'unavailable', reason: '宿主不可用' } as const;
+  const mode = host.modes.find(item => item.id === modeId);
   if (!mode) return { kind: 'unavailable', reason: '先选择预览档位' } as const;
   if (!mode.available || !mode.createsRun) return { kind: 'unavailable', reason: mode.reason } as const;
-  const liveId = state.liveId;
-  if (liveId === null) return { kind: 'unavailable', reason: '先选择一个 Player' } as const;
-  if (!state.playerViewport) return { kind: 'unavailable', reason: '打开画面面板以确定本次画面尺寸' } as const;
+  if (!host.player.available) return { kind: 'unavailable', reason: host.player.reason ?? '当前没有可录制的 Player 构建' } as const;
   if (state.contentSelection?.kind === 'timeline')
     return { kind: 'unavailable', reason: '独立 Timeline 请通过画面面板载入预览' } as const;
   const scene = selectedPreviewScene(state);
   if (!scene) return { kind: 'unavailable', reason: '先选择内容' } as const;
   const selectedInput = state.inputSource;
   if (selectedInput === null) return { kind: 'unavailable', reason: '先选择输入来源' } as const;
+  const playerBuildId = state.lives.find(live => live.liveId === state.liveId)?.buildId;
+  const recording = { kind: 'selected', mode: mode.id, playerBuildId, scene, viewport: state.playerViewport } as const;
   if (selectedInput.kind === 'recorded') {
     const replay = state.sources?.replays.find(item => item.id === selectedInput.id);
     if (!replay) return { kind: 'unavailable', reason: '输入来源已变化，请重新选择' } as const;
-    return { kind: 'selected', mode: mode.id, liveId, scene, source: replay.source, viewport: state.playerViewport } as const;
+    return { ...recording, source: replay.source };
   }
   if (!state.inputCatalog) return { kind: 'unavailable', reason: '先读取当前场景的输入方案' } as const;
   for (const player of state.inputCatalog.players) {
@@ -63,14 +66,14 @@ function selectedStart(modeId = getState().previewMode) {
     if (!state.inputChoices.some(choice => choice.actorId === player.actorId))
       return { kind: 'unavailable', reason: `先为 ${player.actorId} 选择输入方案` } as const;
   }
-  const limit = state.host!.inputLimit;
+  const limit = host.inputLimit;
   if (state.localInputLimit === null) return { kind: 'unavailable', reason: `填写${limit.displayName}` } as const;
-  return { kind: 'selected', mode: mode.id, liveId, scene, viewport: state.playerViewport,
+  return { ...recording,
     source: { kind: 'local', [limit.name]: state.localInputLimit, players: state.inputChoices } } as const;
 }
 
 function recordingRequest({ scene, source, viewport }: {
-  scene: { path: string; revision: string }; source: PlayerSceneContent['source']; viewport: { width: number; height: number };
+  scene: { path: string; revision: string }; source: PlayerSceneContent['source']; viewport: Viewport | null;
 }): PlayerCreationRequest {
   return { requestId: newPlayerJobId(), projectParameters: { scene: scene.path, sceneRevision: scene.revision, source }, ...viewport };
 }
@@ -142,19 +145,14 @@ useWorkbench.subscribe((state, previous) => {
 
 export const session = {
   async prepareRun(input: RunPreparation, signal?: AbortSignal) {
-    const selected = input.kind === 'selection' ? selectedStart() : {
-      kind: 'adopted' as const, liveId: input.target.liveId, source: input.target.content.source, viewport: input.viewport,
+    const selected = input.kind === 'selection' ? selectedStart(input.mode) : {
+      kind: 'adopted' as const, playerBuildId: input.target.playerBuildId, source: input.target.content.source, viewport: input.viewport,
       scene: { path: input.target.content.scene, revision: input.target.content.revision },
     };
     if (selected.kind === 'unavailable') throw new Error(selected.reason);
-    const [options, playerBuildId] = await Promise.all([
-      playerApi.creationOptions(recordingRequest(selected), signal),
-      input.kind === 'adopted' ? Promise.resolve(input.target.playerBuildId)
-        : playerApi.live(selected.liveId, signal).then(live => live.buildId),
-    ]);
-    const { frameRangeBasis, ...parameters } = options;
+    const { frameRangeBasis, ...parameters } = await playerApi.creationOptions(recordingRequest(selected), selected.playerBuildId, signal);
     consoleActions.log('info', source, frameRangeBasis);
-    return readPlayerJobRequest({ ...parameters, playerBuildId,
+    return readPlayerJobRequest({ ...parameters,
       mode: selected.kind === 'selected' ? selected.mode : parameters.mode,
       channels: input.kind === 'adopted' ? input.target.channels : parameters.channels });
   },
@@ -206,10 +204,12 @@ export const session = {
 
   captureRecording() {
     const selected = selectedStart();
-    return selected.kind === 'unavailable' ? selected : { kind: selected.kind, creation: recordingRequest(selected) };
+    return selected.kind === 'unavailable' ? selected : {
+      kind: selected.kind, job: { playerBuildId: selected.playerBuildId, creation: recordingRequest(selected) },
+    };
   },
 
-  // “新建运行”按钮：按宿主声明的建运行档位检查，点下时把请求档位切过去，不要求先在顶栏选档。
+  // “新建运行”按宿主声明的录制档位检查，收到作业后进入对应的回看。
   canStartNewRun(): string | null {
     const mode = getState().host?.modes.find(item => item.createsRun);
     if (!mode) return '宿主没有可新建运行的档位';
@@ -219,8 +219,7 @@ export const session = {
 
   async startNewRun() {
     const mode = getState().host?.modes.find(item => item.createsRun);
-    if (mode && getState().previewMode !== mode.id) contentActions.selectPreviewMode(mode.id);
-    await session.startRun();
+    await session.startRun(mode?.id);
   },
 
   async cancelRun(jobId: PlayerJobId) {
@@ -232,12 +231,12 @@ export const session = {
     }
   },
 
-  async startRun() {
+  async startRun(mode?: PlayerPreviewMode) {
     const pending = sessionStorage.getItem(pendingRequestKey);
     let receipt: PlayerJobReceipt;
     try {
       const request = pending === null
-        ? await session.prepareRun({ kind: 'selection' })
+        ? await session.prepareRun({ kind: 'selection', mode })
         : readPlayerJobRequest(JSON.parse(pending), 'pending-player-job');
       if (pending === null) sessionStorage.setItem(pendingRequestKey, JSON.stringify(request));
       receipt = await playerApi.startJob(request);
@@ -252,6 +251,7 @@ export const session = {
     }
     sessionStorage.removeItem(pendingRequestKey);
     runActions.setReceipt(session.selectRun(receipt.jobId), receipt);
+    if (receipt.request.mode !== null) contentActions.selectPreviewMode(receipt.request.mode);
   },
 
   async loadInputs(signal?: AbortSignal): Promise<number | null> {
