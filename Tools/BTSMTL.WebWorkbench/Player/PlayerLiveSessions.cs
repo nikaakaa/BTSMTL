@@ -21,6 +21,13 @@ public sealed record PlayerCommandReceipt(string Stage, string? CommandId, JsonN
 public sealed record PlayerLiveIdentity(Guid LiveId, string PlayerBuildId, int Width, int Height, bool Running,
     string? LiveProtocol, string? ObservationProtocol, string[] ExecutionModes, string? ImageEncoding, string[] Channels);
 
+internal enum LivePlayerPurpose
+{
+    Interactive,
+    Recording,
+    Quick
+}
+
 // 常驻 Unity 预览播放器：主机启动并持有进程，播放器经 WebSocket 连回；
 // 网页与 CLI/MCP 的命令经主机转给播放器，画面与逐帧结果由同一 Player 报告。
 public sealed class PlayerLiveSessions
@@ -94,23 +101,28 @@ public sealed class PlayerLiveSessions
         }
     }
 
-    public async Task<object> Start(StartLivePlayerRequest request, int port)
+    public Task<object> Start(StartLivePlayerRequest request, int port) =>
+        Start(request, port, LivePlayerPurpose.Interactive);
+
+    internal async Task<object> Start(StartLivePlayerRequest request, int port, LivePlayerPurpose purpose)
     {
         if (request.RequestId == Guid.Empty)
             throw new ArgumentException("常驻播放器需要非空 requestId。");
         if (request.Width < 64 || request.Height < 64)
             throw new ArgumentException("画面尺寸至少 64。");
+        string purposeName = JsonNamingPolicy.CamelCase.ConvertName(purpose.ToString());
         await m_StartGate.WaitAsync();
         try
         {
             if (m_Players.TryGetValue(request.RequestId, out LivePlayer? existing))
-                return existing.BuildId == request.PlayerBuildId ? Describe(existing)
-                    : throw new InvalidOperationException("同一请求身份已用于另一个播放器构建。");
+                return existing.BuildId == request.PlayerBuildId && existing.Purpose == purposeName ? Describe(existing)
+                    : throw new InvalidOperationException("同一请求身份已用于另一播放器构建或用途。");
             string executable = m_Builds.Executable(request.PlayerBuildId);
             string directory = Path.Combine(m_Live, request.RequestId.ToString("N"));
             Directory.CreateDirectory(Path.Combine(directory, "captures"));
             var player = new LivePlayer(request.RequestId, request.PlayerBuildId, directory,
-                Convert.ToHexString(RandomNumberGenerator.GetBytes(16)), request.Width, request.Height, port, request.HideWindow, m_Adapter);
+                Convert.ToHexString(RandomNumberGenerator.GetBytes(16)), request.Width, request.Height, port,
+                request.HideWindow, purposeName, m_Adapter);
             Launch(player, executable);
             m_Players[player.Id] = player;
             return Describe(player);
@@ -591,6 +603,7 @@ public sealed class PlayerLiveSessions
             return new
             {
                 LiveId = player.Id.ToString("N"), player.BuildId, player.StartedAt, player.State, player.ExitCode,
+                player.Purpose,
                 player.Width, player.Height, Hello = player.Hello?.DeepClone(),
                 Identity = IdentityUnlocked(player),
                 Player = player.Status == null ? null : m_Adapter.Status(player.Id, player.Status),
@@ -608,7 +621,7 @@ public sealed class PlayerLiveSessions
     readonly record struct SentCommand(string Type, Guid? JobId, long StartedTimestamp);
 
     sealed class LivePlayer(Guid id, string buildId, string directory, string token, int width, int height, int port,
-        bool hideWindow, IPlayerAdapter adapter)
+        bool hideWindow, string purpose, IPlayerAdapter adapter)
     {
         public readonly object Gate = new();
         public Guid Id { get; } = id;
@@ -619,6 +632,7 @@ public sealed class PlayerLiveSessions
         public int Height { get; } = height;
         public int Port { get; } = port;
         public bool HideWindow { get; } = hideWindow;
+        public string Purpose { get; } = purpose;
         public JsonObject? LastLoad { get; set; }
         public bool ReloadPending { get; set; }
         public DateTimeOffset StartedAt { get; } = DateTimeOffset.UtcNow;

@@ -359,7 +359,7 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
             if (m_QuickPlayer == null)
             {
                 m_QuickPlayer = Guid.NewGuid();
-                await m_Live!.Start(new(m_QuickPlayer.Value, build, HideWindow: true), localPort);
+                await m_Live!.Start(new(m_QuickPlayer.Value, build, HideWindow: true), localPort, LivePlayerPurpose.Quick);
             }
             Guid player = m_QuickPlayer.Value;
             job.Player = player;

@@ -215,6 +215,8 @@
 | `GET /api/preview/live/{id}/captures/{name}` | capture ACK 返回的名称 | 明确请求产生的 PNG |
 | `WS /api/preview/live/{id}/view` | 同源连接 | 文本状态／回执与二进制画面；可发送正式控制命令 |
 
+Host 在启动进程时确认 `LivePlayer.purpose`。交互会话为 `interactive`，封存作业的播放器为 `recording`，快预览的播放器为 `quick`。诊断通过会话列表读取三种用途。网页的播放器菜单和自动连接使用交互会话。
+
 Load 的 `content` 是二选一：
 
 ```json

@@ -179,6 +179,7 @@ const liveIdentity = object({
 });
 export const readLivePlayer = object({
   liveId, buildId, startedAt: text, state: text, exitCode: nullable(number),
+  purpose: choice('interactive', 'recording', 'quick'),
   width: nullable(number), height: nullable(number), hello: opaque, player: nullable(viewerPlayer),
   identity: liveIdentity,
   previewTarget: nullable(previewTarget), viewers: number, processId: nullable(number), latestSample: nullable(readPreviewSampleSource),

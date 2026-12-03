@@ -400,7 +400,8 @@ public sealed partial class PlayerPreviewJobs
                     await live.Stop(chosen.LiveId);
                 m_Stop.Token.ThrowIfCancellationRequested();
                 Guid id = Guid.NewGuid();
-                await live.Start(new(id, request.PlayerBuildId, request.Width, request.Height, HideWindow: true), port);
+                await live.Start(new(id, request.PlayerBuildId, request.Width, request.Height, HideWindow: true),
+                    port, LivePlayerPurpose.Recording);
                 chosen.LiveId = id;
                 return chosen;
             }
