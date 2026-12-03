@@ -379,8 +379,8 @@ export const runActions = {
   setReceipt(generation: number, receipt: PlayerJobReceipt) {
     if (isCurrent(generation)) set({ receipt, runId: receipt.jobId });
   },
-  setSummary(generation: number, summary: PlayerSummary, sealed: boolean) {
-    if (isCurrent(generation)) set({ summary, sealed });
+  openArchive(generation: number, summary: PlayerSummary, frameIndex: number) {
+    if (isCurrent(generation)) set({ summary, sealed: true, frameIndex });
   },
   setData(generation: number, data: Partial<RunData>) {
     if (isCurrent(generation)) set(data);

@@ -28,6 +28,8 @@ let current: OpenArchive | OpeningArchive | null = null;
 let imageRead: { cursor: number; controller: AbortController } | null = null;
 let frameRequest = 0;
 
+export type ArchiveStart = number | 'first-image';
+
 function remember(jobId: PlayerJobId, index: number, frame: ArchiveFrame) {
   const id = key(jobId, index);
   cache.delete(id);
@@ -326,7 +328,7 @@ export const archive = {
     frameRequest++;
   },
 
-  async open(jobId: PlayerJobId, generation: number, requestedFrame: number) {
+  async open(jobId: PlayerJobId, generation: number, start: ArchiveStart) {
     archive.cancel();
     const controller = new AbortController();
     current = { kind: 'opening', jobId, generation, controller };
@@ -341,7 +343,8 @@ export const archive = {
       transport.setTimebase(jobId, timebase);
       runActions.setData(generation, { archiveMetadata: metadata,
         metadataAvailability: summary.availability, archiveCurves: curves.items, curveAvailability: curves.availability });
-      runActions.setSummary(generation, summary, true);
+      const frameIndex = start === 'first-image' ? summary.firstImageFrameIndex ?? 0 : start;
+      runActions.openArchive(generation, summary, Math.min(frameIndex, Math.max(0, summary.frameCount - 1)));
       // 分道路线要读整份档案，不阻塞首帧显示。
       void playerApi.routeLanes(jobId, controller.signal).then(lanes => {
         if (isCurrent(generation)) runActions.setData(generation, { archiveLanes: lanes });
@@ -349,14 +352,12 @@ export const archive = {
         if (!controller.signal.aborted && isCurrent(generation)) consoleActions.error('archive-route', error);
       });
       if (summary.frameCount) {
-        transport.place(Math.min(requestedFrame, summary.frameCount - 1));
         void transport.readBounds({ runId: jobId, frames: timebase }, summary.frameCount, controller.signal).then(() => {
           if (isCurrent(generation)) transport.setTimebase(jobId, timebase);
         }, error => {
           if (isCurrent(generation)) consoleActions.error('archive-time', error);
         });
       }
-      archive.loadFrame();
     } catch (error) {
       if (!isCurrent(generation)) return;
       const entryId = consoleActions.error(source, error);

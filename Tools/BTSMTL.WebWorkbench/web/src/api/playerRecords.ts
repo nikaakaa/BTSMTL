@@ -233,6 +233,7 @@ export const readPlayerCancellation = object({ jobId, cancellationRequested: boo
 export const readPlayerSummary = object({
   runId: jobId, contentRevision: text, frameDisplayName: text, firstFrame: text, lastFrame: text,
   frameCount: number, frameStepSeconds: nullable(number), channels: array(text), geometryAvailable: boolean, fields: array(field), rawJson: text,
+  firstImageFrameIndex: nullable(number),
   execution: executionIdentity, sceneRevision: text, inputSource: text, inputRevision: nullable(text),
   availability: array(availability), adoptedMode: nullable(text),
 });

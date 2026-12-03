@@ -63,6 +63,7 @@ public sealed record PreviewSummary(string RunId, string ContentRevision, string
 {
     public required PreviewExecutionIdentity Execution { get; init; }
     public double? FrameStepSeconds { get; init; }
+    public int? FirstImageFrameIndex { get; init; }
     public string SceneRevision { get; init; } = string.Empty;
     public string InputSource { get; init; } = string.Empty;
     public string? InputRevision { get; init; }

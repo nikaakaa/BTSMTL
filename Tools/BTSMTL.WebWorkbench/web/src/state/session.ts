@@ -6,7 +6,7 @@ import {
   type PlayerCreationRequest, type PlayerJobId, type PlayerJobReceipt, type PlayerJobStage, type PlayerPreviewMode,
   type PlayerPreviewTarget, type PlayerSceneContent,
 } from '../api/playerRecords';
-import { archive } from './archive';
+import { archive, type ArchiveStart } from './archive';
 import {
   connectionActions, consoleActions, contentActions, getState, isCurrent, runActions, selectedPreviewScene, selectedScene, useWorkbench,
 } from './store';
@@ -51,7 +51,6 @@ export function runReceiptDetails(job: PlayerJobReceipt): string {
 
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let heartbeat: ReturnType<typeof setInterval> | null = null;
-let requestedFrame = 0;
 let controller: AbortController | null = null;
 
 function selectedStart(modeId = getState().previewMode) {
@@ -122,14 +121,14 @@ function clearPoll() {
   pollTimer = null;
 }
 
-async function updateRun(jobId: PlayerJobId, generation: number, signal: AbortSignal) {
+async function updateRun(jobId: PlayerJobId, generation: number, signal: AbortSignal, start: ArchiveStart) {
   clearPoll();
   try {
     const { receipt, archive: manifest } = await playerApi.job(jobId, signal);
     if (!isCurrent(generation)) return;
     runActions.setReceipt(generation, receipt);
     if (receipt.stage === 'queued' || receipt.stage === 'running') {
-      pollTimer = setTimeout(() => void updateRun(receipt.jobId, generation, signal), pollMilliseconds);
+      pollTimer = setTimeout(() => void updateRun(receipt.jobId, generation, signal, start), pollMilliseconds);
       return;
     }
     if (receipt.stage !== 'completed') {
@@ -144,7 +143,7 @@ async function updateRun(jobId: PlayerJobId, generation: number, signal: AbortSi
       });
       if (!hasFrames) return;
     }
-    if (!getState().sealed) await archive.open(receipt.jobId, generation, requestedFrame);
+    if (!getState().sealed) await archive.open(receipt.jobId, generation, start);
   } catch (error) {
     if (!isCurrent(generation)) return;
     const entryId = consoleActions.error(source, error);
@@ -197,17 +196,17 @@ export const session = {
 
   refresh: () => refresh().catch(error => consoleActions.error(source, error)),
 
-  selectRun(id: string | null, frameIndex = 0) {
+  selectRun(id: string | null, start: ArchiveStart = 0) {
     clearPoll();
     controller?.abort();
     archive.cancel();
-    requestedFrame = Math.max(0, Math.trunc(frameIndex));
     const jobId = id === null ? null : readPlayerJobId(id);
     const generation = runActions.selectRun(jobId);
     transport.reset();
     if (jobId) {
       controller = new AbortController();
-      void updateRun(jobId, generation, controller.signal);
+      const initialFrame = start === 'first-image' ? start : Math.max(0, Math.trunc(start));
+      void updateRun(jobId, generation, controller.signal, initialFrame);
     }
     return generation;
   },
@@ -265,7 +264,7 @@ export const session = {
       return;
     }
     sessionStorage.removeItem(pendingRequestKey);
-    runActions.setReceipt(session.selectRun(receipt.jobId), receipt);
+    runActions.setReceipt(session.selectRun(receipt.jobId, 'first-image'), receipt);
     if (receipt.request.mode !== null) contentActions.selectPreviewMode(receipt.request.mode);
   },
 

@@ -327,7 +327,7 @@ function bindSaveRun(target: AuthoringTarget, receipt: PlayerJobReceipt, control
   setDocument({ saveRunId: receipt.jobId }, target);
   if (!controller.signal.aborted && (receipt.stage === 'completed' ||
     useWorkbench.getState().archiveJobs.some(job => job.jobId === receipt.jobId && job.stage === 'completed')))
-    session.selectRun(receipt.jobId);
+    session.selectRun(receipt.jobId, 'first-image');
 }
 
 function sameSaveScene(left: AuthoringEditingView['scene'], right: AuthoringEditingView['scene']) {
@@ -540,7 +540,7 @@ useWorkbench.subscribe((state, previous) => {
   const jobId = get().saveRunId;
   if (jobId === null || state.runId === jobId) return;
   const completed = (job: PlayerJobReceipt) => job.jobId === jobId && job.stage === 'completed';
-  if (state.archiveJobs.some(completed) && !previous.archiveJobs.some(completed)) session.selectRun(jobId);
+  if (state.archiveJobs.some(completed) && !previous.archiveJobs.some(completed)) session.selectRun(jobId, 'first-image');
 });
 
 let pendingListing: { isCurrentRequest(): boolean; promise: Promise<void> } | null = null;
