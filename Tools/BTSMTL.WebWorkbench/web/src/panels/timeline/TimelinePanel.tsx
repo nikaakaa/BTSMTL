@@ -11,7 +11,7 @@ import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
 import type { AuthoringElements } from '../../api/authoring';
 import type { Frame, FrozenInputTimeline, InputWrite } from '../../api/types';
-import type { PreviewQuickPlan } from '../../api/previewQuickRecords';
+import type { PreviewQuickPlan, RouteLanes } from '../../api/previewQuickRecords';
 import { samePreviewLoad } from '../../api/playerRecords';
 import { usePanelId, usePanelParams, usePanelVisible, usePanelWindow } from '../../shell/panel';
 import { clearRendered, frameKey, reportRendered, useFrameReport } from '../../shell/readiness';
@@ -49,7 +49,7 @@ import { MarkerTriangle, PlayheadShape, TrackIcon } from './icons';
 import { QuickBar } from './QuickPreview';
 import { useQuickAssumptions, useQuickEventEntries } from './quickInputEvents';
 import { RunBar } from './RunBar';
-import { routeEnd, routeLanes, type RouteSource } from './routeRows';
+import { routeLanes, type RecordedPlaybackRow, type RouteSource } from './routeRows';
 import { AddFirstTrack, AddTrack, Ruler, TimelineToolbar, TimeScroller, type Subject } from './TimelineToolbar';
 import {
   ClipGridContext, CurveClockContext, CurveViewContext, PreviewClockContext, SnapContext, authorCursorOf, clipLabelMinWidth, clipLabelPadding, curveHeight,
@@ -92,9 +92,6 @@ function useQuickInputTimeline() {
 }
 const useQuickRouteEnd = () => useWorkbench(state => isQuickPreviewActive(state) && state.quickPreview.route !== null
   ? quickBounds(state.quickPreview.route.plan).last : 0);
-// 回看运行档案时的分道路线（整份档案读完后才有）。
-const useRunLanes = () => useWorkbench(state => state.runId !== null ? state.archiveLanes : null);
-
 // 文档在顶栏选择；打开后固定看文档里的一个 Timeline（默认第一个），也可切到全部。
 function DocumentTimeline() {
   const { target, loading, available, reason, error } = useAuthoring(useShallow(state => ({
@@ -102,10 +99,11 @@ function DocumentTimeline() {
     reason: state.unavailableReason, error: authoringDocument(state).documentError,
   })));
   const count = useAuthorTimelines().length;
+  const runLanes = useWorkbench(state => state.runId !== null ? state.archiveLanes : null);
+  if (runLanes !== null || target !== null && count > 0) return <TimelineWindow runLanes={runLanes} />;
   if (available === false && count === 0) return <ReportEmpty text={reason ?? '作者接口不可用'} />;
   if (loading && count === 0) return <Empty text="正在读取内容" />;
-  if (!target || !count) return <ReportEmpty text={error ?? (target ? '此内容没有 Timeline' : '在顶栏选择文档')} />;
-  return <TimelineWindow />;
+  return <ReportEmpty text={error ?? (target ? '此内容没有 Timeline' : '在顶栏选择文档')} />;
 }
 
 function ReportEmpty({ text }: { text: string }) {
@@ -117,7 +115,7 @@ function ReportEmpty({ text }: { text: string }) {
 const allTimelines = '*';
 const routeTimelines = '@route';
 
-function TimelineWindow() {
+function TimelineWindow({ runLanes }: { runLanes: RouteLanes | null }) {
   const panelId = usePanelId();
   const editingTime = useClipEditing(state => state.drag?.panelId === panelId || state.resize?.panelId === panelId);
   const [params, setParams] = usePanelParams<Params>(defaults);
@@ -130,9 +128,8 @@ function TimelineWindow() {
   const routeKey = useWorkbench(state => isQuickPreviewActive(state) ? 'quick' : state.runId !== null ? `run:${state.runId}` : null);
   const routeTimeline = routeKey === 'quick' ? quickInputTimeline : routeKey !== null ? schemes[0]?.documentId ?? null : null;
   const hasQuickRoute = useWorkbench(state => isQuickPreviewActive(state) && state.quickPreview.route !== null);
-  const runLanes = useRunLanes();
-  const routeView = (hasQuickRoute || runLanes !== null) && (params.focus === routeTimelines || params.focus === null &&
-    !authorTimelines.some(timeline => timeline.documentId === routeTimeline));
+  const routeView = (hasQuickRoute || runLanes !== null) && (authorTimelines.length === 0 ||
+    params.focus === routeTimelines || params.focus === null && !authorTimelines.some(timeline => timeline.documentId === routeTimeline));
   const fallback = routeTimeline !== null && authorTimelines.some(item => item.documentId === routeTimeline) ? routeTimeline
     : authorTimelines[0]?.documentId ?? null;
   const focusId = routeView || params.focus === allTimelines ? null
@@ -145,7 +142,9 @@ function TimelineWindow() {
   }, [routeKey, setParams]);
   const quickRouteEnd = useQuickRouteEnd();
   const documentLength = useMemo(() => {
-    if (routeView) return runLanes !== null ? routeEnd(runLanes) : quickRouteEnd;
+    if (routeView) return runLanes !== null
+      ? runLanes.frameSeconds.reduce((last, seconds) => Math.max(last, seconds), 0)
+      : quickRouteEnd;
     const selected = authorTimelines.find(item => item.documentId === focusId);
     // 快档有路线时输入 Timeline 按实际预览长度显示，不拉到方案的模拟上限 RangeEnd。
     return Math.max(0, ...(selected ? [selected] : authorTimelines).map(timeline =>
@@ -202,7 +201,8 @@ function TimelineWindow() {
         sidebarWidth={sidebarFor(width)} usePanStrategy={panStrategy}>
         <SnapContext.Provider value={step}>
           <ClipGridContext.Provider value={clipGrid}>
-            <TimelineBody elements={elements} params={params} setParams={setParams} focusId={focusId} routeView={routeView} bounds={bounds} rate={rate} onRangeChanged={onRangeChanged} />
+            <TimelineBody elements={elements} params={params} setParams={setParams} focusId={focusId}
+              routeView={routeView} runLanes={runLanes} bounds={bounds} rate={rate} onRangeChanged={onRangeChanged} />
           </ClipGridContext.Provider>
         </SnapContext.Provider>
       </TimelineContext>
@@ -548,13 +548,14 @@ const panStrategy: UsePanStrategy = (bag, onPanEnd) => {
   }, [bag.timelineRef, bag.sidebarWidth, onPanEnd]);
 };
 
-function TimelineBody({ elements, params, setParams, focusId, routeView, bounds, rate, onRangeChanged }: {
+function TimelineBody({ elements, params, setParams, focusId, routeView, runLanes, bounds, rate, onRangeChanged }: {
   elements: AuthoringElements | null;
   params: Params;
   setParams(patch: Partial<Params>): void;
   // 所看的 Timeline；null 为全部 Timeline。
   focusId: string | null;
   routeView: boolean;
+  runLanes: RouteLanes | null;
   bounds: Range;
   // 作者时间网格决定刻度数字的小数位；未知时为 null。
   rate: number | null;
@@ -588,8 +589,9 @@ function TimelineBody({ elements, params, setParams, focusId, routeView, bounds,
   const quickPlan = useWorkbench(state => isQuickPreviewActive(state) ? state.quickPreview.route?.plan ?? null : null);
   const quickInputTimeline = useQuickInputTimeline();
   const quickRouteEnd = useQuickRouteEnd();
-  const runLanes = useRunLanes();
-  const routeSource: RouteSource | null = quickMode ? quickPlan : runLanes;
+  const archiveRoute = routeView && runLanes !== null;
+  const routeSource = useMemo<RouteSource | null>(() => quickPlan !== null ? { kind: 'quick', route: quickPlan }
+    : runLanes !== null ? { kind: 'archive', route: runLanes } : null, [quickPlan, runLanes]);
   // 技能与图文档的预览输入固定在快档 Timeline 顶部；还没有时显示一行，用 + 加第一个按键。
   const documentRoot = useAuthoring(state => state.author && (authoringDocument(state).roles.entryGraph !== undefined || state.target?.kind === 'graph'));
   const needsFirstInput = quickMode && documentRoot && !schemes.some(scheme => scheme.owner !== '');
@@ -650,7 +652,8 @@ function TimelineBody({ elements, params, setParams, focusId, routeView, bounds,
   // 快档在输入轨下按执行实例分道，按全局时间摆出 Host 算出的每次播放。
   const played = useMemo(() => {
     if (routeSource === null || !routeView && !quickInput) return [];
-    const owners = new Set(routeSource.segments.map(segment => segment.documentPath).filter((owner): owner is string => owner != null));
+    const owners = new Set(routeSource.kind === 'quick' ? routeSource.route.segments.flatMap(segment =>
+      segment.documentPath === null ? [] : [segment.documentPath]) : []);
     const sources = [...owners].flatMap(owner => {
       const source = documents[owner];
       if (source === undefined) return [];
@@ -827,7 +830,13 @@ function TimelineBody({ elements, params, setParams, focusId, routeView, bounds,
         const groups: Row[] = lane === entry ? [...input]
           : other !== undefined ? receivedRows(`received@${lane.instance.carrier}`, other) : [];
         if (!collapsed.has(instance.id))
-          for (const segment of lane.segments) {
+          for (const item of lane.segments) {
+            if (item.kind === 'recorded') {
+              if (laneMatched || item.label.toLowerCase().includes(filter) || item.playback.timelineId.toLowerCase().includes(filter))
+                groups.push(item);
+              continue;
+            }
+            const { segment } = item;
             const group: GroupRow = { kind: 'group', id: `group:${segment.id}`, segment, title: segmentTitle(segment) };
             const titleMatched = laneMatched || group.title.toLowerCase().includes(filter);
             const tracks = collapsed.has(group.id) ? [] : segmentRows(segment, graphNames).map(expand);
@@ -840,7 +849,8 @@ function TimelineBody({ elements, params, setParams, focusId, routeView, bounds,
     const firstInput: FirstInputRow = { kind: 'firstInput', id: 'first-input' };
     // 输入属于角色：还没有输入时，添加第一个按键的那一行同样放进执行角色的组里。
     if (routeView) {
-      if (routeInput !== null) addPlayed(inputRows(routeInput, false));
+      if (archiveRoute) addPlayed(received === null ? [] : receivedRows('received', received));
+      else if (routeInput !== null) addPlayed(inputRows(routeInput, false));
       else addPlayed(needsFirstInput ? [firstInput] : [], quickActor);
       return result;
     }
@@ -882,7 +892,7 @@ function TimelineBody({ elements, params, setParams, focusId, routeView, bounds,
     }
     addCurves();
     return result;
-  }, [segments, focused, routeView, routeInput, inputActor, quickActor, needsFirstInput, graphNames, inputTimeline, inputRoot, schemes, curves, selectedCurves, received, othersReceived, played, params.filter, params.collapsed,
+  }, [segments, focused, routeView, archiveRoute, routeInput, inputActor, quickActor, needsFirstInput, graphNames, inputTimeline, inputRoot, schemes, curves, selectedCurves, received, othersReceived, played, params.filter, params.collapsed,
     params.curveTracks, params.curveParam, params.curveHeights, elements, selectedClip, references]);
 
   const toggle = useCallback((id: string) => {
@@ -1011,7 +1021,7 @@ function TimelineBody({ elements, params, setParams, focusId, routeView, bounds,
     return scheme ? `${name} · ${scheme.name}` : name;
   };
   const subject: Subject = {
-    selector: segments.length > 1 || routeSource !== null ? {
+    selector: segments.length > 1 || segments.length > 0 && routeSource !== null ? {
       label: '选择 Timeline', entries: [
         { kind: 'radio', label: '全部 Timeline', checked: focused === null && !routeView, onSelect: showAll },
         ...routeSource === null ? [] : [{ kind: 'radio' as const, label: quickMode ? '预览路线' : '运行路线', checked: routeView,
@@ -1059,7 +1069,8 @@ function TimelineBody({ elements, params, setParams, focusId, routeView, bounds,
         quickPlayback={quickPlayback}
         navigationOrigin={params.origin}
         observations={choices} selectCall={selectCall} pin={quickMode || pin === null ? null : pin.observation} togglePin={togglePin} parents={parents} openParent={openParent}
-        observationNotice={!projectTools || quickMode || realArchive && inputScheme ? null : pinNotice ?? callerNotice
+        observationNotice={archiveRoute ? runLanes.segments.length === 0 ? '此档案没有 Timeline 播放记录' : null
+          : !projectTools || quickMode || realArchive && inputScheme ? null : pinNotice ?? callerNotice
           ?? (realArchive ? playbackNotice ?? timelineNotice : (inputScheme ? null : timelineNotice) ?? playbackNotice)} />
       {dropIssue !== null && <div className={styles.dropIssue} role="alert">
         <span>{dropIssue}</span>
@@ -1078,7 +1089,8 @@ function TimelineBody({ elements, params, setParams, focusId, routeView, bounds,
           <Ruler bounds={bounds} origin={origin} rate={rate} seekAt={seekAt} />
         </div>
         <CurveViewContext.Provider value={curveView}>
-          <Rows elements={elements} rows={rows} collapsed={params.collapsed} toggle={toggle} toggleCurves={toggleCurves} enter={enter} frameAll={frameAll} inputRoots={inputTimeline?.roots} />
+          <Rows elements={elements} rows={rows} collapsed={params.collapsed} toggle={toggle} toggleCurves={toggleCurves}
+            enter={enter} seek={seek} archiveRoute={archiveRoute} frameAll={frameAll} inputRoots={inputTimeline?.roots} />
         </CurveViewContext.Provider>
         <div className={styles.footer}>
           <div className={styles.footHead} />
@@ -1113,13 +1125,15 @@ interface GroupMove { start(box: string, x: number, y: number): void; move(): vo
 const GroupMoveContext = createContext<RefObject<GroupMove | null>>({ current: null });
 interface Box { x0: number; y0: number; x1: number; y1: number }
 
-function Rows({ elements, rows, collapsed, toggle, toggleCurves, enter, frameAll, inputRoots }: {
+function Rows({ elements, rows, collapsed, toggle, toggleCurves, enter, seek, archiveRoute, frameAll, inputRoots }: {
   elements: AuthoringElements | null;
   rows: Row[];
   collapsed: string[];
   toggle(id: string): void;
   toggleCurves(id: string): void;
   enter(documentId: string, quickIndex?: number | null, owner?: string): void;
+  seek(seconds: number): void;
+  archiveRoute: boolean;
   frameAll(): void;
   inputRoots: FrozenInputTimeline[] | undefined;
 }) {
@@ -1141,7 +1155,7 @@ function Rows({ elements, rows, collapsed, toggle, toggleCurves, enter, frameAll
 
   const boxDown = (event: PointerEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement;
-    if (event.button !== 0 || !target.closest('[data-lane]') || target.closest(`button, .${styles.curvePlot}, .${styles.clipCurves}`)) return;
+    if (archiveRoute || event.button !== 0 || !target.closest('[data-lane]') || target.closest(`button, .${styles.curvePlot}, .${styles.clipCurves}`)) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     boxStart.current = { x: event.clientX, y: event.clientY };
   };
@@ -1209,7 +1223,7 @@ function Rows({ elements, rows, collapsed, toggle, toggleCurves, enter, frameAll
           frameAll();
           return;
         }
-        if (!useAuthoring.getState().author) return;
+        if (archiveRoute || !useAuthoring.getState().author) return;
         if ((event.ctrlKey || event.metaKey) && (event.key === 'c' || event.key === 'v')) {
           if (event.key === 'c' ? copySelection() : elements !== null && pasteAfterSelection(elements)) event.preventDefault();
           return;
@@ -1238,7 +1252,7 @@ function Rows({ elements, rows, collapsed, toggle, toggleCurves, enter, frameAll
       <div style={{ height: total - offsets[last] }} />
       </GroupMoveContext.Provider>
       </BoxedContext.Provider>
-      {step !== null && <ClipEditing elements={elements} rows={rows} offsets={offsets} scroller={scroller} step={step} mover={groupMove} />}
+      {!archiveRoute && step !== null && <ClipEditing elements={elements} rows={rows} offsets={offsets} scroller={scroller} step={step} mover={groupMove} />}
       {box && (
         <div className={styles.selectBox} style={{
           left: Math.min(box.x0, box.x1), top: Math.min(box.y0, box.y1),
@@ -1251,6 +1265,7 @@ function Rows({ elements, rows, collapsed, toggle, toggleCurves, enter, frameAll
   function rowLine(row: Row, nest: Nest | undefined) {
     switch (row.kind) {
       case 'instance': return <InstanceLine row={row} nest={nest} open={!collapsedSet.has(row.id)} toggle={toggle} />;
+      case 'recorded': return <RecordedPlaybackLine row={row} nest={nest} seek={seek} enter={enter} />;
       case 'actor':
         return <Line id={row.id} nest={nest} laneClass={styles.groupLane} headClass={styles.groupHead} head={
           <GroupToggle open={!collapsedSet.has(row.id)} onToggle={() => toggle(row.id)} name={row.actor} meta="执行角色" />} />;
@@ -1358,6 +1373,28 @@ const InstanceLine = memo(function InstanceLine({ row, nest, open, toggle }: {
     }>
       {(!open || row.empty) && instance.end >= range.start && instance.start <= range.end &&
         <Positioned start={instance.start} end={instance.end} className={styles.clipUnion} tip={`存活 ${life}`} />}
+    </Line>
+  );
+});
+
+const RecordedPlaybackLine = memo(function RecordedPlaybackLine({ row, nest, seek, enter }: {
+  row: RecordedPlaybackRow; nest: Nest | undefined; seek(seconds: number): void; enter(documentId: string): void;
+}) {
+  const { timelineId, start, end, localStart, localEnd } = row.playback;
+  const absolute = `${timeText(start)}–${timeText(end)} s`;
+  const local = `${timeText(localStart)}–${timeText(localEnd)} s`;
+  const description = `运行 ${absolute} · Timeline 内 ${local}\n${timelineId}`;
+  return (
+    <Line id={row.id} nest={nest} headClass={styles.trackHead} head={
+      <TrackHead kind="other" name={row.label} tip={row.hasAuthorTimeline ? '打开当前作者文档的 Timeline' : timelineId}
+        onSelect={row.hasAuthorTimeline ? () => enter(timelineId) : undefined} />
+    }>
+      <Positioned start={start} end={end} className={styles.recordedRange}>
+        <Tip content={description}>
+          <button type="button" className={styles.recordedPlayback} aria-label={`运行记录 Timeline ${timelineId} · ${absolute}`}
+            onClick={() => seek(start)} />
+        </Tip>
+      </Positioned>
     </Line>
   );
 });

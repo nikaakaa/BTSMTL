@@ -6,7 +6,7 @@ import { create } from 'zustand';
 import type { AuthoringElements } from '../../api/authoring';
 import type { ExecutionCall, Frame, FrozenInputTimeline } from '../../api/types';
 import type { PreviewQuickPlan } from '../../api/previewQuickRecords';
-import type { RouteLane } from './routeRows';
+import type { RecordedPlaybackRow, RouteLane } from './routeRows';
 import { samePreviewLoad, type PlayerDataCurve, type PlayerJobId, type PreviewSampleSource } from '../../api/playerRecords';
 import { useAuthoring } from '../../state/authoring';
 import { clipSnapSource } from '../../state/authoringTimeline';
@@ -52,7 +52,7 @@ export interface ReceivedRow { kind: 'received'; id: string; name: string; spans
 export interface InstanceRow { kind: 'instance'; id: string; lane: RouteLane; empty: boolean }
 // 单看 Timeline 还没有路线时，快预览的执行角色：其下是它的预览输入与所看的 Timeline。
 export interface ActorRow { kind: 'actor'; id: string; actor: string }
-export type Row = InstanceRow | ActorRow | GroupRow | TrackRow | InputGroupRow | InputTrackRow | FirstInputRow | CurveGroupRow | CurveRow | ReceivedGroupRow | ReceivedRow;
+export type Row = InstanceRow | RecordedPlaybackRow | ActorRow | GroupRow | TrackRow | InputGroupRow | InputTrackRow | FirstInputRow | CurveGroupRow | CurveRow | ReceivedGroupRow | ReceivedRow;
 
 export interface Params {
   range: Range | null;

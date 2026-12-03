@@ -738,6 +738,34 @@
   bottom: 4px;
   background: var(--tl-clip-union);
 }
+
+.recordedRange {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+}
+
+.recordedPlayback {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 32%, var(--tl-track));
+  cursor: pointer;
+}
+
+.recordedPlayback:hover, .recordedPlayback:focus-visible {
+  background: color-mix(in srgb, var(--accent) 54%, var(--tl-track));
+}
+
+.recordedPlayback:focus-visible {
+  outline: 1px solid var(--text-strong);
+  outline-offset: 1px;
+}
+
 .item {
   pointer-events: none;
 }

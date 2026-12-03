@@ -185,7 +185,7 @@ pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
 | `resources` | Project | 内容（按类型列出的根文档及其图／Timeline）、场景（各 Unity 场景的当前发布按名字列出，旧修订与临时包收进历史）、动画资源；选中对象的详情与运行设置在检查器 |
 | `graph` | 节点图 | 编辑作者图，查看预览路线、已发生节点、经过连线与端口值 |
 | `inspector` | 检查器 | 选中对象的字段，身份信息统一在底部折叠 |
-| `timeline` | Timeline | 作者 Timeline、预览输入轨道、标尺、游标；快档／真档默认看输入方案的路线视图（输入轨、路线动态轨与按全局时间摆开的各次播放） |
+| `timeline` | Timeline | 编辑作者轨道和预览输入，查看快预览路线和已封存的实际播放区间 |
 | `query` | 记录查询 | 按条件查询整条运行的记录 |
 | `export` | 内容导出 | 当前内容的导出操作与结果 |
 | `console` | 控制台 | 请求失败与运行消息 |
@@ -193,6 +193,8 @@ pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
 `graph` 和 `inspector` 可开多个实例，实例 id 为「类型 id-序号」。宿主构建时通过 `BTSMTL_WORKBENCH_EXTENSIONS` 注册扩展面板和画面工具。布局保存在浏览器本地，工具栏的「布局」菜单可恢复默认布局或打开面板。检查器打开 GLB 动画素材时加载 Three.js。
 
 从「画面 → 播放器」更新代码失败时，面板保留失败提示。点「查看原因」会打开控制台并定位到本次更新记录。
+
+支持档案的宿主可从「运行」选择已封存作业，或用带 `run` 和 `panel=timeline` 的地址直接打开。只打开档案时，Timeline 显示「运行路线」。已打开作者文档时，可从「选择 Timeline」切换到此视图。播放条按档案秒数排列，悬停可查全局与局部区间及完整 Timeline 身份，点击定位到该段的首个录制帧。打开对应的作者文档后，行名可以进入当前作者 Timeline。
 
 ## 外观与文字
 
