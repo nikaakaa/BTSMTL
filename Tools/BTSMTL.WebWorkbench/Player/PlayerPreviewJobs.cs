@@ -37,7 +37,7 @@ public sealed partial class PlayerPreviewJobs
             parameters.FrameRangeBasis, parameters.DefaultChannels.ToArray(), PlayerPreviewMode.Real);
     }
 
-    string NoPublishedBuilds => $"预览播放器目录 '{m_Players}' 中没有可用构建。";
+    internal string NoPublishedBuilds => $"预览播放器目录 '{m_Players}' 中没有可用构建。";
 
     public string? UnavailableReason => PublishedBuilds().Any() ? null : NoPublishedBuilds;
 

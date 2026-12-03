@@ -27,7 +27,7 @@
 | `IPreviewInputAdapter` | `Authoring` | 输入片段、新建方案与录制导入 | `MapPreviewInputApi(inputs)` |
 | `IPlayerAdapter` | `Authoring` | 包体、启动参数、输出目录、进程容量、项目参数、原生位置与时钟解释、归档合同和消息投影 | `MapPlayerApi(adapter, options)`：作业、Live、代码更新与内容刷新；返回 `Jobs/Live/Refreshes` 供组合 |
 | `IPreviewQuickAdapter` | `Authoring` | 文档入口的语义 IR、声明默认值、Timeline、状态键、按键换算和快档运行包 | `MapPreviewQuickApi(adapter, players?)`：推导、作业、定位、改时、条件发布与播放器调度 |
-| `IPreviewHost` | Host 库 | 宿主描述、来源、输入声明 | `MapPreviewApi(host, players?)`；不承担 quick 流程，并回报播放器实际可用性 |
+| `IPreviewHost` | Host 库 | 宿主描述、来源、输入声明 | `MapPreviewApi(host, players?)` 将项目模式与实际播放器可用性合成响应 |
 | `IPreviewArchive` | Host 库 | 归档读取，项目专有内容以 `PreviewField` 给出 | `MapPreviewArchiveApi(archive)`：`/api/preview/player-jobs/{id}/` 下的 archive、summary、geometry、source-map、frames、observations、logic、pose-layout、presentation、camera、input、curves、unavailable、frame-images |
 
 上述接口按文档、合同查询、资源、编译发布、预览五组职责接入。规范 JSON 文本由 `BTSMTL.Authoring.Workspace.AuthoringJsonText` 提供，播放器的项目参数、内容身份与请求据此判等和存档。Project 文件浏览由 `MapProjectFolderApi(roots)` 挂载，项目仅提供正式根目录、挂载和文件身份。3C 专有的能力运行配置、扶墙和 MCP 诊断接口仍由项目 Host 挂载，网页专有界面由项目扩展入口登记。
@@ -57,6 +57,8 @@
 | `GET /api/preview/inputs` | `scene,revision` | `InputCatalog`：`revision,tickRate,actorTargets,localPlanRangeBasis,players`；各角色含 `localPlans,keys,values,requests` |
 | `GET /api/preview/images` | 无 | `{available,description}`；图片适配能力 |
 | `GET /api/preview/players` | 无 | `{items:PlayerBuild[]}`；`buildId,displayName,fields,rawJson` |
+
+`IPreviewHost.Describe` 声明项目自身支持的模式。`MapPreviewApi` 读取一次正式构建可用性，将结果用于 `player` 和 `createsRun` 模式。缺少 Player 时，这些模式返回不可用原因。项目自身禁用模式的原因保留。纯作者预览和快速路线按项目声明提供。
 
 `scenes` 的 `path` 与 `revision` 成对传递。`timelines` 每项含可直接用于 Load 的 `content`，以及 `contentIdentity/contentRevision/bindingRevision/tickRate/scene/bindings`；不能把它改装成场景输入来源。
 

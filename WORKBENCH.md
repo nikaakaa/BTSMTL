@@ -13,6 +13,8 @@ pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1 -AnimationLibrary $exampleLibra
 
 打开「共享子图调用示例」，在「图入口」切换 `start` 和 `alternate`。快速预览的比较输出分别为 `true` 和 `false`。 [打开图示例](http://127.0.0.1:5367/?document=Graphs%2Fexample-shared-calls&mode=quick&panel=graph)
 
+打开「片段时间示例」，把游标放在 `1.00` 秒。选中片段，在检查器的「更换节点图」选「片段备用图」。原来的比较结果为 `true`，换图后显示 `false`。点「保存」，重新打开文档并回到 `1.00` 秒核对结果。保存会写入当前作者工作区。 [打开 Timeline 示例](http://127.0.0.1:5367/?document=Timelines%2Fexample-timeline&mode=quick&panel=timeline)
+
 打开「示例摆臂」，浏览器会绘制随包的 GLB 动画在 0.5 秒的姿势。可以从检查器播放或定位到其他时刻。 [打开摆臂示例](http://127.0.0.1:5367/?resource=example-arm-swing&time=0.5)
 
 在终端按 `Ctrl+C` 停止服务。作者操作包含新建文档、更换引用和保存重开。自己的项目可以使用 .NET 宿主和网页扩展示例接入。 [作者操作](Tools/BTSMTL.WebWorkbench/README.md#从空工作区开始) · [.NET 宿主](Tools/BTSMTL.WebWorkbench/README.md#接入-net-宿主) · [接口说明](Tools/BTSMTL.WebWorkbench/API.md) · [网页扩展](Tools/BTSMTL.WebWorkbench/README.md#接入网页扩展)

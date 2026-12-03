@@ -18,10 +18,13 @@ public static class PreviewApi
         RouteGroupBuilder routes = app.MapGroup("/api/preview");
         routes.MapGet("/host", async (CancellationToken cancellation) =>
         {
-            string? reason = players == null ? "未注册项目播放器适配。" : players.Jobs.UnavailableReason;
-            return new { Available = true, Description = (await host.Describe(cancellation)) with
+            PreviewHostDescription description = await host.Describe(cancellation);
+            string? reason = players == null ? PreviewPlayerAvailability.MissingAdapterReason : players.Jobs.UnavailableReason;
+            return new { Available = true, Description = description with
             {
-                Player = new(reason == null, reason)
+                Player = new(reason == null, reason),
+                Modes = reason == null ? description.Modes : description.Modes.Select(mode => mode.CreatesRun && mode.Available
+                    ? mode with { Available = false, Reason = reason } : mode).ToArray()
             } };
         });
         routes.MapGet("/sources", host.Sources);
