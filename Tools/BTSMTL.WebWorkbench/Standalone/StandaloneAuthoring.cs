@@ -32,7 +32,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         .Where(type => type.CanCreate).Select(type => (type.Kind.Id, type.Kind, type.Label, type.Type))
         .Append((SharedMacro, AuthoringDocumentKind.Graph, "共享子图", typeof(BtsmtlGraphDocument))).ToArray();
 
-    public StandaloneAuthoring(string workspace) => Documents = new(workspace, this, StandaloneGraphReferences.ValidateRemovals);
+    public StandaloneAuthoring(string workspace) => Documents = new(workspace, this, StandaloneGraphReferences.ValidateSave);
 
     public AuthoringDocumentService Documents { get; }
 

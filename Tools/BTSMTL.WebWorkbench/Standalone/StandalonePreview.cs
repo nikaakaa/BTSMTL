@@ -5,7 +5,6 @@ using BTSMTL.Compilation.Analysis;
 using BTSMTL.Graphs;
 using BTSMTL.Orchestration;
 using BTSMTL.Timeline;
-using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.Text.Json.Nodes;
 
@@ -75,7 +74,9 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
         {
             case PreviewQuickTimelineEntry entry when document.Kind == AuthoringDocumentKind.Timeline &&
                 entry.TimelineId == document.Identity:
-                timeline = ReadTimeline(document);
+                timeline = StandaloneTimeline.Read(document);
+                timeline.Init();
+                timeline.BindContentFingerprint(document.FileRevision(document.Kind.RootFile));
                 graphs = ReadGraphs(document, timeline);
                 break;
             case PreviewQuickGraphEntrypoint entry when IsGraphRoot(document) && entry.GraphId == document.Identity:
@@ -186,42 +187,12 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
         }
     }
 
-    static TimelineData ReadTimeline(AuthoringDocumentSnapshot document)
-    {
-        var serializer = new JsonSerializer { DateParseHandling = DateParseHandling.None };
-        object ReadValue(JToken token, Type type)
+    static GraphSource[] ReadGraphs(AuthoringDocumentSnapshot document, TimelineData timeline) =>
+        StandaloneTimeline.References(timeline).Select(reference =>
         {
-            if (type == typeof(List<TimelineMarker>))
-                return token.Select(item => (TimelineMarker)ReadValue(item, typeof(TimelineMarker))).ToList();
-            if (type != typeof(TreeClip) && type != typeof(TimelineMarker))
-                return token.ToObject(type, serializer)!;
-            object instance = Activator.CreateInstance(type)!;
-            foreach (var field in TimelineJson.StoredFields(type))
-                if (token[field.Key] is { } value)
-                    field.Value.SetValue(instance, ReadValue(value, field.Value.FieldType));
-            return instance;
-        }
-
-        TimelineData timeline = TimelineJson.Read(document.Root, ReadValue);
-        timeline.Init();
-        timeline.BindContentFingerprint(document.FileRevision(document.Kind.RootFile));
-        return timeline;
-    }
-
-    static GraphSource[] ReadGraphs(AuthoringDocumentSnapshot document, TimelineData timeline)
-    {
-        var references = timeline.Tracks.SelectMany(track => track.Clips
-            .OfType<ITimelineTreeClipAuthoringSource>().Select(clip => (Id: clip.AssetTreeId, Role: StandaloneAuthoring.TimelineBody))
-            .Concat(track.Markers.Select(marker => (Id: marker.GraphId, Role: StandaloneAuthoring.TimelineTrigger)))).Distinct();
-        return references.Select(reference =>
-        {
-            string file = $"graphs/{reference.Id}.json";
-            JObject? graph = document.Files.ContainsKey(file) ? document.Read(file) : null;
-            if ((string?)graph?["AuthoringId"] != reference.Id || (string?)graph?["Role"] != reference.Role)
-                throw new InvalidDataException($"Timeline「{timeline.Name}」引用的图「{reference.Id}」需要本文档内的 {reference.Role} 图。");
-            return ReadGraph(document, file, graph!);
+            var (file, graph) = StandaloneTimeline.Resolve(document, reference);
+            return ReadGraph(document, file, graph);
         }).ToArray();
-    }
 
     static GraphSource ReadGraph(AuthoringDocumentSnapshot document, string file, JObject graph) =>
         new(BtsmtlGraphDocumentJson.Read(graph), document, file);

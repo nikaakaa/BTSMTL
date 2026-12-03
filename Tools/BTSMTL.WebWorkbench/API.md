@@ -195,6 +195,8 @@
 
 作者库写入由工作区根目录的 `.transaction.lock` 串行。Unity Editor 与 Host 同时保存时后到者等待，锁等待超过 30 秒报错。引用、私有图与 Timeline 的新增删除应放在同一次 `editingView` 中提交。若提交日志已写入而文件仍无法替换，保存及随后的读取返回 `503 authoring-commit-pending`，消息指出待提交的文件。文件可写后，首次读写会在原事务锁内补完保存，再给出完整的作者视图。
 
+独立宿主在保存更新后的 Timeline 时，按片段与标记的引用身份读取同一文档内的 `graphs/<id>.json`。片段需要 `TimelineBody` 图，标记需要 `TimelineTrigger` 图。目标缺失、文件身份不符或角色不匹配时，保存返回 HTTP 400，指出文档、引用位置和目标图，整次写入不落盘。改绑或移除引用后，可在同一次保存中删除旧图。快预览用同一规则从当前作者视图解析目标图。
+
 独立宿主的作者图投影可携带 `entryAuthoring`。其 `nodeType` 描述入口节点类型，普通图的 `addContract` 给出新增入口的默认执行合同，Timeline 图使用 `null` 表示固定入口。新增普通图入口时，网页在同一次编辑中写入 `EntryDeclarations`、对应节点及布局。预览继续按当前编辑视图里的声明选择入口。普通图的已选入口被移除后，快预览选择声明列表的首项。
 
 独立宿主的创建目录使用 `macro` 创建共享子图，文件继续保存在 `Graphs/<目录>/graph.json`，根数据声明 `m_ContentDomain = "macro"` 和 `Ownership = "Shared"`。调用节点的 `m_Subgraph` 引用被调用图的 `AuthoringId`。类型查询返回调用端口，节点字段查询返回可用共享目标及随引用保存的参数默认值，文档投影的 `relations` 声明可打开的目标文档。创建目录的 `graphParameters` 声明两组成员与可用值类型，草稿接收这些成员中的 `{name,type}`，为每个参数生成稳定身份。共享子图的图投影用 `macroInterface` 返回现有值参数和支持的类型。保存接口使用 `PUT /api/authoring/documents/macro-interface`，请求包含 `editingView`、`documentPath`、`inputs` 和 `outputs`。保留参数提交 `{id,name,type}`，新增参数提交 `{name,type}`。宿主在作者库的同一事务中核对修订，检查图内锚点与调用节点之间的连线，提交子图和实际需要更新默认值的调用方。所有受影响的文档随正常保存回执返回。快预览从所选入口图或 Timeline 所用图出发，把传递引用的子图和变量声明纳入同一个作者快照。

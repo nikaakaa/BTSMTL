@@ -22,9 +22,16 @@ static class StandaloneGraphReferences
             }
     }
 
-    public static void ValidateRemovals(IReadOnlyList<AuthoringDocumentSnapshot> before,
+    public static void ValidateSave(IReadOnlyList<AuthoringDocumentSnapshot> before,
         IReadOnlyList<AuthoringDocumentSnapshot> after, IReadOnlyList<AuthoringDocumentWrite> writes)
     {
+        var timelines = writes.Where(write => write.Kind == AuthoringDocumentKind.Timeline && !write.IsDeletion)
+            .Select(write => write.DirectoryPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (timelines.Count != 0)
+            foreach (AuthoringDocumentSnapshot timeline in after.Where(document => timelines.Contains(document.DirectoryPath)))
+                foreach (var reference in StandaloneTimeline.References(StandaloneTimeline.Read(timeline)))
+                    StandaloneTimeline.Resolve(timeline, reference);
+
         var variables = new AuthoringVariableRemovals(before, after, writes);
         var shared = RemovedSharedGraphs(before, after, writes);
         if (variables.IsEmpty && shared.Count == 0)
