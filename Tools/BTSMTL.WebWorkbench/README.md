@@ -154,6 +154,8 @@ pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
 
 编写自己的扩展时，复制[扩展的 TypeScript 配置](Examples/Extensions/tsconfig.json)，将 `extends` 改为源码包中 [web/tsconfig.extension.json](web/tsconfig.extension.json) 的绝对或相对路径，并在 `include` 中列出扩展源文件。安装依赖后，从 `web/` 目录运行 `npm exec -- tsc --noEmit -p ../Examples/Extensions/tsconfig.json` 检查示例。将 `-p` 后的路径换成自己的配置，可检查放在源码包之外的扩展。
 
+给外部 .NET 宿主构建网页时，将 `BTSMTL_WORKBENCH_EXTENSIONS` 设为宿主扩展入口的绝对路径，将 `BTSMTL_WORKBENCH_OUT` 设为宿主目录下的 `wwwroot`，在源码包的 `web/` 目录运行 `npm run build`。启动宿主时用 `--contentRoot` 指向包含该 `wwwroot` 的目录，作者与预览接口由 `MapStandaloneWorkbench` 挂载。
+
 工作台构建统一使用 [web/tsconfig.json](web/tsconfig.json) 转换 TypeScript。`BTSMTL_WORKBENCH_EXTENSIONS` 接受以分号分隔的绝对入口路径。每个入口默认导出一个 `WorkbenchExtension`。
 
 ## 面板
