@@ -12,7 +12,7 @@ import { authoringDocument, useAuthoring, useDocumentObservationNotice } from '.
 import { session } from '../../state/session';
 import { quickJobCancellable, quickJobFailure, quickJobProgress, quickPictureCurrent, quickPreview, quickSurface, type QuickPreviewState } from '../../state/quickPreview';
 import { openPanel } from '../../shell/layout';
-import { consoleActions, getState, selectedPreviewScene, selectionActions, useWorkbench, type ArchiveFrame, type ArchiveImage } from '../../state/store';
+import { consoleActions, getState, isQuickPreviewActive, selectedPreviewScene, selectionActions, useWorkbench, type ArchiveFrame, type ArchiveImage } from '../../state/store';
 import { Empty, PanelBar } from '../../ui/blocks';
 import { Button, MenuButton, type MenuEntry } from '../../ui/controls';
 import { ErrorLine } from '../../ui/ErrorLine';
@@ -34,13 +34,15 @@ interface Params {
 
 export function PlayerPanel() {
   const hostAvailable = useWorkbench(state => state.hostAvailable);
-  const mode = useWorkbench(state => state.previewMode);
+  const quick = useWorkbench(isQuickPreviewActive);
+  const playerAvailable = useWorkbench(state => state.host?.player.available === true);
   const runId = useWorkbench(state => state.runId);
   if (hostAvailable === false) return <Empty text="未接入运行宿主" />;
-  if (runId === null && isRestoringRunAddress()) return <Empty text="正在打开运行档案" />;
-  if (mode === null) return <Empty text="正在读取预览档位" />;
-  if (mode === 'quick') return <QuickPreviewPicture />;
-  return <PlayerView />;
+  if (runId !== null) return <PlayerView />;
+  if (isRestoringRunAddress()) return <Empty text="正在打开运行档案" />;
+  if (hostAvailable === null) return <Empty text="正在读取预览能力" />;
+  if (!playerAvailable) return <Empty text="从「运行」选择已封存的档案" />;
+  return quick ? <QuickPreviewPicture /> : <PlayerView />;
 }
 
 // 画面区域尺寸是新建运行的画面尺寸；快速预览时同样量取，从快速预览直接新建真实运行。

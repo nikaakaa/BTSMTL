@@ -9,7 +9,7 @@ import {
 import { authoringActions, authoringDocument, isDocumentDirty, useAuthoring } from '../../state/authoring';
 import { projectActions } from '../../state/project';
 import { edgeSelectId } from '../../state/graphModel';
-import { consoleActions, contentActions, selectionActions, useWorkbench } from '../../state/store';
+import { consoleActions, contentActions, isQuickPreviewActive, selectionActions, useWorkbench } from '../../state/store';
 import { localPlayerInputs, quickRunInputSelection } from '../../state/inputPlans';
 import { session } from '../../state/session';
 import { playerService } from '../../state/player';
@@ -19,7 +19,7 @@ import { finishAuthoringInputs } from '../../shell/layout';
 import { useQuickConditionName } from '../../state/quickConditionName';
 import styles from './quickPreview.module.css';
 
-export const useQuickPlan = () => useWorkbench(state => state.previewMode === 'quick' && !quickPlanStale() ? quickPlan() : null);
+export const useQuickPlan = () => useWorkbench(state => isQuickPreviewActive(state) && !quickPlanStale() ? quickPlan() : null);
 
 // 快档路线与转移建议的来源定位：打开所属图，有转移时选中该连线。
 export async function locateQuickSource(location: PreviewQuickLocation) {
@@ -67,7 +67,7 @@ export function QuickCursor() {
 
 export function QuickEntryButton({ documentPath, entry }: { documentPath: string; entry: { graphId: string } | { timelineId: string } }) {
   const { description: source, quick, busy } = useWorkbench(useShallow(current => ({
-    description: current.quickPreview.description, quick: current.previewMode === 'quick',
+    description: current.quickPreview.description, quick: isQuickPreviewActive(current),
     busy: current.quickPreview.description.kind === 'loading' || quickJobProgress(current.quickPreview.job) !== null,
   })));
   if (!quick) return null;
@@ -121,7 +121,7 @@ async function runInput(selection: PreviewQuickInputSource) {
   }
   if (await session.loadInputs() !== null) throw new Error('读取当前场景的输入方案失败，具体原因见控制台');
   const state = useWorkbench.getState();
-  if (state.previewMode !== 'quick' || quickTargetKey(state.quickPreview.target) !== targetKey ||
+  if (!isQuickPreviewActive(state) || quickTargetKey(state.quickPreview.target) !== targetKey ||
     quickInputSourceKey(state.quickPreview.scheme) !== schemeKey)
     throw new Error('场景、入口或输入选择已变化，本次真实运行准备已取消');
   const reply = await previewApi.describeQuick(state.quickPreview.target!);
@@ -377,7 +377,7 @@ function QuickDetails() {
 }
 
 export function QuickGraphRoute({ graph }: { graph: AuthoringGraph }) {
-  const entryKind = useWorkbench(state => state.previewMode === 'quick'
+  const entryKind = useWorkbench(state => isQuickPreviewActive(state)
     ? state.quickPreview.target?.root?.authoring.entry.kind : undefined);
   const plan = useQuickPlan();
   const stale = useWorkbench(quickPlanStale);

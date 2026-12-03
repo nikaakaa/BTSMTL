@@ -30,7 +30,7 @@ import {
   documentObservationNotice, recordedGraphCalls, routeObservation, type GraphHierarchy, type GraphNavigationTarget, type NodeNavigationTarget, type LaidNode, type RecordedGraphCall,
 } from '../../state/graphModel';
 import { projectActions } from '../../state/project';
-import { consoleActions, getState, selectionActions, useWorkbench, type GraphNavigationStep } from '../../state/store';
+import { consoleActions, getState, isQuickPreviewActive, selectionActions, useWorkbench, type GraphNavigationStep } from '../../state/store';
 import { PanelBar } from '../../ui/blocks';
 import { Button, ContextMenu, MenuButton, Select, TextInput, Tip, type MenuEntry } from '../../ui/controls';
 import { CloseIcon, SubgraphIcon, TimelineIcon } from '../../ui/icons';
@@ -142,7 +142,7 @@ export function GraphView({ graphs, defaultGraph, params, setParams }: {
     : pin.graph !== key ? '固定调用不属于当前作者图，固定身份已保留'
     : documentObservationNotice(currentRoute, binding, pin.call);
   const automatic = params.graph === null && caller === null ? currentCalls.length === 1 ? currentCalls[0].call : null : calls.length === 1 ? calls[0] : null;
-  const quickMode = useWorkbench(state => state.previewMode === 'quick');
+  const quickMode = useWorkbench(isQuickPreviewActive);
   const observedCall = quickMode || currentRoute === null || pinNotice !== null || callerNotice !== null ? null
     : pin !== null ? calls.find(item => callKey(item) === callKey(pin.call)) ?? null
       : params.call !== null ? calls.find(item => callKey(item) === params.call) ?? null : automatic;

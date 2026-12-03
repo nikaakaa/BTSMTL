@@ -1,7 +1,7 @@
 import type {
   AddPanelPositionOptions, DockviewApi, DockviewGroupPanel, IDockviewPanel, PopoutWindowFailure, SerializedDockview,
 } from 'dockview-react';
-import { consoleActions, getState, layoutActions } from '../state/store';
+import { canUsePlayerView, consoleActions, getState, layoutActions } from '../state/store';
 import { nullable, object, optional, text, tuple } from '../api/playerRecords';
 import { graphKey } from '../state/graphModel';
 import { instanceNumber, instanceTitle, panelInfo, panelTypeOf, type PanelType } from './panelTypes';
@@ -99,7 +99,7 @@ function defaultPosition(type: PanelType): AddPanelPositionOptions | undefined {
 function buildDefault() {
   const dockview = dock();
   dockview.clear();
-  const hasPlayer = getState().host?.player.available === true;
+  const hasPlayer = canUsePlayerView(getState());
   const player = addInstance(hasPlayer ? 'player' : 'graph', 1, undefined);
   const timeline = addInstance('timeline', 1, { referencePanel: player, direction: 'below' });
   // 照 Unity：Project 单独一栏，选场景、文档时画面仍可见。

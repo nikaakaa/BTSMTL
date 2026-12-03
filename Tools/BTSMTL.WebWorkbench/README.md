@@ -44,7 +44,9 @@ pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
 
 独立模式支持核心流程和数值节点、普通图入口预览、树轨、片段与标记图引用、图作用域变量读写和 Timeline 图执行。片段和标记的目标图存于所属 Timeline 文档的 `graphs/`。引用选择器显示每张图所用的轨道和时刻或片段区间，可按这些信息搜索同名图。图被多处使用时，候选会列出所有对应位置。图执行使用当前作者快照、传递调用的共享子图及各自的变量声明，详情显示本次采用的修订。游标显示该端口截至当前时刻的最近一次输出变化及其秒数。片段图需要 `Root`、`OnEnable`、`OnDisable` 和 `OnDestroy` 四个入口，标记图使用 `OnEnable`。若图执行失败，结果栏显示编译或运行原因，路线仍按当前 Timeline 显示。项目宿主负责项目资源引用、编译发布、项目运行输入和角色画面。
 
-组合项目宿主时，`MapAuthoringApi(documents, resources)` 挂载文档、目录、变量、引用替换和资源查询，另以 `MapAuthoringApi(contracts)`、`MapPublicationApi(publication)` 与 `MapPreviewInputApi(inputs)` 挂载合同、发布和输入操作。`MapPlayerApi(adapter, options)` 创建唯一的播放器队列、常驻池、Live、内容刷新和代码更新服务，返回 `Jobs/Live/Refreshes` 供组合；配方、启动参数、输入与原生位置解释来自项目适配。公共服务保存规范 JSON，不解释项目参数。适配接口位于不依赖 ASP.NET 的 `Authoring/`，公共请求位于 `Contracts/`，执行位于 Host 库的 `Player/`。`MapPreviewQuickApi(adapter, players?)` 另装配公共快速路线服务：输入日程、静态查询、推导、投影、定位、改时、条件发布与快档播放器调度位于 `Quick/`。`IPreviewQuickAdapter` 只提供语义编译结果、领域状态与输入换算、项目运行包。`IPreviewHost` 只提供宿主能力、来源及输入声明，`MapPreviewApi(host, players?)` 回报播放器能力。没有播放器适配或包体时，纯路线正常完成，画面、真实运行与代码更新入口隐藏；网页不向缺失的播放器路由轮询。项目宿主返回保存和编译回执后，状态显示编译结果和运行采用阶段。仅保存并编译时显示「运行待应用」。控制台记录编译回执以及各已保存文档的路径和修订。
+组合项目宿主时，`MapAuthoringApi(documents, resources)` 挂载文档、目录、变量、引用替换和资源查询，另以 `MapAuthoringApi(contracts)`、`MapPublicationApi(publication)` 与 `MapPreviewInputApi(inputs)` 挂载合同、发布和输入操作。`MapPlayerApi(adapter, options)` 创建播放器队列、常驻池、Live、内容刷新和代码更新服务，返回 `Jobs/Live/Refreshes` 供组合。配方、启动参数、输入与原生位置由项目适配解释。`MapPreviewQuickApi(adapter, players?)` 装配快速路线服务。`MapPreviewApi(host, players?, archive?)` 挂载来源与输入查询。传入播放器服务和 `IPreviewArchive` 时，它同时开放档案读取。
+
+用工具栏「运行」或带 `run` 和 `frame` 的链接可回看已封存帧。即使当前机器未安装 Player，Host 仍能从原档案呈现画面、路线和录制回执。复用档案时，回执列出原录制作业。点「退出回看」回到进入档案前的预览方式。新录制、实时画面和代码更新需要已发布的 Player。项目宿主返回保存和编译回执后，工具栏显示编译与运行采用结果。仅保存并编译时显示「运行待应用」。
 
 打开多个文档时，保存提交新建、修改和删除的文档。已打开文档的修订仍参与冲突检查。保存遇到其它已打开文档的修订冲突时，工作台重读回执列出的文档。已有本地改动的文档显示「外部已修改」。重读后可保留当前文档草稿并再次保存。在另一窗口保存后，当前窗口采用该文档的新修订时会清空涉及它的撤销和重做记录。当前窗口已有该文档的草稿时，保留草稿并提示「外部已修改」，保存仍按原修订检查。撤销该文档的全部本地改动后，工作台重新读取并采用外部保存的版本。只编译已保存的当前文档时，宿主按提交的修订读取原文。文档已经写盘、编译拒绝时，工具栏显示「已保存 · 编译未通过」。控制台提供原拒绝原因或编译诊断，可以基于已保存修订继续编辑和重试。编译已完成而当前文档无法应用到 Player 时，工具栏显示「运行不可用」。
 

@@ -6,7 +6,7 @@ import { workspaceDocumentsApi } from '../api/workspaceDocuments';
 import { documentLabel, projectActions } from '../state/project';
 import { authoringActions, authoringDependencyRevisions, authoringDocument, documentDeleted, scopeDocument, useAuthoring, watchAuthoringChanges } from '../state/authoring';
 import { runLabel, runStageName, session } from '../state/session';
-import { consoleActions, contentActions, contentSelectionKey, inputRootKey, previewContentChoices, runActions, useWorkbench } from '../state/store';
+import { canUsePlayerView, consoleActions, contentActions, contentSelectionKey, inputRootKey, isQuickPreviewActive, previewContentChoices, runActions, useWorkbench } from '../state/store';
 import { transport } from '../state/transport';
 import { quickBounds, quickDocumentRevisions, quickPlan, quickPreview } from '../state/quickPreview';
 import { Button, MenuButton, Select, TextInput, Tip, type MenuEntry } from '../ui/controls';
@@ -20,8 +20,9 @@ import styles from './toolbar.module.css';
 // 顶部工具栏（D7，只有一行）：左侧内容与文档、运行；正中上一帧、播放／暂停、下一帧、帧号与秒数；
 // 右侧预览档位、布局与连接圆点。面板不再各自放播放按钮。
 export function Toolbar() {
-  const quick = useWorkbench(state => state.previewMode === 'quick');
-  const playerAvailable = useWorkbench(state => state.host?.player.available === true);
+  const quick = useWorkbench(isQuickPreviewActive);
+  const playerView = useWorkbench(canUsePlayerView);
+  const archiveAvailable = useWorkbench(state => state.host?.archiveAvailable === true);
   const projectTools = useAuthoring(state => state.workspaceFeatures?.projectTools === true);
   const menu = usePanelMenu();
   return (
@@ -30,10 +31,10 @@ export function Toolbar() {
         <ContentChoice />
         <DocumentChoice />
         <AuthoringStatus />
-        {!quick && playerAvailable && <RunMenu />}
+        {(archiveAvailable || !quick && playerView) && <RunMenu recordingOptions={!quick} />}
       </div>
       <div className={styles.center}>
-        {(quick || playerAvailable) && <Transport />}{quick ? <QuickCursor /> : playerAvailable && <FrameField />}
+        {(quick || playerView) && <Transport />}{quick ? <QuickCursor /> : playerView && <FrameField />}
       </div>
       <div className={styles.right}>
         {projectTools && <Button variant="ghost" onClick={() => openPanel('export')}>导出</Button>}
@@ -100,7 +101,7 @@ function ScopeAuthoringStatus() {
 
 function quickAuthoringWatch(state: ReturnType<typeof useWorkbench.getState>) {
   const { description, scheme } = state.quickPreview;
-  if (state.previewMode !== 'quick' || description.kind !== 'ready') return { source: null, root: null, scheme: null };
+  if (!isQuickPreviewActive(state) || description.kind !== 'ready') return { source: null, root: null, scheme: null };
   return {
     source: description.reply.data.source,
     root: description.reply.data.root,
@@ -224,15 +225,15 @@ const shortTime = (job: PlayerJobReceipt) => new Date(job.acceptedAt).toLocaleSt
 });
 
 // 运行：在看的运行、新建运行的输入来源、本次运行的输入方案和新建／取消合成一个菜单。
-function RunMenu() {
+function RunMenu({ recordingOptions }: { recordingOptions: boolean }) {
   const { jobs, runId, receipt, inputSource, replays, localAvailable, roots, inputRoot } = useWorkbench(useShallow(state => ({
     jobs: state.archiveJobs, runId: state.runId, receipt: state.receipt, inputSource: state.inputSource,
     replays: state.sources?.replays, localAvailable: state.inputCatalog !== null, roots: state.inputTimeline?.roots, inputRoot: state.inputRoot,
   })));
-  const startBlocked = useWorkbench(() => session.canStartNewRun());
+  const startBlocked = useWorkbench(() => recordingOptions ? session.canStartNewRun() : null);
   const current = receipt ?? jobs.find(job => job.jobId === runId);
   const cancellable = runId !== null && (receipt?.stage === 'queued' || receipt?.stage === 'running');
-  const inputs: MenuEntry[] = [
+  const inputs: MenuEntry[] = recordingOptions ? [
     ...(localAvailable ? [{
       kind: 'radio' as const, label: '本地输入方案', checked: inputSource?.kind === 'local',
       onSelect: () => contentActions.selectInputSource({ kind: 'local' }),
@@ -241,7 +242,7 @@ function RunMenu() {
       kind: 'radio', label: replay.displayName, checked: inputSource?.kind === 'recorded' && inputSource.id === replay.id,
       onSelect: () => contentActions.selectInputSource({ kind: 'recorded', id: replay.id }),
     })),
-  ];
+  ] : [];
   const entries: MenuEntry[] = [
     { kind: 'label', label: '运行' },
     ...(jobs.length ? jobs.map((job): MenuEntry => ({
@@ -254,8 +255,9 @@ function RunMenu() {
       kind: 'radio', label: root.displayName, checked: inputRootKey(root) === inputRoot,
       onSelect: () => runActions.selectInputRoot(inputRootKey(root)),
     })));
-  entries.push({ kind: 'separator' },
-    { label: '新建运行', onSelect: () => void session.startNewRun(), disabled: !!startBlocked, tip: startBlocked });
+  entries.push({ kind: 'separator' });
+  if (recordingOptions)
+    entries.push({ label: '新建运行', onSelect: () => void session.startNewRun(), disabled: !!startBlocked, tip: startBlocked });
   if (cancellable)
     entries.push({ label: '取消运行', onSelect: () => void session.cancelRun(runId), tip: '请求取消，最终状态以同一作业回执为准' });
   entries.push({ label: '刷新列表', onSelect: () => void session.refresh() });
@@ -270,7 +272,7 @@ function RunMenu() {
 // 播放控制可用性：不可用时给出原因。
 function useTransportState() {
   return useWorkbench(useShallow(state => {
-    if (state.previewMode === 'quick') {
+    if (isQuickPreviewActive(state)) {
       const plan = quickPlan();
       const bounds = plan === null ? null : quickBounds(plan);
       const playing = state.quickPreview.playback !== null;
@@ -304,7 +306,7 @@ function useTransportState() {
 
 function Transport() {
   const { playing, blocked, previous, next } = useTransportState();
-  const quick = useWorkbench(state => state.previewMode === 'quick');
+  const quick = useWorkbench(isQuickPreviewActive);
   const controls = quick ? quickPreview : transport;
   return (
     <div className={styles.play} role="group" aria-label="运行播放">
@@ -388,15 +390,17 @@ function LiveFrameField({ value, label, blocked }: { value: string; label: strin
 }
 
 function PreviewModeChoice() {
-  const { host, selected, observing, adoptedMode } = useWorkbench(useShallow(state => ({
-    host: state.host, selected: state.previewMode, observing: state.previewMode === 'quick'
-      ? state.quickPreview.job.kind !== 'idle' : state.runId !== null || state.live?.player?.source != null,
-    adoptedMode: state.previewMode === 'quick'
-      ? 'reply' in state.quickPreview.job ? state.quickPreview.job.reply?.data?.adoptedMode ?? null : null
-      : state.runId !== null
-      ? state.sealed ? state.summary?.adoptedMode ?? null : state.receipt?.adoptedMode ?? null
-      : state.live?.player?.source?.adoptedMode ?? null,
-  })));
+  const { host, selected, observing, adoptedMode } = useWorkbench(useShallow(state => {
+    const quick = isQuickPreviewActive(state);
+    return {
+      host: state.host, selected: state.runId !== null && state.previewMode === 'quick' ? null : state.previewMode,
+      observing: quick ? state.quickPreview.job.kind !== 'idle' : state.runId !== null || state.live?.player?.source != null,
+      adoptedMode: quick
+        ? 'reply' in state.quickPreview.job ? state.quickPreview.job.reply?.data?.adoptedMode ?? null : null
+        : state.runId !== null ? state.summary?.adoptedMode ?? state.receipt?.adoptedMode ?? null
+        : state.live?.player?.source?.adoptedMode ?? null,
+    };
+  }));
   const modes = host?.modes.filter(mode => mode.id !== 'real' || host.player.available);
   if (!modes?.length && !observing) return null;
   const unavailable = modes?.find(mode => mode.id === selected && !mode.available);
@@ -407,7 +411,7 @@ function PreviewModeChoice() {
       {modes?.map(mode => (
         <Button key={mode.id} variant="ghost" pressed={selected === mode.id} disabled={!mode.available}
           tip={selected === mode.id && observing ? `${mode.reason}\n实际采用：${adoptedLabel}` : mode.reason}
-          onClick={() => contentActions.selectPreviewMode(mode.id)}>{mode.displayName}</Button>
+          onClick={() => session.selectPreviewMode(mode.id)}>{mode.displayName}</Button>
       ))}
       {unavailable && <span role="status">{unavailable.reason}</span>}
     </div>

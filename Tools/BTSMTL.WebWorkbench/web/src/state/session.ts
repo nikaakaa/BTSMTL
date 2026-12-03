@@ -10,7 +10,7 @@ import {
 import { archive, type ArchiveStart } from './archive';
 import { localPlayerInputs } from './inputPlans';
 import {
-  connectionActions, consoleActions, contentActions, getState, isCurrent, runActions, selectedPreviewScene, selectedScene, useWorkbench,
+  canUsePlayerView, connectionActions, consoleActions, contentActions, getState, isCurrent, runActions, selectedPreviewScene, selectedScene, useWorkbench,
 } from './store';
 import { transport } from './transport';
 
@@ -33,8 +33,10 @@ export const stageNames: Record<PlayerJobStage, string> = {
   queued: '排队中', running: '运行中', completed: '已封存', failed: '执行失败',
   cancelled: '已取消', rejected: '被拒绝', unavailable: '不可用', interrupted: '已中断', unconfirmed: '终态未确认',
 };
-export const runStageName = (job: PlayerJobReceipt) =>
-  job.stage === 'failed' && job.load?.stage === 'rejected' ? 'Player 拒绝采用' : stageNames[job.stage];
+export const runStageName = (job: PlayerJobReceipt) => {
+  if (job.cachedFrom !== null) return '复用档案';
+  return job.stage === 'failed' && job.load?.stage === 'rejected' ? 'Player 拒绝采用' : stageNames[job.stage];
+};
 
 export const runLabel = (job: PlayerJobReceipt) =>
   `${new Date(job.acceptedAt).toLocaleString()} · ${runStageName(job)}`;
@@ -42,7 +44,8 @@ export const runLabel = (job: PlayerJobReceipt) =>
 export function runReceiptDetails(job: PlayerJobReceipt): string {
   const lines = [`作业 ${job.jobId}`, `Player 构建 ${job.playerBuildId}`, runStageName(job)];
   const load = job.load;
-  if (load?.stage === 'applied') {
+  if (job.cachedFrom !== null) lines.push(`原录制作业 ${job.cachedFrom}`);
+  else if (load?.stage === 'applied') {
     lines.push(load.content === null ? 'Player 已确认采用，回执未记录内容版本' : `已采用内容 ${load.content.revision}`);
   } else lines.push('Player 尚未确认采用内容');
   if (job.adoptedMode !== null) lines.push(`实际采用档位 ${job.adoptedMode}`);
@@ -99,7 +102,7 @@ function recordingRequest({ scene, source, viewport }: {
 
 async function refresh() {
   const [sources, jobs] = await Promise.all([previewApi.sources(),
-    getState().host?.player.available ? playerApi.jobs() : Promise.resolve(null)]);
+    canUsePlayerView(getState()) ? playerApi.jobs() : Promise.resolve(null)]);
   contentActions.setSources(sources);
   runActions.setArchiveJobs(jobs?.items ?? []);
 }
@@ -107,12 +110,12 @@ async function refresh() {
 async function beat() {
   try {
     const host = await previewApi.host();
+    const wasConnected = getState().connected;
     connectionActions.setHost(host.available, host.description);
-    if (host.description?.player.available) runActions.setArchiveJobs((await playerApi.jobs()).items);
-    if (!getState().connected) {
-      connectionActions.setConnected(true);
+    if (host.description?.player.available || (!wasConnected && host.description?.archiveAvailable))
+      runActions.setArchiveJobs((await playerApi.jobs()).items);
+    if (!wasConnected)
       consoleActions.log('info', 'connection', '宿主已重新连接');
-    }
   } catch (error) {
     if (getState().connected) {
       connectionActions.setConnected(false, error instanceof Error ? error.message : String(error));
@@ -203,6 +206,11 @@ export const session = {
   },
 
   refresh: () => refresh().catch(error => consoleActions.error(source, error)),
+
+  selectPreviewMode(mode: PlayerPreviewMode) {
+    contentActions.selectPreviewMode(mode);
+    if (getState().runId !== null) session.selectRun(null);
+  },
 
   selectRun(id: string | null, start: ArchiveStart = 0) {
     clearPoll();

@@ -107,4 +107,5 @@ public sealed record PreviewHostDescription(string DisplayName, string FrameDisp
     public bool QuickAuthoring { get; init; }
     public PreviewModeAvailability[] Modes { get; init; } = [];
     public PreviewPlayerAvailability Player { get; init; } = new(false, PreviewPlayerAvailability.MissingAdapterReason);
+    public bool ArchiveAvailable { get; init; }
 }

@@ -1,7 +1,7 @@
 import { authoringActions, useAuthoring } from '../state/authoring';
 import { authoringOwner } from '../api/authoring';
 import { session } from '../state/session';
-import { consoleActions, contentActions, contentSelectionKey, getState, previewContentChoices, resourceActions, selectionActions,
+import { canUsePlayerView, consoleActions, contentActions, contentSelectionKey, getState, previewContentChoices, resourceActions, selectionActions,
   useWorkbench, type Selection, type SelectionKind } from '../state/store';
 import { activePanelType, openPanel } from './layout';
 import { isPanelType } from './panelTypes';
@@ -39,8 +39,8 @@ export function applyPanelAddress() {
   const panel = initial.get('panel');
   if (!panel || !isPanelType(panel)) return;
   if (panel === 'player') {
-    const { hostAvailable, host } = getState();
-    if (hostAvailable !== null && !host?.player.available) return;
+    const state = getState();
+    if (state.hostAvailable !== null && !canUsePlayerView(state)) return;
   }
   openPanel(panel);
   setAddressPanel(panel);
@@ -57,7 +57,7 @@ export function applyStateAddress() {
   }
   const run = initial.get('run');
   const documentPath = initial.get('document');
-  if (run && state.host?.player.available) {
+  if (run && canUsePlayerView(state)) {
     const frame = Number(initial.get('frame') ?? '0');
     session.selectRun(run, Number.isSafeInteger(frame) && frame >= 0 ? frame : 0);
     selectionActions.select(parseSelection(initial.get('select')));

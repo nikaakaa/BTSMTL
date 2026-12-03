@@ -7,7 +7,7 @@ import { Button, TipProvider } from '../ui/controls';
 import { playerService } from '../state/player';
 import { quickPreview } from '../state/quickPreview';
 import { session } from '../state/session';
-import { connectionActions, getState, useWorkbench } from '../state/store';
+import { canUsePlayerView, connectionActions, getState, isQuickPreviewActive, useWorkbench } from '../state/store';
 import './dockview.css';
 import { AuthoringExit } from './AuthoringExit';
 import { GroupActions, Watermark } from './GroupActions';
@@ -28,8 +28,8 @@ const theme: DockviewTheme = {
 
 export function Workbench() {
   const hostAvailable = useWorkbench(state => state.hostAvailable);
-  const playerAvailable = useWorkbench(state => state.host?.player.available === true);
-  useEffect(() => { if (hostAvailable !== null) syncPlayerPanels(playerAvailable); }, [hostAvailable, playerAvailable]);
+  const playerView = useWorkbench(canUsePlayerView);
+  useEffect(() => { if (hostAvailable !== null) syncPlayerPanels(playerView); }, [hostAvailable, playerView]);
   useEffect(() => bindShortcuts(window), []);
   return (
     <TipProvider>
@@ -64,7 +64,7 @@ function DesktopHostStatus() {
         setNotice(null);
         playerService.hostRestarted();
         void session.connect().then(() => {
-          if (getState().previewMode === 'quick') void quickPreview.readSource();
+          if (isQuickPreviewActive(getState())) void quickPreview.readSource();
         });
       } else if (state === 'reconnecting' || state === 'failed') {
         connectionActions.setConnected(false, message);

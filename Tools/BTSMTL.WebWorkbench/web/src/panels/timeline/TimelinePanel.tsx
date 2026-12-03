@@ -25,7 +25,7 @@ import {
   clipCurves, clipMoveIssue, clipReferenceSource, clipSnapSource, clipTemplatesFor, copyTimelineClip, markersTaken, pasteTimelineClip,
   trackHasCurves, trackOverlap, useClipPasteIssue, useReferenceCurves,
 } from '../../state/authoringTimeline';
-import { consoleActions, getState, inputRootKey, isRealArchive, runActions, selectedScene, selectionActions, useWorkbench } from '../../state/store';
+import { consoleActions, getState, inputRootKey, isQuickPreviewActive, isRealArchive, runActions, selectedScene, selectionActions, useWorkbench } from '../../state/store';
 import {
   clipMix, clipSelectId, clipUnions, documentSegments, inputClipSelectId, overlapIssue, inputTrackSelectId, timelineLength, segmentRows, segmentTitle, selectedInputRoot,
   timelineObservationNotice, trackColors, inputTimelineName, type ClipInstance, type GroupRow, type TimelineSegment, type Span, type TrackKind, type TrackRow,
@@ -67,9 +67,10 @@ import styles from './timeline.module.css';
 
 // 轨道头宽度，约占窗口三分之一，面板窄时收窄让出时间区；CSS 经 --sidebar 读取。
 export function TimelinePanel() {
-  const quick = useWorkbench(state => state.previewMode === 'quick');
+  const quick = useWorkbench(isQuickPreviewActive);
+  const hasRun = useWorkbench(state => state.runId !== null);
   const projectTools = useAuthoring(state => state.workspaceFeatures?.projectTools === true);
-  return <div className={styles.window}>{quick ? <QuickBar /> : projectTools && <RunBar />}<DocumentTimeline /></div>;
+  return <div className={styles.window}>{quick ? <QuickBar /> : (hasRun || projectTools) && <RunBar />}<DocumentTimeline /></div>;
 }
 
 // 快档所选输入方案的输入 Timeline；路线、输入轨与按全局时间排开的各次播放都画在它的视图里。
@@ -78,10 +79,10 @@ export function TimelinePanel() {
 function useQuickInputTimeline() {
   const last = useRef<string | null>(null);
   const own = useInputSchemes().find(scheme => scheme.owner !== '')?.documentId ?? null;
-  const quick = useWorkbench(state => state.previewMode === 'quick');
+  const quick = useWorkbench(isQuickPreviewActive);
   const value = useWorkbench(state => {
     const description = state.quickPreview.description;
-    if (state.previewMode !== 'quick') return null;
+    if (!isQuickPreviewActive(state)) return null;
     if (description.kind === 'loading' || description.kind === 'stale') return undefined;
     return description.kind === 'ready' ? description.reply.data.root?.inputSchemes
       .find(scheme => quickInputSourceKey(scheme.source) === quickInputSourceKey(state.quickPreview.scheme))?.timelineId ?? null : null;
@@ -89,10 +90,10 @@ function useQuickInputTimeline() {
   if (value !== undefined) last.current = value;
   return (value === undefined ? last.current : value) ?? (quick ? own : null);
 }
-const useQuickRouteEnd = () => useWorkbench(state => state.previewMode === 'quick' && state.quickPreview.route !== null
+const useQuickRouteEnd = () => useWorkbench(state => isQuickPreviewActive(state) && state.quickPreview.route !== null
   ? quickBounds(state.quickPreview.route.plan).last : 0);
 // 回看运行档案时的分道路线（整份档案读完后才有）。
-const useRunLanes = () => useWorkbench(state => state.previewMode !== 'quick' && state.runId !== null ? state.archiveLanes : null);
+const useRunLanes = () => useWorkbench(state => state.runId !== null ? state.archiveLanes : null);
 
 // 文档在顶栏选择；打开后固定看文档里的一个 Timeline（默认第一个），也可切到全部。
 function DocumentTimeline() {
@@ -124,9 +125,9 @@ function TimelineWindow() {
   // 快档与真档默认看路线：输入方案的输入 Timeline；作者档默认看第一个 Timeline。
   const quickInputTimeline = useQuickInputTimeline();
   // 路线来源：快档，或回看某份运行档案；切到新的来源时回到路线视图。
-  const routeKey = useWorkbench(state => state.previewMode === 'quick' ? 'quick' : state.runId !== null ? `run:${state.runId}` : null);
+  const routeKey = useWorkbench(state => isQuickPreviewActive(state) ? 'quick' : state.runId !== null ? `run:${state.runId}` : null);
   const routeTimeline = routeKey === 'quick' ? quickInputTimeline : routeKey !== null ? schemes[0]?.documentId ?? null : null;
-  const hasQuickRoute = useWorkbench(state => state.previewMode === 'quick' && state.quickPreview.route !== null);
+  const hasQuickRoute = useWorkbench(state => isQuickPreviewActive(state) && state.quickPreview.route !== null);
   const runLanes = useRunLanes();
   const routeView = (hasQuickRoute || runLanes !== null) && (params.focus === routeTimelines || params.focus === null &&
     !authorTimelines.some(timeline => timeline.documentId === routeTimeline));
@@ -250,7 +251,7 @@ function ClipEditing({ elements, rows, offsets, scroller, step, mover }: {
   const clipGrid = useContext(ClipGridContext);
   const session = useRef<DragSession | null>(null);
   const resizeRetimed = useRef<string | null>(null);
-  const quickMode = useWorkbench(state => state.previewMode === 'quick');
+  const quickMode = useWorkbench(isQuickPreviewActive);
   const quickInputTimeline = useQuickInputTimeline();
   // 像素位移换成秒数：可见范围除以时间区宽度。
   const pixelsToValue = (pixels: number) => {
@@ -557,7 +558,7 @@ function TimelineBody({ elements, params, setParams, focusId, routeView, bounds,
   const projectTools = useAuthoring(state => state.workspaceFeatures?.projectTools === true);
   const binding = useDocumentObservationBinding();
   const timelineBinding = useTimelineObservationBinding(binding.dirty);
-  const quickMode = useWorkbench(state => state.previewMode === 'quick');
+  const quickMode = useWorkbench(isQuickPreviewActive);
   const realArchive = useWorkbench(isRealArchive);
   const runId = useWorkbench(state => state.runId);
   const trace = useWorkbench(useShallow(routeObservation));
@@ -568,7 +569,7 @@ function TimelineBody({ elements, params, setParams, focusId, routeView, bounds,
   const { setTimelineRef, getValueFromScreenX, sidebarWidth } = useTimelineContext();
   const { inputTimeline, inputRoot, graphs, curves, selectedCurves } = useWorkbench(useShallow(state => ({
     inputTimeline: state.inputTimeline, inputRoot: state.inputRoot, graphs: state.graphs,
-    curves: state.previewMode === 'quick' ? null : state.archiveCurves, selectedCurves: state.selectedCurves,
+    curves: isQuickPreviewActive(state) ? null : state.archiveCurves, selectedCurves: state.selectedCurves,
   })));
   // 作者模式下未保存的片段时间叠加到运行的作者 Timeline 上。
   const edited = useAuthoring(state => authoringDocument(state).edited);
@@ -578,7 +579,7 @@ function TimelineBody({ elements, params, setParams, focusId, routeView, bounds,
   const selectedClip = useWorkbench(state => state.selection?.kind === 'clip' ? state.selection.id : null);
   const references = useReferenceCurves();
   // 快档保留上一份路线直到新路线采用：过期时照常显示与定位，状态栏注明过期。
-  const quickPlan = useWorkbench(state => state.previewMode === 'quick' ? state.quickPreview.route?.plan ?? null : null);
+  const quickPlan = useWorkbench(state => isQuickPreviewActive(state) ? state.quickPreview.route?.plan ?? null : null);
   const quickInputTimeline = useQuickInputTimeline();
   const quickRouteEnd = useQuickRouteEnd();
   const runLanes = useRunLanes();
@@ -630,7 +631,7 @@ function TimelineBody({ elements, params, setParams, focusId, routeView, bounds,
   const routeInput = routeView ? segments.find(segment => segment.documentId === (quickMode ? quickInputTimeline : schemes[0]?.documentId)) ?? null : null;
   const inputScheme = schemes.find(scheme => scheme.documentId === (routeInput ?? focused)?.documentId);
   const inputObservation = useInputObservation(inputScheme?.documentId ?? null);
-  const quickActor = useWorkbench(state => state.previewMode === 'quick' && state.quickPreview.description.kind === 'ready'
+  const quickActor = useWorkbench(state => isQuickPreviewActive(state) && state.quickPreview.description.kind === 'ready'
     ? state.quickPreview.description.reply.data?.actorId ?? null : null);
   // 方案未绑定角色时按实际执行的角色。
   const inputActor = inputScheme === undefined ? null : inputScheme.actorId

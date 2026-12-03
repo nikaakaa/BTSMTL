@@ -1,6 +1,6 @@
 import { useShallow } from 'zustand/react/shallow';
 import { runLabel, runReceiptDetails, session, stageNames } from '../../state/session';
-import { consoleActions, contentActions, useWorkbench } from '../../state/store';
+import { consoleActions, useWorkbench } from '../../state/store';
 import { openPanel } from '../../shell/layout';
 import { PanelBar } from '../../ui/blocks';
 import { ErrorLine } from '../../ui/ErrorLine';
@@ -23,7 +23,7 @@ export function RunBar() {
     : job === null ? `所选运行 · ${stageNames.queued}` : runLabel(job);
   return <section className={styles.bar} aria-label="运行">
     <PanelBar wrap>
-      <strong>{mode?.displayName ?? '预览'}</strong>
+      <strong>{runId === null ? mode?.displayName ?? '预览' : '运行回看'}</strong>
       <span role="status" className={styles.status}>{status}</span>
       <span className={styles.grow} />
       {job?.stage === 'completed' && <Button variant="ghost" onClick={() => {
@@ -35,7 +35,7 @@ export function RunBar() {
       <Button disabled={startBlocked !== null} tip={startBlocked ?? '按当前场景和输入方案运行一次并录制'}
         onClick={() => void session.startNewRun()}>新建运行</Button>
       {quick !== null && <Button variant="ghost" disabled={!quick.available} tip={quick.reason}
-        onClick={() => contentActions.selectPreviewMode(quick.id)}>改用{quick.displayName}</Button>}
+        onClick={() => session.selectPreviewMode(quick.id)}>改用{quick.displayName}</Button>}
     </PanelBar>
     {failure !== null && <ErrorLine text={failure.reason} entryId={failure.entryId} />}
     <QuickRouteComparison />

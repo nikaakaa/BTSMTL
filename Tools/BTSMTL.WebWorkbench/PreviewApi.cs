@@ -13,8 +13,11 @@ public static class PreviewApi
         app.MapGet("/api/preview/host", () => new { Available = false, Description = (PreviewHostDescription?)null });
 
     public static void MapPreviewApi<TSourceCatalog, TInputCatalog>(this WebApplication app,
-        IPreviewHost<TSourceCatalog, TInputCatalog> host, PlayerServices? players = null)
+        IPreviewHost<TSourceCatalog, TInputCatalog> host, PlayerServices? players = null, IPreviewArchive? archive = null)
     {
+        IPreviewArchive? registeredArchive = players == null ? null : archive;
+        if (registeredArchive != null)
+            app.MapPreviewArchiveApi(registeredArchive);
         RouteGroupBuilder routes = app.MapGroup("/api/preview");
         routes.MapGet("/host", async (CancellationToken cancellation) =>
         {
@@ -23,6 +26,7 @@ public static class PreviewApi
             return new { Available = true, Description = description with
             {
                 Player = new(reason == null, reason),
+                ArchiveAvailable = registeredArchive != null,
                 Modes = reason == null ? description.Modes : description.Modes.Select(mode => mode.CreatesRun && mode.Available
                     ? mode with { Available = false, Reason = reason } : mode).ToArray()
             } };

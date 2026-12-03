@@ -1,5 +1,5 @@
 import { authoringActions, useAuthoring } from '../state/authoring';
-import { getState } from '../state/store';
+import { getState, isQuickPreviewActive } from '../state/store';
 import { transport } from '../state/transport';
 import { quickBounds, quickPlan, quickPreview } from '../state/quickPreview';
 
@@ -30,7 +30,7 @@ function onKeyDown(event: KeyboardEvent, view: Window) {
     return;
   }
   if (getState().capturing || editable(event.target)) return;
-  if (getState().previewMode === 'quick') {
+  if (isQuickPreviewActive(getState())) {
     if (event.key === ' ') { quickPreview.toggle(); event.preventDefault(); return; }
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       quickPreview.step(event.key === 'ArrowLeft' ? -1 : 1);

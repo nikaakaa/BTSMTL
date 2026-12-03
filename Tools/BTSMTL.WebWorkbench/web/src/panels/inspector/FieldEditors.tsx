@@ -24,7 +24,8 @@ import { projectActions } from '../../state/project';
 import { graphRoleLabel } from '../../state/projectContents';
 import { quickPreview } from '../../state/quickPreview';
 import { JsonFloat, cloneJson, fpRaw, fpSeconds, getIn, numberOf, parseSkillJson, setIn, sortedObject, stringifySkillJson, type JsonObject, type JsonValue } from '../../state/skillJson';
-import { consoleActions, contentActions, selectedScene, useWorkbench } from '../../state/store';
+import { session } from '../../state/session';
+import { consoleActions, selectedScene, useWorkbench } from '../../state/store';
 import { Facts, Fold } from '../../ui/blocks';
 import { Button, Checkbox, FieldLabel, NumberInput, ObjectField, Select, TextInput, Tip } from '../../ui/controls';
 import { AddIcon, CloseIcon, MoveIcon } from '../../ui/icons';
@@ -961,7 +962,7 @@ function PreviewConditionPicker({ id, label, value, configuration, onChoose }: {
   return <div>
     <ReferencePicker id={id} label={label} value={value} configuration={configuration} catalog={catalog} onChoose={onChoose} />
     {root === null && <Button variant="ghost" disabled={mode?.available !== true || description.kind === 'loading'} onClick={() => {
-      contentActions.selectPreviewMode('quick');
+      session.selectPreviewMode('quick');
       openPanel('timeline');
       void quickPreview.readSource();
     }}>读取快预览条件</Button>}

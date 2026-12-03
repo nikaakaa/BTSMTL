@@ -271,8 +271,11 @@ export const useWorkbench = create<WorkbenchState>()(() => ({
 }));
 
 export const getState = useWorkbench.getState;
-export const isRealArchive = (state: Pick<WorkbenchState, 'previewMode' | 'sealed' | 'summary'>) =>
-  state.previewMode !== 'quick' && state.sealed && state.summary?.adoptedMode === 'real';
+export const canUsePlayerView = (state: WorkbenchState) =>
+  state.host?.player.available === true || state.host?.archiveAvailable === true;
+export const isQuickPreviewActive = (state: WorkbenchState) => state.runId === null && state.previewMode === 'quick';
+export const isRealArchive = (state: Pick<WorkbenchState, 'sealed' | 'summary'>) =>
+  state.sealed && state.summary?.adoptedMode === 'real';
 const set = useWorkbench.setState;
 
 // ── 请求代次：切换运行或场景时递增，旧结果丢弃 ──

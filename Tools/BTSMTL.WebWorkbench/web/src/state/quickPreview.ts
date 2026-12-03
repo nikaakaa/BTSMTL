@@ -10,7 +10,7 @@ import { shareSurface, sharedSurfaceAvailable } from '../shell/sharedSurface';
 import { authoringOwner, authoringRootFiles, authoringTargetKey, type AuthoringEditingView } from '../api/authoring';
 import { authoringActions, currentDocument, useAuthoring, type ClipTimeRaw } from './authoring';
 import { graphEntriesOf } from './graphDocument';
-import { consoleActions, getState, selectedScene, useWorkbench } from './store';
+import { consoleActions, getState, isQuickPreviewActive, selectedScene, useWorkbench } from './store';
 
 type Description = { kind: 'idle' } | { kind: 'loading' } | { kind: 'stale'; reason: string }
   | { kind: 'ready'; target: PreviewQuickTarget; reply: PreviewQuickDescriptionReply & { data: PreviewQuickDescription } }
@@ -252,7 +252,7 @@ function matchesEditingView(request: AuthoringEditingView, current: AuthoringEdi
 
 function sourceUnavailableReason(): string | null {
   const workbench = getState();
-  if (workbench.previewMode !== 'quick') return '先选择快预览档位';
+  if (!isQuickPreviewActive(workbench)) return '先选择快预览档位';
   const mode = workbench.host?.modes.find(item => item.id === 'quick');
   if (!mode?.available) return mode?.reason ?? '宿主尚未声明快预览能力';
   const source = selectedSource(workbench);
@@ -261,7 +261,7 @@ function sourceUnavailableReason(): string | null {
 
 function selectedRequest(request: PreviewQuickRequest): boolean {
   const state = current();
-  if (getState().previewMode !== 'quick' || state.description.kind !== 'ready') return false;
+  if (!isQuickPreviewActive(getState()) || state.description.kind !== 'ready') return false;
   if ((state.job.kind === 'starting-cancelled' || state.job.kind === 'cancelling' || state.job.kind === 'cancel-failed') && state.job.request === request) return false;
   const description = state.description.reply.data;
   const source = description.source;
@@ -526,7 +526,7 @@ export function quickRouteStale() {
 
 export function quickPlanStale() {
   const state = current();
-  return state.route !== null && (quickRouteStale() || getState().previewMode !== 'quick' ||
+  return state.route !== null && (quickRouteStale() || !isQuickPreviewActive(getState()) ||
     state.job.kind === 'idle' || state.job.request !== state.route.request);
 }
 
@@ -561,7 +561,7 @@ function advancePlayback(now: number) {
 function preparation(supersede = false) {
   const workbench = getState();
   const mode = workbench.host?.modes.find(item => item.id === 'quick');
-  if (workbench.previewMode !== 'quick') return { kind: 'unavailable', reason: '先选择快预览档位' } as const;
+  if (!isQuickPreviewActive(workbench)) return { kind: 'unavailable', reason: '先选择快预览档位' } as const;
   if (!mode?.available) return { kind: 'unavailable', reason: mode?.reason ?? '宿主尚未声明快预览能力' } as const;
   const state = workbench.quickPreview;
   if (state.description.kind !== 'ready') return { kind: 'unavailable', reason: state.description.kind === 'failed' || state.description.kind === 'stale'
@@ -771,15 +771,17 @@ useWorkbench.subscribe((state, previous) => {
   else if (state.quickPreview.accepted !== previous.quickPreview.accepted || state.quickPreview.seconds !== previous.quickPreview.seconds ||
     state.quickPreview.playback !== previous.quickPreview.playback) requestPicture();
   const contentChanged = selectionKey(state) !== selectionKey(previous);
-  if (state.previewMode !== previous.previewMode || contentChanged) {
+  const active = isQuickPreviewActive(state);
+  const activeChanged = active !== isQuickPreviewActive(previous);
+  if (activeChanged || contentChanged) {
     if (state.quickPreview.target !== null) {
       if (contentChanged) quickPreview.clearTarget('场景来源已变化，请重新读取');
-      else if (state.previewMode === 'quick') quickPreview.invalidate('预览档位已变化，请重新读取');
+      else if (active) quickPreview.invalidate('预览档位已变化，请重新读取');
       else invalidateJob();
     }
   }
   const quick = state.quickPreview, before = previous.quickPreview;
-  if (state.previewMode === 'quick' && (state.previewMode !== previous.previewMode || contentChanged || state.host !== previous.host ||
+  if (active && (activeChanged || contentChanged || state.host !== previous.host ||
     quick.description !== before.description || quick.job !== before.job || quick.scheme !== before.scheme || quick.target !== before.target))
     scheduleFollow();
 });
@@ -821,7 +823,7 @@ useAuthoring.subscribe((authoring, previous) => {
   if (followPending && followActiveDocument()) return;
   const state = current();
   const chosen = state.target?.root?.authoring;
-  if (getState().previewMode === 'quick' && chosen?.entry.kind === 'graphEntry' &&
+  if (isQuickPreviewActive(getState()) && chosen?.entry.kind === 'graphEntry' &&
     authoring.documents[chosen.documentPath]?.version !== previous.documents[chosen.documentPath]?.version) {
     const next = currentGraphEntry(chosen);
     if (next !== chosen) {

@@ -1,7 +1,7 @@
 import type { IDockviewHeaderActionsProps, IWatermarkPanelProps } from 'dockview-react';
 import { useEffect, useState } from 'react';
 import { useAuthoring } from '../state/authoring';
-import { useWorkbench } from '../state/store';
+import { canUsePlayerView, useWorkbench } from '../state/store';
 import { Button, MenuButton, type MenuEntry } from '../ui/controls';
 import { OptionsIcon, PopoutIcon } from '../ui/icons';
 import { PortalContainerProvider } from '../ui/portal';
@@ -10,9 +10,9 @@ import { panelInfo, panelTypes } from './panelTypes';
 import styles from './shell.module.css';
 
 export function usePanelMenu(): MenuEntry[] {
-  const playerAvailable = useWorkbench(state => state.host?.player.available === true);
+  const playerView = useWorkbench(canUsePlayerView);
   const projectTools = useAuthoring(state => state.workspaceFeatures?.projectTools === true);
-  const available = panelTypes.filter(type => (type !== 'player' || playerAvailable) && (type !== 'export' || projectTools));
+  const available = panelTypes.filter(type => (type !== 'player' || playerView) && (type !== 'export' || projectTools));
   return [
     { kind: 'label', label: '打开面板' },
     ...available.map(type => ({ label: panelInfo[type].title, onSelect: () => openPanel(type) })),
