@@ -2,7 +2,7 @@ import type { ProjectItem, AuthoringGraphRelation } from '../api/authoring';
 import { savedAuthoringFile, timelineOf, type AuthoringState } from './authoring';
 import { getIn, type JsonObject } from './skillJson';
 import { findNode, nodeId, nodeLabel, nodesOf } from './graphDocument';
-import { inputTimelineName } from './timelineModel';
+import { clipRangeLabel, inputTimelineName, markerTimeLabel } from './timelineModel';
 
 export type ContentTarget = { kind: 'item'; item: ProjectItem }
   | { kind: 'node'; owner: string; ownerName: string; graphId: string; nodeId: string }
@@ -138,7 +138,7 @@ function buildProjectContents(documents: AuthoringState['documents']) {
           label: `${item.ownerName} / ${item.name} / ${track.displayName} / ${clip.displayName ?? clip.contract} ${index + 1}`,
           target: { kind: 'clip', owner: item.owner, ownerName: item.ownerName, timelineId: item.identity, id: clip.id } });
       for (const marker of track.markers) addUse(marker.graphId, { key: JSON.stringify([item.owner, item.identity, marker.id]),
-        label: `${item.ownerName} / ${item.name} / ${track.displayName} / 标记 ${marker.seconds.toFixed(3)} 秒`,
+        label: `${item.ownerName} / ${item.name} / ${track.displayName} / ${markerTimeLabel(marker.seconds)}`,
         target: { kind: 'clip', owner: item.owner, ownerName: item.ownerName, timelineId: item.identity, id: marker.id } });
     }
   }
@@ -179,12 +179,12 @@ function buildProjectContents(documents: AuthoringState['documents']) {
         target: { kind: 'track', owner: item.owner, ownerName: item.ownerName, timelineId: item.identity, id: track.id }, children: [], referrers: [] };
       for (const [index, clip] of track.clips.entries()) {
         const key = JSON.stringify([item.owner, item.identity, clip.id]);
-        trackNode.children.push({ key, label: clip.displayName ?? `${clip.contract} ${index + 1}`, description: `${clip.startSeconds.toFixed(3)}–${clip.endSeconds.toFixed(3)} 秒`,
+        trackNode.children.push({ key, label: clip.displayName ?? `${clip.contract} ${index + 1}`, description: clipRangeLabel(clip),
           target: { kind: 'clip', owner: item.owner, ownerName: item.ownerName, timelineId: item.identity, id: clip.id }, children: childItems(key), referrers: [] });
       }
       for (const marker of track.markers) {
         const key = JSON.stringify([item.owner, item.identity, marker.id]);
-        trackNode.children.push({ key, label: `标记 ${marker.seconds.toFixed(3)} 秒`, description: '标记',
+        trackNode.children.push({ key, label: markerTimeLabel(marker.seconds), description: '标记',
           target: { kind: 'clip', owner: item.owner, ownerName: item.ownerName, timelineId: item.identity, id: marker.id }, children: childItems(key), referrers: [] });
       }
       node.children.push(trackNode);

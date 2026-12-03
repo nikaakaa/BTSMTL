@@ -113,7 +113,7 @@ export function ReferencePicker({ id, label, value, configuration, catalog, onCh
             <Popover.Popup className={styles.popup} aria-label={`选择${label}`}>
               <div className={styles.head}><strong>选择 {label}</strong>{hint && <span>{hint}</span>}</div>
               {catalog.kind === 'unavailable' ? <div className={styles.note}>{catalog.reason}</div> : <>
-                <TextInput autoFocus aria-label={`搜索${label}`} placeholder="搜索名称或路径" value={search}
+                <TextInput autoFocus aria-label={`搜索${label}`} placeholder="搜索名称、路径或说明" value={search}
                   onChange={event => setSearch(event.currentTarget.value)} />
                 {items.length === 0 ? <div className={styles.note}>{catalog.items.length === 0 ? '没有可选的内容' : '没有匹配的结果'}</div>
                   : <VirtualList className={styles.list} count={items.length} rowHeight={40} role="listbox" label={label}
@@ -125,7 +125,7 @@ export function ReferencePicker({ id, label, value, configuration, catalog, onCh
                         onDragStart={event => writeReferenceDrag(event.dataTransfer, catalog.referenceKind, item)}
                         onClick={() => choose(item)}>
                         <strong>{item.name}</strong>
-                        {item.conflict ? <small className={styles.issue}>{item.conflict}</small> : <small><bdi>{path}</bdi></small>}
+                        {item.conflict ? <small className={styles.issue}>{item.conflict}</small> : <small><bdi title={path}>{path}</bdi></small>}
                       </button>;
                     }} />}
                 <div className={styles.count}>{query === '' ? `共 ${ordered.length} 项` : `找到 ${items.length} 项，共 ${ordered.length} 项`}</div>

@@ -5,7 +5,7 @@ import { adapterCatalogCache, useAdapterCatalog } from '../../state/adapterCatal
 import { catalogEntryKey, projectCatalogItems } from '../../state/projectTree';
 import { CatalogDetails } from '../project/CatalogDetails';
 import { AnimationPreview } from '../project/AnimationPreview';
-import type { Availability, ExecutionCall, Field, Frame, GraphDefinition, HostRecord, RouteFrame } from '../../api/types';
+import type { AuthorTimeline, Availability, ExecutionCall, Field, Frame, GraphDefinition, HostRecord, RouteFrame } from '../../api/types';
 import { usePanelParams } from '../../shell/panel';
 import {
   findGraphNode, graphKey, graphLeafName, graphName, graphRecords, isNodeOccurrence, navigationTrail,
@@ -23,7 +23,7 @@ import { useAnimationLibrary } from '../../state/resources';
 import type { JsonObject } from '../../state/skillJson';
 import { consoleActions, contentSelectionKey, previewContentChoices, selectionActions, useWorkbench, type Selection, type SelectionSlice } from '../../state/store';
 import { SceneDetails } from './SceneInspector';
-import { clipGraph, clipKind, findTimelineClip, findTimelineMarker, findTimelineTrack, timelineObservationNotice, trackKind } from '../../state/timelineModel';
+import { clipGraph, clipKind, clipRangeLabel, findTimelineClip, findTimelineMarker, findTimelineTrack, markerTimeLabel, timelineObservationNotice, trackKind } from '../../state/timelineModel';
 import { transport } from '../../state/transport';
 import { useInputObservation } from '../../state/inputModel';
 import { Empty, Fold, IdentityFold } from '../../ui/blocks';
@@ -479,7 +479,7 @@ function ClipInspector({ id, call, missing }: { id: string; call: Selection['cal
     return [...result.values()];
   }, [found, routeFrames, binding, timelineBinding, frameSource, call]);
   const marker = useMemo(() => found ? null : findTimelineMarker(timelines, id), [found, timelines, id]);
-  if (!found) return marker ? <MarkerInspector found={marker} editable={editable} /> : missing;
+  if (!found) return marker ? <MarkerInspector found={marker} timelines={timelines} editable={editable} /> : missing;
   const { timeline, track, clip } = found;
   const input = schemes.some(scheme => scheme.documentId === timeline.documentId);
   const graph = clipGraph(graphs, clip.graphId);
@@ -489,7 +489,7 @@ function ClipInspector({ id, call, missing }: { id: string; call: Selection['cal
     ?? (observation.kind === 'unavailable' ? observation.reason : null);
   const graphRow = input || !clip.graphId && clip.contract !== 'tree.clip' ? null : <TimelineGraphReference label="节点图"
     fieldId={`timeline/${timeline.documentId}/clip/${clip.id}/graph`}
-    id={clip.graphId} graph={graph} role="TimelineBody" onChoose={editable ? choice =>
+    id={clip.graphId} graph={graph} role="TimelineBody" timelines={timelines} onChoose={editable ? choice =>
       authoringActions.setClipValues(timeline.documentId, clip.id, [{ keys: ['m_AssetTree'], value: choice.value }]) : undefined}
     caller={route === null || observedCall === null || runId === null ? null : { runId, call: observedCall }} />;
   return (
@@ -539,24 +539,47 @@ function ClipInspector({ id, call, missing }: { id: string; call: Selection['cal
 
 const timelineGraphConfiguration: JsonObject = {};
 
-function TimelineGraphReference({ fieldId, label, id, graph, role, onChoose, caller = null }: {
+function TimelineGraphReference({ fieldId, label, id, graph, role, timelines, onChoose, caller = null }: {
   fieldId: string; label: string; id: string | null; graph: GraphDefinition | null; role: 'TimelineBody' | 'TimelineTrigger';
-  onChoose?: (choice: ReferenceChoice) => void; caller?: NonNullable<SelectionSlice['graphRequest']>['caller'];
+  timelines: readonly AuthorTimeline[]; onChoose?: (choice: ReferenceChoice) => void; caller?: NonNullable<SelectionSlice['graphRequest']>['caller'];
 }) {
   const { document } = useCurrentDocument(id === null ? null : graphPath(id));
   const options = useAuthoring(useShallow(state => {
     const current = authoringDocument(state);
     return (current.documentGraphs ?? []).filter(item => item.owner === state.target?.documentPath && item.role === role);
   }));
-  const catalog = useMemo<ReferenceCatalog>(() => ({
-    kind: 'ready',
-    referenceKind: 'graph',
-    invalidReason: role === 'TimelineTrigger' ? '请选择当前文档的标记触发图，原值已保留。' : '请选择当前文档的片段内容图，原值已保留。',
-    items: options.map(item => ({
-      ...authoringFileReference({ identity: item.id, owner: item.owner, file: item.file }),
-      name: graphName(item), detail: item.file, conflict: null, associated: [],
-    })),
-  }), [options, role]);
+  const catalog = useMemo<ReferenceCatalog>(() => {
+    const locations = new Map<string, string[]>();
+    const addLocation = (graphId: string, label: string) => {
+      const entries = locations.get(graphId);
+      if (entries) entries.push(label);
+      else locations.set(graphId, [label]);
+    };
+    for (const timeline of timelines) {
+      for (const track of timeline.tracks) {
+        const location = timelines.length > 1 ? `${timeline.displayName} · ${track.displayName}` : track.displayName;
+        if (role === 'TimelineTrigger') {
+          for (const marker of track.markers)
+            addLocation(marker.graphId, `${location} · ${markerTimeLabel(marker.seconds)}`);
+        } else {
+          for (const clip of track.clips) {
+            if (clip.graphId !== null)
+              addLocation(clip.graphId, `${location} · 片段 ${clipRangeLabel(clip)}`);
+          }
+        }
+      }
+    }
+    return {
+      kind: 'ready',
+      referenceKind: 'graph',
+      invalidReason: role === 'TimelineTrigger' ? '请选择当前文档的标记触发图，原值已保留。' : '请选择当前文档的片段内容图，原值已保留。',
+      items: options.map(item => ({
+        ...authoringFileReference({ identity: item.id, owner: item.owner, file: item.file }),
+        name: graphName(item), detail: `${item.file} · ${locations.get(item.id)?.join(' / ') ?? '未被 Timeline 引用'}`,
+        conflict: null, associated: [],
+      })),
+    };
+  }, [options, role, timelines]);
   return <>
     {id !== null && (graph !== null || document !== null)
       ? <Link label={label} text={graph === null ? (document as JsonObject).name as string : graphName(graph)}
@@ -570,7 +593,9 @@ function TimelineGraphReference({ fieldId, label, id, graph, role, onChoose, cal
   </>;
 }
 
-function MarkerInspector({ found, editable }: { found: NonNullable<ReturnType<typeof findTimelineMarker>>; editable: boolean }) {
+function MarkerInspector({ found, timelines, editable }: {
+  found: NonNullable<ReturnType<typeof findTimelineMarker>>; timelines: readonly AuthorTimeline[]; editable: boolean;
+}) {
   const { timeline, track, marker } = found;
   const graph = useWorkbench(state => clipGraph(state.graphs, marker.graphId));
   const input = useInputSchemes().some(scheme => scheme.documentId === timeline.documentId);
@@ -581,7 +606,7 @@ function MarkerInspector({ found, editable }: { found: NonNullable<ReturnType<ty
       <Head icon={<TrackIcon kind={input ? 'in' : trackKind(track)} />} name={`${track.displayName} 标记`} sub={timeline.displayName} />
       <Fold title="标记" defaultOpen>
         {!input && <TimelineGraphReference label="触发图" fieldId={`timeline/${timeline.documentId}/marker/${marker.id}/graph`}
-          id={marker.graphId || null} graph={graph} role="TimelineTrigger"
+          id={marker.graphId || null} graph={graph} role="TimelineTrigger" timelines={timelines}
           onChoose={editable ? choice => authoringActions.setMarkerValue(timeline.documentId, marker.id, 'm_Graph', choice.value) : undefined} />}
         {editable ? (
           <div className={styles.field}>
