@@ -26,7 +26,9 @@
 pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
 ```
 
-脚本用 `npm ci` 安装锁定的网页依赖，检查 TypeScript 并构建网页。随后 .NET 按随包的 `packages.lock.json` 锁定还原并编译。依赖声明与锁文件不一致时，还原会报错并停止启动。全部成功后服务监听本机端口。浏览器打开 [本地工作台](http://127.0.0.1:5367)，终端中按 `Ctrl+C` 停止。`-Port` 指定端口，`-AnimationLibrary` 传入正式网页动画清单。传给 `-Workspace` 和 `-AnimationLibrary` 的相对路径以调用脚本时的 PowerShell 当前目录为准。npm 缓存与 .NET 构建产物位于 `.codex/tmp/web-workbench/`。
+脚本用 `npm ci` 安装锁定的网页依赖，检查 TypeScript 并构建网页。随后 .NET 按随包的 `packages.lock.json` 锁定还原并编译。依赖声明与锁文件不一致时，还原会报错并停止启动。全部成功后服务监听本机端口。浏览器打开 [本地工作台](http://127.0.0.1:5367)，终端中按 `Ctrl+C` 停止。`-Port` 指定端口，`-AnimationLibrary` 传入正式网页动画清单。传给 `-Workspace` 和 `-AnimationLibrary` 的相对路径以调用脚本时的 PowerShell 当前目录为准。
+
+需要同时打开多个工作台时，为每次启动分别传入 `-Workspace` 和不同的 `-Port`。启动过程按次使用 `.codex/tmp/web-workbench/` 下的共享构建目录，每个服务从自己的会话目录加载 Host 和网页。终端关闭时回收该次会话产物。
 
 默认工作区是 [Examples](Examples)。保存会写回这里的 JSON。需要保留原样时，把 `Examples` 复制到自己的目录，再用 `-Workspace <路径>` 打开副本。工作区文档由 `Graphs/<目录>/graph.json`、`Timelines/<目录>/timeline.json` 和 `Variables/<目录>/variables.json` 发现。保存时若提示作者事务尚未完成，处理消息中指出的文件错误后重开文档。工作台会先完成已开始的保存，再读出结果。宿主刷新文档快照时检查该文档的文件清单和文件戳，读取新增或变化的文件，并复用其余文件的文本。
 

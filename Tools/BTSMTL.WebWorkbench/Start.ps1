@@ -8,7 +8,15 @@ $ErrorActionPreference = 'Stop'
 $invocationDirectory = (Get-Location).ProviderPath
 $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $processTemp = Join-Path $repositoryRoot '.codex/tmp/system-temp'
-$buildArtifacts = Join-Path $repositoryRoot '.codex/tmp/web-workbench/build'
+$artifacts = Join-Path $repositoryRoot '.codex/tmp/web-workbench'
+$buildArtifacts = Join-Path $artifacts 'build'
+$sessions = Join-Path $artifacts 'sessions'
+$session = [IO.Directory]::CreateDirectory((Join-Path $sessions ([Guid]::NewGuid().ToString('N')))).FullName
+$webRoot = Join-Path $session 'wwwroot'
+$application = Join-Path $session 'app'
+$buildLocation = if ($IsWindows) { $artifacts.ToUpperInvariant() } else { $artifacts }
+$buildIdentity = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($buildLocation)))
+$buildGate = [Threading.Mutex]::new($false, "BTSMTL.WebWorkbench.Build.$buildIdentity")
 New-Item -ItemType Directory -Force -Path $processTemp | Out-Null
 $previousTemp = $env:TEMP
 $previousTmp = $env:TMP
@@ -16,33 +24,51 @@ $env:TEMP = $processTemp
 $env:TMP = $processTemp
 
 try {
-    # 网页前端：安装依赖、类型检查、构建到 wwwroot；任一步失败即停止，不用旧产物启动宿主。
-    Push-Location (Join-Path $PSScriptRoot 'web')
     try {
-        npm ci --ignore-scripts --no-audit --no-fund --cache (Join-Path $repositoryRoot '.codex/tmp/web-workbench/npm-cache')
-        if ($LASTEXITCODE -ne 0) { throw '网页依赖安装失败，服务未启动。' }
-        npm run build
-        if ($LASTEXITCODE -ne 0) { throw '网页前端构建失败，服务未启动。' }
-    } finally {
-        Pop-Location
+        $buildGate.WaitOne() | Out-Null
+    } catch [Threading.AbandonedMutexException] {
+        # 上一次构建被中断，当前启动已取得构建锁。
     }
     try {
-        dotnet build (Join-Path $PSScriptRoot 'StandaloneApp/BTSMTL.WebWorkbench.StandaloneApp.csproj') --configuration Release --disable-build-servers /nr:false /p:UseSharedCompilation=false /p:RestoreLockedMode=true /m:1 /p:UseArtifactsOutput=true "/p:ArtifactsPath=$buildArtifacts"
-        $buildExit = $LASTEXITCODE
+        $previousWebOutput = $env:BTSMTL_WORKBENCH_OUT
+        Push-Location (Join-Path $PSScriptRoot 'web')
+        try {
+            npm ci --ignore-scripts --no-audit --no-fund --cache (Join-Path $artifacts 'npm-cache')
+            if ($LASTEXITCODE -ne 0) { throw '网页依赖安装失败，服务未启动。' }
+            $env:BTSMTL_WORKBENCH_OUT = $webRoot
+            npm run build
+            if ($LASTEXITCODE -ne 0) { throw '网页前端构建失败，服务未启动。' }
+        } finally {
+            $env:BTSMTL_WORKBENCH_OUT = $previousWebOutput
+            Pop-Location
+        }
+        try {
+            dotnet build (Join-Path $PSScriptRoot 'StandaloneApp/BTSMTL.WebWorkbench.StandaloneApp.csproj') --configuration Release --disable-build-servers /nr:false /p:UseSharedCompilation=false /p:RestoreLockedMode=true /m:1 /p:UseArtifactsOutput=true "/p:ArtifactsPath=$buildArtifacts"
+            $buildExit = $LASTEXITCODE
+        } finally {
+            dotnet build-server shutdown
+        }
+        if ($buildExit -ne 0) { throw '网页工作台编译失败，服务未启动。' }
+        $builtApp = Join-Path $buildArtifacts 'bin/BTSMTL.WebWorkbench.StandaloneApp/release'
+        Copy-Item -LiteralPath $builtApp -Destination $application -Recurse
     } finally {
-        dotnet build-server shutdown
+        $buildGate.ReleaseMutex()
     }
-    if ($buildExit -ne 0) {
-        throw '网页工作台编译失败，服务未启动。'
-    }
-    $serviceArguments = @('--urls', "http://127.0.0.1:$Port", '--contentRoot', $PSScriptRoot,
+    $serviceArguments = @('--urls', "http://127.0.0.1:$Port", '--contentRoot', $PSScriptRoot, '--webroot', $webRoot,
         '--Workspace', [IO.Path]::GetFullPath($Workspace, $invocationDirectory))
     if ($AnimationLibrary) { $serviceArguments += @('--AnimationLibrary', [IO.Path]::GetFullPath($AnimationLibrary, $invocationDirectory)) }
-    dotnet (Join-Path $buildArtifacts 'bin/BTSMTL.WebWorkbench.StandaloneApp/release/BTSMTL.WebWorkbench.StandaloneApp.dll') @serviceArguments
+    dotnet (Join-Path $application 'BTSMTL.WebWorkbench.StandaloneApp.dll') @serviceArguments
     if ($LASTEXITCODE -ne 0) {
         throw '网页工作台服务退出，原因见上方日志。'
     }
 } finally {
+    $buildGate.Dispose()
     $env:TEMP = $previousTemp
     $env:TMP = $previousTmp
+    $resolvedSession = Get-Item -LiteralPath $session
+    $resolvedSessions = Get-Item -LiteralPath $sessions
+    if ($resolvedSession.Parent.FullName -ne $resolvedSessions.FullName -or $resolvedSession.Attributes.HasFlag([IO.FileAttributes]::ReparsePoint)) {
+        throw "工作台会话目录不属于启动产物目录，无法清理 $session。"
+    }
+    Remove-Item -LiteralPath $resolvedSession.FullName -Recurse -Force
 }
