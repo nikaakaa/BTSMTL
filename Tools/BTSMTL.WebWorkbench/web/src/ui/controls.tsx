@@ -175,9 +175,11 @@ function MenuEntries({ parts, entries }: { parts: MenuParts; entries: MenuEntry[
           </parts.CheckboxItem>
         );
       default: {
+        const current = entry.kind === 'radio' && entry.checked;
         const item = (
-          <parts.Item key={index} className={styles.item} onClick={entry.onSelect} disabled={entry.disabled}>
-            {entry.kind === 'radio' && entry.checked && <span className={styles.indicator}><CheckIcon /></span>}
+          <parts.Item key={index} className={styles.item} onClick={entry.onSelect} disabled={entry.disabled}
+            aria-current={current || undefined}>
+            {current && <span className={styles.indicator}><CheckIcon /></span>}
             {entry.label}
           </parts.Item>
         );
