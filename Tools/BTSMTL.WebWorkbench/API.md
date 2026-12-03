@@ -293,6 +293,8 @@ HTTP Live 与 WS `status.live` 共用同一完整读取器，均解码 `player.s
 
 作业先原子写入包含请求及受理进程的回执，再进入队列。同一 `requestId` 以原参数提交时读取原回执，参数变化时返回 409。按 `statusPath` 查询 `queued` 和 `running`。完成后的回执保留 `completed`、`failed`、`cancelled`、`rejected` 或 `unavailable`。重开工作台时，若原进程已退出且回执仍在排队或运行，查询显示 `interrupted`。如果旧回执的进程信息缺失或当前 Host 无法核对，显示 `unconfirmed`，保留既有回执与载入结果。两种情况下都可以用新作业身份重录。可回看的帧来自已经封存的档案。
 
+网页在提交前保留完整请求，直到收到受理回执。连接中断后的手动确认和页面重开均提交同一个 `requestId` 与原参数。收到回执后，网页以该作业身份写入回看地址。
+
 新建运行或保存后生成的录制，自动打开时使用 `firstImageFrameIndex` 定位首张已录画面。这个值是从 0 起的归档帧序号。宿主给出 `null` 时，从第一个逻辑帧回看。指定了 URL 中 `frame` 的回看仍定位该实际帧，画面按所选帧读取。
 
 档案下表全部为 GET。范围参数为 `firstFrame,lastFrame,offset?,limit?`；范围使用 Host 的原帧键，不是网页列表索引。网页原样提交十进制文本，由原 Host 绑定到其实际帧范围；不转换为 SDK 帧或另建范围协议。分页 `limit` 默认 128。各通道结构直接使用 playerRecords 中对应读取器；不得假设所有结果都有同一分页外壳。

@@ -5,7 +5,7 @@ import { clockPosition, type PlayerJobReceipt } from '../api/playerRecords';
 import { workspaceDocumentsApi } from '../api/workspaceDocuments';
 import { documentLabel, projectActions } from '../state/project';
 import { authoringActions, authoringDependencyRevisions, authoringDocument, documentDeleted, scopeDocument, useAuthoring, watchAuthoringChanges } from '../state/authoring';
-import { runLabel, runStageName, session } from '../state/session';
+import { runLabel, runStageName, runSubmittingLabel, session } from '../state/session';
 import { canUsePlayerView, consoleActions, contentActions, contentSelectionKey, inputRootKey, isQuickPreviewActive, previewContentChoices, runActions, useWorkbench } from '../state/store';
 import { transport } from '../state/transport';
 import { quickBounds, quickDocumentRevisions, quickPlan, quickPreview } from '../state/quickPreview';
@@ -23,6 +23,7 @@ export function Toolbar() {
   const quick = useWorkbench(isQuickPreviewActive);
   const playerView = useWorkbench(canUsePlayerView);
   const archiveAvailable = useWorkbench(state => state.host?.archiveAvailable === true);
+  const submissionPending = useWorkbench(state => state.runSubmission !== 'idle');
   const projectTools = useAuthoring(state => state.workspaceFeatures?.projectTools === true);
   const menu = usePanelMenu();
   return (
@@ -31,7 +32,7 @@ export function Toolbar() {
         <ContentChoice />
         <DocumentChoice />
         <AuthoringStatus />
-        {(archiveAvailable || !quick && playerView) && <RunMenu recordingOptions={!quick} />}
+        {(archiveAvailable || playerView && (!quick || submissionPending)) && <RunMenu recordingOptions={!quick} />}
       </div>
       <div className={styles.center}>
         {(quick || playerView) && <Transport />}{quick ? <QuickCursor /> : playerView && <FrameField />}
@@ -226,11 +227,13 @@ const shortTime = (job: PlayerJobReceipt) => new Date(job.acceptedAt).toLocaleSt
 
 // 运行：在看的运行、新建运行的输入来源、本次运行的输入方案和新建／取消合成一个菜单。
 function RunMenu({ recordingOptions }: { recordingOptions: boolean }) {
-  const { jobs, runId, receipt, inputSource, replays, localAvailable, roots, inputRoot } = useWorkbench(useShallow(state => ({
+  const { jobs, runId, receipt, inputSource, replays, localAvailable, roots, inputRoot, runSubmission } = useWorkbench(useShallow(state => ({
     jobs: state.archiveJobs, runId: state.runId, receipt: state.receipt, inputSource: state.inputSource,
     replays: state.sources?.replays, localAvailable: state.inputCatalog !== null, roots: state.inputTimeline?.roots, inputRoot: state.inputRoot,
+    runSubmission: state.runSubmission,
   })));
-  const startBlocked = useWorkbench(() => recordingOptions ? session.canStartNewRun() : null);
+  const start = useWorkbench(useShallow(state => recordingOptions || state.runSubmission !== 'idle'
+    ? session.runSubmissionAction(state) : null));
   const current = receipt ?? jobs.find(job => job.jobId === runId);
   const cancellable = runId !== null && (receipt?.stage === 'queued' || receipt?.stage === 'running');
   const inputs: MenuEntry[] = recordingOptions ? [
@@ -256,15 +259,17 @@ function RunMenu({ recordingOptions }: { recordingOptions: boolean }) {
       onSelect: () => runActions.selectInputRoot(inputRootKey(root)),
     })));
   entries.push({ kind: 'separator' });
-  if (recordingOptions)
-    entries.push({ label: '新建运行', onSelect: () => void session.startNewRun(), disabled: !!startBlocked, tip: startBlocked });
+  if (start !== null)
+    entries.push({ label: start.label, onSelect: () => void session.startNewRun(), disabled: start.blocked !== null, tip: start.blocked });
   if (cancellable)
     entries.push({ label: '取消运行', onSelect: () => void session.cancelRun(runId), tip: '请求取消，最终状态以同一作业回执为准' });
   entries.push({ label: '刷新列表', onSelect: () => void session.refresh() });
   return (
     <MenuButton label="运行" variant="ghost" entries={entries} caret>
       <span className={styles.dim}>运行</span>
-      {current ? <span className={styles.runLabel}>{shortTime(current)} · {runStageName(current)}</span> : <span className={styles.dim}>无</span>}
+      {runSubmission !== 'idle' ? <span className={styles.runLabel} role="status">
+        {runSubmission === 'submitting' ? runSubmittingLabel : '受理未确认'}
+      </span> : current ? <span className={styles.runLabel}>{shortTime(current)} · {runStageName(current)}</span> : <span className={styles.dim}>无</span>}
     </MenuButton>
   );
 }

@@ -11,6 +11,7 @@ import { archive, type ArchiveStart } from './archive';
 import { localPlayerInputs } from './inputPlans';
 import {
   canUsePlayerView, connectionActions, consoleActions, contentActions, getState, isCurrent, runActions, selectedPreviewScene, selectedScene, useWorkbench,
+  type RunSubmission, type WorkbenchState,
 } from './store';
 import { transport } from './transport';
 
@@ -18,6 +19,7 @@ const source = 'run';
 const pendingRequestKey = 'btsmtl.preview.pending-player-job';
 const heartbeatMilliseconds = 3000;
 const pollMilliseconds = 500;
+export const runSubmittingLabel = '正在提交录制';
 
 export type ArchivePreviewTarget = Omit<PlayerPreviewTarget, 'channels' | 'content'> & {
   channels: NonNullable<PlayerPreviewTarget['channels']>;
@@ -240,11 +242,16 @@ export const session = {
   },
 
   // “新建运行”按宿主声明的录制档位检查，收到作业后进入对应的回看。
-  canStartNewRun(): string | null {
-    const mode = getState().host?.modes.find(item => item.createsRun);
+  canStartNewRun(state = getState()): string | null {
+    const mode = state.host?.modes.find(item => item.createsRun);
     if (!mode) return '宿主没有可新建运行的档位';
-    const selected = selectedStart(mode.id);
+    const selected = selectedStart(mode.id, state);
     return selected.kind === 'unavailable' ? selected.reason : null;
+  },
+
+  runSubmissionAction(state: WorkbenchState) {
+    if (state.runSubmission === 'unconfirmed') return { label: '确认录制提交', blocked: null };
+    return { label: '新建运行', blocked: state.runSubmission === 'submitting' ? runSubmittingLabel : session.canStartNewRun(state) };
   },
 
   async startNewRun() {
@@ -262,27 +269,37 @@ export const session = {
   },
 
   async startRun(mode?: PlayerPreviewMode) {
-    const pending = sessionStorage.getItem(pendingRequestKey);
-    let receipt: PlayerJobReceipt;
+    if (getState().runSubmission === 'submitting') return;
+    runActions.setSubmission('submitting');
+    let next: RunSubmission = 'idle';
     try {
-      const request = pending === null
-        ? await session.prepareRun({ kind: 'selection', mode })
-        : readPlayerJobRequest(JSON.parse(pending), 'pending-player-job');
-      if (pending === null) sessionStorage.setItem(pendingRequestKey, JSON.stringify(request));
-      receipt = await playerApi.startJob(request);
-    } catch (error) {
-      const entryId = consoleActions.error(source, error);
-      if (entryId !== null) {
-        if (!(error instanceof ApiError && error.status === 0)) sessionStorage.removeItem(pendingRequestKey);
-        session.selectRun(null);
-        const reason = error instanceof Error ? error.message : String(error);
-        runActions.setData(getState().generation, { failure: { reason: `Player 作业未启动 · ${reason}`, entryId } });
+      let receipt: PlayerJobReceipt;
+      try {
+        const pending = sessionStorage.getItem(pendingRequestKey);
+        const request = pending === null
+          ? await session.prepareRun({ kind: 'selection', mode })
+          : readPlayerJobRequest(JSON.parse(pending), 'pending-player-job');
+        if (pending === null) sessionStorage.setItem(pendingRequestKey, JSON.stringify(request));
+        receipt = await playerApi.startJob(request);
+      } catch (error) {
+        const unconfirmed = error instanceof ApiError && error.status === 0 && sessionStorage.getItem(pendingRequestKey) !== null;
+        if (unconfirmed) next = 'unconfirmed';
+        else sessionStorage.removeItem(pendingRequestKey);
+        const entryId = consoleActions.error(source, error);
+        if (entryId !== null) {
+          const generation = unconfirmed ? getState().generation : session.selectRun(null);
+          const reason = error instanceof Error ? error.message : String(error);
+          const result = unconfirmed ? 'Player 作业受理结果未确认' : 'Player 作业未启动';
+          runActions.setData(generation, { failure: { reason: `${result} · ${reason}`, entryId } });
+        }
+        return;
       }
-      return;
+      runActions.setReceipt(session.selectRun(receipt.jobId, 'first-image'), receipt);
+      if (receipt.request.mode !== null) contentActions.selectPreviewMode(receipt.request.mode);
+      sessionStorage.removeItem(pendingRequestKey);
+    } finally {
+      runActions.setSubmission(next);
     }
-    sessionStorage.removeItem(pendingRequestKey);
-    runActions.setReceipt(session.selectRun(receipt.jobId, 'first-image'), receipt);
-    if (receipt.request.mode !== null) contentActions.selectPreviewMode(receipt.request.mode);
   },
 
   async loadInputs(signal?: AbortSignal): Promise<number | null> {

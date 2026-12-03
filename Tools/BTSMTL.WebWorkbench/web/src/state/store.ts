@@ -122,8 +122,11 @@ interface ArchiveImageObservation {
 export type ArchiveImage = { kind: 'frame'; metadata: PlayerFrameImage; image: Blob } & ArchiveImageObservation
   | { kind: 'unavailable'; hostFrame: string; reason: string };
 
+export type RunSubmission = 'idle' | 'submitting' | 'unconfirmed';
+
 export interface RunSlice extends RunData {
   archiveJobs: PlayerJobReceipt[];
+  runSubmission: RunSubmission;
   runId: PlayerJobId | null;
   receipt: PlayerJobReceipt | null;
   summary: PlayerSummary | null;
@@ -254,7 +257,7 @@ export const useWorkbench = create<WorkbenchState>()(() => ({
   quickPreview: { target: null, description: { kind: 'idle' }, scheme: null, job: { kind: 'idle' }, accepted: null, route: null, seconds: 0, playback: null,
     picture: { frame: null, request: { kind: 'idle' } }, outputDirectory: '', documents: [] },
 
-  archiveJobs: [], runId: null, receipt: null, summary: null, sealed: false, reviewing: false,
+  archiveJobs: [], runSubmission: 'idle', runId: null, receipt: null, summary: null, sealed: false, reviewing: false,
   generation: 0, ...emptyRunData,
 
   ...initialCursor,
@@ -370,6 +373,9 @@ export const runActions = {
   },
   setArchiveJobs(archiveJobs: PlayerJobReceipt[]) {
     set({ archiveJobs });
+  },
+  setSubmission(runSubmission: RunSubmission) {
+    set({ runSubmission });
   },
   // 切换运行：递增代次，清空依赖旧运行的状态；cursor 由 transport.reset 归零。
   selectRun(runId: PlayerJobId | null): number {

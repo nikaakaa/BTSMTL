@@ -49,7 +49,8 @@ export function applyPanelAddress() {
 // 宿主连接后恢复运行、帧、选中对象与资源。
 export function applyStateAddress() {
   const state = getState();
-  const mode = state.host?.modes.find(item => item.available && item.id === initial.get('mode'));
+  const restoreRun = state.runId === null && state.runSubmission === 'idle';
+  const mode = restoreRun ? state.host?.modes.find(item => item.available && item.id === initial.get('mode')) : undefined;
   if (mode) contentActions.selectPreviewMode(mode.id);
   if (state.sources && initial.has('content')) {
     const content = previewContentChoices(state.sources).find(item => item.value === initial.get('content'));
@@ -57,7 +58,7 @@ export function applyStateAddress() {
   }
   const run = initial.get('run');
   const documentPath = initial.get('document');
-  if (run && canUsePlayerView(state)) {
+  if (restoreRun && run && canUsePlayerView(state)) {
     const frame = Number(initial.get('frame') ?? '0');
     session.selectRun(run, Number.isSafeInteger(frame) && frame >= 0 ? frame : 0);
     selectionActions.select(parseSelection(initial.get('select')));
@@ -74,7 +75,8 @@ export function applyStateAddress() {
     resourceActions.inspect(resource, Number.isFinite(time) && time >= 0 ? time : 0);
   }
   restored = true;
-  if (rememberAddress) timer ??= setTimeout(write, writeDelay);
+  if (!restoreRun) write();
+  else if (rememberAddress) timer ??= setTimeout(write, writeDelay);
 }
 
 let restored = false;
@@ -107,7 +109,12 @@ function write() {
 
 useWorkbench.subscribe((state, previous) => {
   if (!restored) return;
-  if (state.runId === previous.runId && state.frameIndex === previous.frameIndex && state.selection === previous.selection &&
+  if (state.runId !== previous.runId) {
+    if (timer !== null) clearTimeout(timer);
+    write();
+    return;
+  }
+  if (state.frameIndex === previous.frameIndex && state.selection === previous.selection &&
     state.activePanel === previous.activePanel && state.identity === previous.identity && state.time === previous.time &&
     state.previewMode === previous.previewMode && state.contentSelection === previous.contentSelection) return;
   timer ??= setTimeout(write, writeDelay);
