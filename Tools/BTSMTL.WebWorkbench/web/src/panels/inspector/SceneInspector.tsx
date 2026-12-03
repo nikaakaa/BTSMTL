@@ -11,7 +11,6 @@ import { ErrorLine } from '../../ui/ErrorLine';
 import styles from '../panel.module.css';
 
 // 场景检查器正文：当前所选场景的运行设置（输入来源、输入方案、新建运行）、场景方案与输入声明。
-// 场景由 Project 场景页或顶栏选择，内容选择是唯一来源。
 export function SceneDetails() {
   const kind = useWorkbench(state => state.contentSelection?.kind);
   const startBlocked = useWorkbench(() => session.canStartNewRun());

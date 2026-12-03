@@ -48,6 +48,11 @@ export const projectActions = {
   },
   openGraph,
   openOwner,
+  inspectScene() {
+    const id = contentSelectionKey(getState().contentSelection);
+    selectionActions.select(id === null ? null : { kind: 'scene', id });
+    openPanel('inspector');
+  },
   // 回到页签栈的某一级：打开该级的图并选中进入下一级的节点，页签栈截到这一级。
   returnTo(step: GraphNavigationOrigin, panelId: string | null): Promise<void> {
     const parent = step.trail.at(-1);
@@ -64,8 +69,7 @@ export const projectActions = {
   async openDocument(documentPath: string, action: 'open' | 'inspect' = 'open'): Promise<void> {
     const document = await openOwner({ owner: documentPath, ownerName: documentPath });
     if (document.rootFile === null) {
-      selectionActions.select({ kind: 'scene', id: contentSelectionKey(getState().contentSelection) ?? '' });
-      openPanel('inspector');
+      projectActions.inspectScene();
       return;
     }
     const item = projectContents(useAuthoring.getState().documents).items.find(item => item.owner === documentPath && item.file === document.rootFile);

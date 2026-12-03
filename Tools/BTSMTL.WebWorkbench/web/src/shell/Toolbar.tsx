@@ -45,7 +45,6 @@ export function Toolbar() {
   );
 }
 
-// 当前场景：菜单列各 Unity 场景唯一的一份发布；完整信息在 Project 场景页与检查器。
 function ContentChoice() {
   const projectTools = useAuthoring(state => state.workspaceFeatures?.projectTools === true);
   const { sources, selection } = useWorkbench(useShallow(state => ({ sources: state.sources, selection: state.contentSelection })));
@@ -56,6 +55,8 @@ function ContentChoice() {
   const entries: MenuEntry[] = options.map(option => ({
     kind: 'radio', label: option.label, checked: option.value === key, onSelect: () => contentActions.selectContent(option.selection),
   }));
+  if (current?.selection.kind === 'scene')
+    entries.push({ kind: 'separator' }, { label: '场景设置', onSelect: projectActions.inspectScene });
   return (
     <MenuButton label="场景" variant="ghost" caret entries={entries}>
       {current ? current.label : options.length ? '选择场景' : '宿主尚未提供场景'}

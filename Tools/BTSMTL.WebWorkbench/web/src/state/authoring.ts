@@ -478,7 +478,7 @@ function usePreviewInputActor(schemeScene: string, schemeActor: string) {
     reading: state.inputCatalogReading, failure: state.inputCatalogFailure,
     previewActor: state.quickPreview.description.kind === 'ready' ? state.quickPreview.description.reply.data?.actorId ?? null : null,
   })));
-  if (!scene) return { kind: 'unavailable', reason: '先在顶栏或 Project 场景页选择场景' } as const;
+  if (!scene) return { kind: 'unavailable', reason: '先从顶栏选择场景' } as const;
   if (!catalog || scene.revision !== catalog.revision)
     return { kind: 'unavailable', reason: failure !== null ? '输入声明读取失败，见控制台；可在场景检查器重新读取'
       : reading ? '正在读取场景的输入声明' : '场景的输入声明尚未读取' } as const;
