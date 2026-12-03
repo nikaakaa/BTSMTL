@@ -111,8 +111,14 @@ async function updateRun(jobId: PlayerJobId, generation: number, signal: AbortSi
     if (receipt.stage !== 'completed') {
       const reason = receipt.error ?? stageNames[receipt.stage];
       const entryId = consoleActions.log(receipt.stage === 'failed' ? 'error' : 'warn', source, reason);
-      runActions.setData(generation, { failure: { reason, entryId } });
-      if (manifest === null || manifest.frameCount === 0) return;
+      const hasFrames = manifest !== null && manifest.frameCount > 0;
+      runActions.setData(generation, {
+        failure: { reason, entryId },
+        ...(hasFrames ? {} : { routeAvailability: [{
+          channel: 'frame-source', available: false, complete: false, reason: '本次作业未封存可回看的帧',
+        }] }),
+      });
+      if (!hasFrames) return;
     }
     if (!getState().sealed) await archive.open(receipt.jobId, generation, requestedFrame);
   } catch (error) {

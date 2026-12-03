@@ -1033,7 +1033,8 @@ function TimelineBody({ elements, params, setParams, focusId, routeView, bounds,
     if (clock.kind === 'archive' && timelineNotice !== null) return { kind: 'unavailable', reason: timelineNotice };
     if (quickMode || (clock.kind === 'input' && clock.source !== 'archive')) return { kind: 'unavailable', reason: '当前没有对应的运行观察' };
     const frame = state.frame;
-    if (frame === null || frame.hostFrame !== state.hostFrame) return { kind: 'unavailable', reason: '正在读取当前档案帧的来源时钟' };
+    if (frame === null || frame.hostFrame !== state.hostFrame) return { kind: 'unavailable', reason:
+      state.routeAvailability.find(item => item.channel === 'frame-source' && !item.available)?.reason ?? '正在读取当前档案帧的来源时钟' };
     if (frame.source === null) return { kind: 'unavailable', reason: '此档案帧没有记录来源时钟' };
     if (frame.source.execution.kind === null || frame.source.execution.identity === null)
       return { kind: 'unavailable', reason: '此档案帧没有记录实际执行身份' };
