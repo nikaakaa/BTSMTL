@@ -1,6 +1,6 @@
 import type { PlayerJobId } from '../api/playerRecords';
 import type { SaveOutcome } from '../state/authoring';
-import { stageNames } from '../state/session';
+import { runStageName } from '../state/session';
 import { consoleActions, useWorkbench } from '../state/store';
 import { Button, Tip } from '../ui/controls';
 import { compilationDetails, preparationPhaseDetails } from '../ui/compilationReport';
@@ -98,7 +98,7 @@ function commandDetails(command: PreviewCommand | null): string[] {
 export function SaveResult({ outcome, jobId }: { outcome: SaveOutcome; jobId: PlayerJobId | null }) {
   const jobs = useWorkbench(state => jobId === null ? null : state.archiveJobs);
   const job = jobs?.find(item => item.jobId === jobId);
-  const recording = jobId === null ? null : job === undefined ? '录制已提交' : `录制${stageNames[job.stage]}`;
+  const recording = jobId === null ? null : job === undefined ? '录制已提交' : `录制（${runStageName(job)}）`;
   const recordingWarning = job !== undefined && job.stage !== 'queued' && job.stage !== 'running' && job.stage !== 'completed';
   const warning = recordingWarning || submissionErrors(outcome).length !== 0 ||
     (outcome.compilationState === 'not-required' && (outcome.preview?.stage === 'rejected' || outcome.preview?.stage === 'not-applied')) ||

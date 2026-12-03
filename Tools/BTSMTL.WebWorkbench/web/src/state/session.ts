@@ -31,7 +31,7 @@ export const stageNames: Record<PlayerJobStage, string> = {
   queued: '排队中', running: '运行中', completed: '已封存', failed: '执行失败',
   cancelled: '已取消', rejected: '被拒绝', unavailable: '不可用',
 };
-const runStageName = (job: PlayerJobReceipt) =>
+export const runStageName = (job: PlayerJobReceipt) =>
   job.stage === 'failed' && job.load?.stage === 'rejected' ? 'Player 拒绝采用' : stageNames[job.stage];
 
 export const runLabel = (job: PlayerJobReceipt) =>

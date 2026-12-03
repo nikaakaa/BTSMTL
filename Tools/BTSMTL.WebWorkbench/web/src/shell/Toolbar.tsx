@@ -5,7 +5,7 @@ import { clockPosition, type PlayerJobReceipt } from '../api/playerRecords';
 import { workspaceDocumentsApi } from '../api/workspaceDocuments';
 import { documentLabel, projectActions } from '../state/project';
 import { authoringActions, authoringDependencyRevisions, authoringDocument, documentDeleted, scopeDocument, useAuthoring, watchAuthoringChanges } from '../state/authoring';
-import { runLabel, session, stageNames } from '../state/session';
+import { runLabel, runStageName, session } from '../state/session';
 import { consoleActions, contentActions, contentSelectionKey, inputRootKey, previewContentChoices, runActions, useWorkbench } from '../state/store';
 import { transport } from '../state/transport';
 import { quickBounds, quickDocumentRevisions, quickPlan, quickPreview } from '../state/quickPreview';
@@ -261,7 +261,7 @@ function RunMenu() {
   return (
     <MenuButton label="运行" variant="ghost" entries={entries} caret>
       <span className={styles.dim}>运行</span>
-      {current ? <span className={styles.runLabel}>{shortTime(current)} · {stageNames[current.stage]}</span> : <span className={styles.dim}>无</span>}
+      {current ? <span className={styles.runLabel}>{shortTime(current)} · {runStageName(current)}</span> : <span className={styles.dim}>无</span>}
     </MenuButton>
   );
 }
@@ -282,7 +282,7 @@ function useTransportState() {
     const count = state.summary?.frameCount ?? 0;
     const playing = source ? transport.isPlaying() : false;
     let blocked: string | null = null;
-    if (!source) blocked = state.runId ? (state.receipt ? stageNames[state.receipt.stage] : '读取中') : '选择一个运行';
+    if (!source) blocked = state.runId ? (state.receipt ? runStageName(state.receipt) : '读取中') : '选择一个运行';
     else if (source !== 'player-live' && !count) blocked = '还没有确认帧';
     if (source === 'player-live') return {
       playing, blocked: transport.unavailableReason(playing ? 'pause' : 'play'),
