@@ -74,9 +74,7 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
         {
             case PreviewQuickTimelineEntry entry when document.Kind == AuthoringDocumentKind.Timeline &&
                 entry.TimelineId == document.Identity:
-                timeline = StandaloneTimeline.Read(document);
-                timeline.Init();
-                timeline.BindContentFingerprint(document.FileRevision(document.Kind.RootFile));
+                timeline = ReadPreviewTimeline(document);
                 graphs = ReadGraphs(document, timeline);
                 break;
             case PreviewQuickGraphEntrypoint entry when IsGraphRoot(document) && entry.GraphId == document.Identity:
@@ -152,7 +150,7 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
             throw new NotSupportedException("作者路线预览没有项目对象生成。");
         public JObject RoutePayload(TimelineStaticRoute route) => throw new NotSupportedException("作者路线预览无需发布播放器内容。");
 
-        public TimelineData ReadTimeline(string timelineId) => StandalonePreview.ReadTimeline(document);
+        public TimelineData ReadTimeline(string timelineId) => ReadPreviewTimeline(document);
 
         StandaloneGraphCompiler CreateCompiler() => new(
             sources.ToDictionary(graph => graph.Key, graph => graph.Value.Document, StringComparer.Ordinal),
@@ -185,6 +183,14 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
             return new CompiledContent([content], (_, end, cancellation) =>
                 new(end, new PreviewQuickGraphCompleted(timelineExecution.Value.Sample(end, cancellation))));
         }
+    }
+
+    static TimelineData ReadPreviewTimeline(AuthoringDocumentSnapshot document)
+    {
+        TimelineData timeline = StandaloneTimeline.Read(document);
+        timeline.Init();
+        timeline.BindContentFingerprint(document.FileRevision(document.Kind.RootFile));
+        return timeline;
     }
 
     static GraphSource[] ReadGraphs(AuthoringDocumentSnapshot document, TimelineData timeline) =>
