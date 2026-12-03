@@ -37,7 +37,7 @@ export function RunBar() {
       {quick !== null && <Button variant="ghost" disabled={!quick.available} tip={quick.reason}
         onClick={() => contentActions.selectPreviewMode(quick.id)}>改用{quick.displayName}</Button>}
     </PanelBar>
-    {runId !== null && failure !== null && <ErrorLine text={failure.reason} entryId={failure.entryId} />}
+    {failure !== null && <ErrorLine text={failure.reason} entryId={failure.entryId} />}
     <QuickRouteComparison />
   </section>;
 }

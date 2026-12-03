@@ -267,7 +267,8 @@ export const session = {
       if (entryId !== null) {
         if (!(error instanceof ApiError && error.status === 0)) sessionStorage.removeItem(pendingRequestKey);
         session.selectRun(null);
-        runActions.setData(getState().generation, { failure: { reason: 'Player 作业未启动', entryId } });
+        const reason = error instanceof Error ? error.message : String(error);
+        runActions.setData(getState().generation, { failure: { reason: `Player 作业未启动 · ${reason}`, entryId } });
       }
       return;
     }

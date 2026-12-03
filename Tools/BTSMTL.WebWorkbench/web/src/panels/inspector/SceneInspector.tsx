@@ -14,9 +14,11 @@ import styles from '../panel.module.css';
 export function SceneDetails() {
   const kind = useWorkbench(state => state.contentSelection?.kind);
   const startBlocked = useWorkbench(() => session.canStartNewRun());
+  const failure = useWorkbench(state => state.runId === null ? state.failure : null);
   return <>
     <Fold title="运行" defaultOpen>
       <Button tip={startBlocked} disabled={!!startBlocked} onClick={() => void session.startNewRun()}>新建运行</Button>
+      {failure !== null && <ErrorLine text={failure.reason} entryId={failure.entryId} />}
       {startBlocked && <Empty text={startBlocked} />}
       {kind === 'scene' && <RunSources />}
     </Fold>

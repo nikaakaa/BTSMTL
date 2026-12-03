@@ -162,6 +162,7 @@ function PlayerView() {
   const state = useWorkbench(useShallow(current => ({
     builds: current.playerBuilds, lives: current.lives, liveId: current.liveId, live: current.live, viewerOpen: current.viewerOpen,
     runId: current.runId, archiveImage: current.archiveImage, contentSelection: current.contentSelection,
+    preparationFailure: current.runId === null ? current.failure : null,
     scenePreview: current.scenePreview, sources: current.sources, selection: current.selection,
   })));
   const startBlocked = useWorkbench(() => session.canStartNewRun());
@@ -266,6 +267,7 @@ function PlayerView() {
             }}>载入</Button>}
           <Button disabled={startBlocked !== null} tip={startBlocked ?? '按当前场景和输入方案运行一次并录制'}
             onClick={() => void session.startNewRun()}>新建运行</Button>
+          {state.preparationFailure !== null && <ErrorLine text={state.preparationFailure.reason} entryId={state.preparationFailure.entryId} />}
           {ready && <span className={styles.split}>
             <Button variant="ghost" pressed={orbit} tip="左键拖动旋转 · 右键或 Shift 拖动平移 · 滚轮缩放"
               onClick={() => playerService.camera({ mode: orbit ? 'game' : 'orbit' })}>环绕</Button>
