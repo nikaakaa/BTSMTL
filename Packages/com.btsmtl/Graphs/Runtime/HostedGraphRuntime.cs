@@ -221,7 +221,7 @@ namespace BTSMTL.Graphs
             if (input.HasDiagnostics)
                 Compute(in context, in input, new OrchestrationWorkbenchDiagnostics<TValue>(m_Diagnostics));
             else
-                Compute(in context, in input, default(OrchestrationProductDiagnostics<TValue>));
+                ComputeProduct(in context, in input);
 #if UNITY_EDITOR
             }
             finally
@@ -230,6 +230,33 @@ namespace BTSMTL.Graphs
                     ? OrchestrationWorkloadCallStatus.Computed : OrchestrationWorkloadCallStatus.Failed);
             }
 #endif
+        }
+
+        void ComputeProduct(in TContext context, in OrchestrationFrameInput<TValue> input)
+        {
+            var sharing = m_Status == EvaluationStatus.Prepared && !m_RunStart && m_RuntimePorts == null &&
+                !m_StateTexts.HasRuntimeTexts && !m_CandidateTexts.HasRuntimeTexts
+#if UNITY_EDITOR
+                && m_ActiveWorkload == null
+#endif
+                ? m_Bindings.Execution.SharedResults : null;
+            ulong hash = 0;
+            uint numericMode = 0;
+            if (sharing != null)
+            {
+                hash = sharing.InputHash(input.HostInputs);
+                numericMode = HostedGraphResultSharing<TValue>.ReadNumericMode();
+                if (sharing.TryReuse(hash, numericMode, input.Tick, m_LastInvocation.Sequence, input.InstanceGeneration,
+                    input.HostInputs, StateMemory, CandidateMemory, out m_CurrentOperationIndex))
+                {
+                    m_Status = EvaluationStatus.Succeeded;
+                    return;
+                }
+            }
+            Compute(in context, in input, default(OrchestrationProductDiagnostics<TValue>));
+            if (sharing != null && m_Status == EvaluationStatus.Succeeded)
+                sharing.Store(hash, numericMode, input.Tick, m_LastInvocation.Sequence, input.InstanceGeneration,
+                    input.HostInputs, StateMemory, CandidateMemory, m_CurrentOperationIndex);
         }
 
         void Compute<TDiagnostics>(in TContext context, in OrchestrationFrameInput<TValue> input, TDiagnostics diagnostics)

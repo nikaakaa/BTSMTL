@@ -23,6 +23,8 @@ namespace BTSMTL.Graphs
             internal readonly OrchestrationExecutionScratchLayout ScratchLayout;
             internal readonly int[] RequiredExtensions;
             internal readonly int SourceIdentityId;
+            internal readonly int InputCapacity;
+            internal readonly HostedGraphResultSharing<TValue> SharedResults;
 
             internal PreparedProgram(OrchestrationGraphContent<TValue> content, string contractId)
             {
@@ -58,6 +60,11 @@ namespace BTSMTL.Graphs
                 ScratchLayout = OrchestrationExecutionScratchLayout.Prepare(
                     Program.View, in stateCapacity, 0, tickCapacity.Programs.Span[0].CursorOutputs);
                 RequiredExtensions = OrchestrationExtensionRequirements.Collect(Program, content.Structure.Extensions.Length);
+                foreach (ref readonly var input in Graph.HostInputs.Span)
+                    InputCapacity = Math.Max(InputCapacity, input.InputSlot + 1);
+                if (RequiredExtensions.Length == 0 && typeof(TNumerics) == typeof(Float32GraphNumerics))
+                    SharedResults = HostedGraphResultSharing<TValue>.Prepare(Program, StateLayout, in layout,
+                        Graph.HostInputs.Span, identities.Table, InputCapacity);
             }
         }
 
@@ -157,7 +164,6 @@ namespace BTSMTL.Graphs
             var copies = new List<(int Source, int Destination)>();
             var inputSlotsByHost = new int[contract.Inputs.Count];
             Array.Fill(inputSlotsByHost, -1);
-            int inputCapacity = 0;
             foreach (ref readonly OrchestrationGraphHostInput input in Prepared.HostInputs.Span)
             {
                 string id = frozen.Table.Resolve(input.InputIdentityId);
@@ -174,11 +180,10 @@ namespace BTSMTL.Graphs
                     if (descriptor.ValueKind != GraphHostValueKind.Text)
                         inputSlotsByHost[hostSlot] = input.InputSlot;
                 }
-                inputCapacity = Math.Max(inputCapacity, input.InputSlot + 1);
             }
             m_Inputs = inputs.ToArray();
             m_InputCopies = copies.ToArray();
-            InputCapacity = inputCapacity;
+            InputCapacity = preparedProgram.InputCapacity;
             OperationNodes = new string[Program.OperationCount];
             foreach (OrchestrationGraphSource map in Prepared.Sources.Span)
                 if (map.Source.TargetKind == OrchestrationGraphSourceTargetKind.Operation)
