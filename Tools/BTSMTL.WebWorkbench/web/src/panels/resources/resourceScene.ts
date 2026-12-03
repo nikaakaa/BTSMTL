@@ -54,10 +54,10 @@ export class ResourceScene {
   }
 
   // 片段按清单的动画序号取用；名称不一致说明 glb 与清单不是同版。
-  showClip(clip: AnimationClip) {
-    const animation = this.animations[clip.animationIndex];
+  showClip({ animationIndex, name }: Pick<AnimationClip, 'animationIndex' | 'name'>) {
+    const animation = this.animations[animationIndex];
     if (!this.mixer || !animation) throw new Error('glb 中没有清单所列的动画序号');
-    if (animation.name !== clip.name) throw new Error('glb 动画索引与同版资源清单不匹配');
+    if (animation.name !== name) throw new Error('glb 动画索引与同版资源清单不匹配');
     this.mixer.stopAllAction();
     this.action = this.mixer.clipAction(animation);
     this.action.reset().setLoop(THREE.LoopOnce, 1).play();

@@ -58,9 +58,10 @@ export function AnimationDetails({ library, clip }: { library: AnimationLibrary;
   </div>;
 }
 
-function ResourceCanvas({ library, clip, sceneRef }: {
+function ResourceCanvas({ library: { sha256, sourceSha256 }, clip, sceneRef }: {
   library: AnimationLibrary; clip: AnimationClip; sceneRef: RefObject<ResourceScene | null>;
 }) {
+  const { name, animationIndex, exportedDuration, resource: { identity, contentRevision } } = clip;
   const host = useRef<HTMLDivElement>(null);
   const panelId = usePanelApi().id;
   const panelWindow = usePanelWindow();
@@ -79,7 +80,6 @@ function ResourceCanvas({ library, clip, sceneRef }: {
     setFailure(null);
     sceneRef.current = scene;
 
-    const identity = clip.resource.identity;
     const timeAt = (state: ReturnType<typeof getState>) => state.identity === identity ? state.time : 0;
     const reports = (state: ReturnType<typeof getState>) => state.selection?.kind === 'resource'
       ? state.selection.id === identity
@@ -90,23 +90,22 @@ function ResourceCanvas({ library, clip, sceneRef }: {
     scene.onRendered = () => {
       if (drawnTime === null || !reports(getState())) return;
       writeResourceReady(panelId, {
-        identity, revision: clip.resource.contentRevision, library: library.sha256,
-        source: library.sourceSha256, time: drawnTime,
+        identity, revision: contentRevision, library: sha256, source: sourceSha256, time: drawnTime,
       });
     };
     const apply = (time: number) => {
       if (!loaded) return;
       writeResourceReady(panelId, null);
       drawnTime = null;
-      if (time < 0 || time > clip.exportedDuration) return;
+      if (time < 0 || time > exportedDuration) return;
       scene.setTime(time);
       drawnTime = time;
     };
-    void resourceCache.file(library.sha256).then(async data => {
+    void resourceCache.file(sha256).then(async data => {
       if (!alive) return;
       await scene.load(data);
       if (!alive) return;
-      scene.showClip(clip);
+      scene.showClip({ name, animationIndex });
       loaded = true;
       apply(timeAt(getState()));
       scene.fit();
@@ -127,7 +126,7 @@ function ResourceCanvas({ library, clip, sceneRef }: {
       writeResourceReady(panelId, null);
       scene.dispose();
     };
-  }, [visible, panelId, panelWindow, library, clip, sceneRef]);
+  }, [visible, panelId, panelWindow, sha256, sourceSha256, name, animationIndex, exportedDuration, identity, contentRevision, sceneRef]);
 
   return <div className={styles.canvasWrap}>
     {failure !== null && <ErrorLine text="动画素材预览失败" entryId={failure} />}

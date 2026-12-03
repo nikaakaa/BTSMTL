@@ -357,7 +357,7 @@ JPEG 的来源 SDK 帧与当前分页帧一致时，叠加使用分页中的姿�
 
 Project 按清单中的 `resource.identity` 组织和打开素材。地址的 `resource` 与 `time` 选择检查器要绘制的素材身份和秒数。作者字段的可用引用仍取宿主目录。
 
-发布新版时，先写入按内容 SHA256 寻址的 GLB，再替换清单。浏览器刷新目录时用清单 ETag 判断是否需要更新 Project 和检查器，GLB 请求沿用清单的 `sha256`。
+发布新版时，先写入按内容 SHA256 寻址的 GLB，再替换清单。浏览器用清单 ETag 更新 Project 和检查器，GLB 请求使用清单的 `sha256`。Host 的目录和下载入口共用文件校验。相同文件路径、长度及时间戳沿用已核对的摘要，文件变动时重新计算。响应发送实际通过校验的文件。复用文件名导致旧摘要与当前字节不一致时，旧版本请求返回 422。
 
 宿主扩展的 HTTP 接口与 Live 命令由宿主自行登记和记录，不进入本表。网页扩展在宿主构建时经 `BTSMTL_WORKBENCH_EXTENSIONS` 组合，入口模块默认导出 `WorkbenchExtension`（停靠面板、画面工具），只经 `@btsmtl/workbench`（[src/sdk.ts](web/src/sdk.ts)）使用工作台。通过源码包的 `web/tsconfig.extension.json` 取得 SDK 的 TypeScript 配置，运行和构建步骤见[网页扩展示例](README.md#接入网页扩展)。扩展命令走同一个 Live `/commands`（`playerService.hostCommand`），回执附加字段原样保留给扩展解析；Player 状态附加字段在 `rawJson` 中。
 

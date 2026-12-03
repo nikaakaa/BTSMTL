@@ -25,7 +25,7 @@ public static class AnimationResourceApi
             }
             catch (Exception error) when (error is IOException or InvalidDataException or System.Text.Json.JsonException)
             {
-                return Results.UnprocessableEntity(new { code = "web_animation_library_invalid", message = error.Message });
+                return InvalidLibrary(error);
             }
         });
         app.MapGet("/api/resources/animations/file/{hash}", (string hash) =>
@@ -35,15 +35,22 @@ public static class AnimationResourceApi
                     message = "当前服务未装配网页动画清单。" });
             try
             {
-                WebAnimationLibrary.Snapshot source = library.Version(hash);
-                return Results.File(source.FilePath, "model/gltf-binary", enableRangeProcessing: true,
-                    entityTag: new EntityTagHeaderValue('"' + source.Hash + '"'));
+                var (file, lastModified) = library.OpenVersion(hash);
+                return Results.File(file, "model/gltf-binary", enableRangeProcessing: true,
+                    lastModified: lastModified, entityTag: new EntityTagHeaderValue('"' + hash + '"'));
             }
             catch (KeyNotFoundException)
             {
                 return Results.NotFound(new { code = "web_animation_version_unknown",
                     message = "该资源版本尚未被当前服务读取，请先读取对应清单。", hash });
             }
+            catch (InvalidDataException error)
+            {
+                return InvalidLibrary(error);
+            }
         });
     }
+
+    static IResult InvalidLibrary(Exception error) =>
+        Results.UnprocessableEntity(new { code = "web_animation_library_invalid", message = error.Message });
 }
