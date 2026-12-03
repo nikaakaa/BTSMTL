@@ -14,7 +14,13 @@ function Restore-WebDependencies([string]$CacheDirectory, [string]$Receipt) {
         '--include=dev', '--include=optional', '--include=peer', '--cache', $CacheDirectory)
     $npmConfig = npm config list --json @installOptions
     if ($LASTEXITCODE -ne 0) { throw '无法读取网页依赖安装所用的 npm 配置。' }
-    $configHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($npmConfig -join [char]10)))
+    $effectiveConfig = ConvertFrom-Json -InputObject ($npmConfig -join [char]10) -AsHashtable
+    $orderedConfig = [Collections.Generic.SortedDictionary[string, object]]::new([StringComparer]::Ordinal)
+    foreach ($setting in $effectiveConfig.GetEnumerator()) {
+        $orderedConfig.Add($setting.Key, $setting.Value)
+    }
+    $configJson = ConvertTo-Json -InputObject $orderedConfig -Depth 8 -Compress
+    $configHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($configJson)))
     $inputHashes = (Get-FileHash -LiteralPath 'package.json', 'package-lock.json' -Algorithm SHA256).Hash
     $inputsIdentity = @('built', $nodeIdentity, $npmVersion, $configHash) + $inputHashes -join '|'
     $installedLock = 'node_modules/.package-lock.json'
