@@ -4,7 +4,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-function Restore-WebDependencies([string]$CacheDirectory) {
+function Restore-WebDependencies([string]$CacheDirectory, [string]$Receipt) {
     $nodeIdentity = node -p 'JSON.stringify([process.platform, process.arch, process.version])'
     if ($LASTEXITCODE -ne 0) { throw '无法读取网页构建所用的 Node.js 版本。' }
     $npmVersion = npm --version
@@ -16,21 +16,20 @@ function Restore-WebDependencies([string]$CacheDirectory) {
     if ($LASTEXITCODE -ne 0) { throw '无法读取网页依赖安装所用的 npm 配置。' }
     $configHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($npmConfig -join [char]10)))
     $inputHashes = (Get-FileHash -LiteralPath 'package.json', 'package-lock.json' -Algorithm SHA256).Hash
-    $inputsIdentity = @($nodeIdentity, $npmVersion, $configHash) + $inputHashes -join '|'
+    $inputsIdentity = @('built', $nodeIdentity, $npmVersion, $configHash) + $inputHashes -join '|'
     $installedLock = 'node_modules/.package-lock.json'
-    $receipt = 'node_modules/.btsmtl-workbench-install'
-    if ((Test-Path -LiteralPath $receipt -PathType Leaf) -and (Test-Path -LiteralPath $installedLock -PathType Leaf)) {
+    if ((Test-Path -LiteralPath $Receipt -PathType Leaf) -and (Test-Path -LiteralPath $installedLock -PathType Leaf)) {
         $installedHash = (Get-FileHash -LiteralPath $installedLock -Algorithm SHA256).Hash
-        if ((Get-Content -LiteralPath $receipt -Encoding UTF8 -Raw) -ceq "$inputsIdentity|$installedHash") {
+        if ((Get-Content -LiteralPath $Receipt -Encoding UTF8 -Raw) -ceq "$inputsIdentity|$installedHash") {
             Write-Host '网页依赖与锁文件一致，沿用已安装依赖。'
             return
         }
     }
 
-    npm ci @installOptions
+    npm ci @installOptions | Out-Host
     if ($LASTEXITCODE -ne 0) { throw '网页依赖安装失败，服务未启动。' }
     $installedHash = (Get-FileHash -LiteralPath $installedLock -Algorithm SHA256).Hash
-    Set-Content -LiteralPath $receipt -Encoding UTF8 -NoNewline -Value "$inputsIdentity|$installedHash"
+    return "$inputsIdentity|$installedHash"
 }
 
 $output = [IO.Path]::GetFullPath($OutputDirectory, (Get-Location).ProviderPath)
@@ -57,9 +56,13 @@ try {
         $env:BTSMTL_WORKBENCH_OUT = $output
         Push-Location -LiteralPath (Join-Path $PSScriptRoot 'web')
         try {
-            Restore-WebDependencies (Join-Path $artifacts 'npm-cache')
+            $receipt = 'node_modules/.btsmtl-workbench-install'
+            $newReceipt = Restore-WebDependencies (Join-Path $artifacts 'npm-cache') $receipt
             npm run build
             if ($LASTEXITCODE -ne 0) { throw '网页前端构建失败。' }
+            if ($newReceipt) {
+                Set-Content -LiteralPath $receipt -Encoding UTF8 -NoNewline -Value $newReceipt
+            }
         } finally {
             Pop-Location
         }
