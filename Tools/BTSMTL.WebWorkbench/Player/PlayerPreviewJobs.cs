@@ -18,11 +18,11 @@ public sealed partial class PlayerPreviewJobs
         m_PoolLimit = poolLimit;
         m_Adapter = adapter;
         m_Players = Path.TrimEndingDirectorySeparator(Path.GetFullPath(adapter.PlayersDirectory));
-        if (!string.Equals(Path.GetPathRoot(m_Players), "D:\\", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("预览播放器构建目录必须使用 D 盘绝对路径。");
         m_Runs = Path.TrimEndingDirectorySeparator(Path.GetFullPath(adapter.RunsDirectory));
         _ = Dispatch();
     }
+
+    internal string ResolveOutputDirectory(string directory) => m_Adapter.ResolveOutputDirectory(directory);
 
     public PlayerPreviewCreationOptions CreationOptions(PlayerPreviewCreationRequest input)
     {

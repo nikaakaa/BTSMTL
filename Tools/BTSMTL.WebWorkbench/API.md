@@ -25,7 +25,7 @@
 | `IAuthoringResourceAdapter` | `Authoring` | 带领域的资源引用、资源作用域与文件子对象候选 | `MapAuthoringApi(documents, resources)` |
 | `IAuthoringPublicationAdapter` | `Authoring` | 文档创建、删除、导出、发布范围与实际编译发布 | `MapPublicationApi(publication)` |
 | `IPreviewInputAdapter` | `Authoring` | 输入片段、新建方案与录制导入 | `MapPreviewInputApi(inputs)` |
-| `IPlayerAdapter` | `Authoring` | 包体、启动参数、配方、项目参数、原生位置与时钟解释、归档合同和消息投影 | `MapPlayerApi(adapter, options)`：作业、Live、代码更新与内容刷新；返回 `Jobs/Live/Refreshes` 供组合 |
+| `IPlayerAdapter` | `Authoring` | 包体、启动参数、输出目录、进程容量、项目参数、原生位置与时钟解释、归档合同和消息投影 | `MapPlayerApi(adapter, options)`：作业、Live、代码更新与内容刷新；返回 `Jobs/Live/Refreshes` 供组合 |
 | `IPreviewQuickAdapter` | `Authoring` | 文档入口的语义 IR、声明默认值、Timeline、状态键、按键换算和快档运行包 | `MapPreviewQuickApi(adapter, players?)`：推导、作业、定位、改时、条件发布与播放器调度 |
 | `IPreviewHost` | Host 库 | 宿主描述、来源、输入声明 | `MapPreviewApi(host, players?)`；不承担 quick 流程，并回报播放器实际可用性 |
 | `IPreviewArchive` | Host 库 | 归档读取，项目专有内容以 `PreviewField` 给出 | `MapPreviewArchiveApi(archive)`：`/api/preview/player-jobs/{id}/` 下的 archive、summary、geometry、source-map、frames、observations、logic、pose-layout、presentation、camera、input、curves、unavailable、frame-images |
@@ -273,7 +273,9 @@ HTTP Live 与 WS `status.live` 共用同一完整读取器，均解码 `player.s
 | `GET /api/preview/player-jobs/{id}/files/{path}` | 清单内的原文件路径 | 原文件正文 |
 | `GET /api/preview/player-jobs/{id}/summary` | 档案概况 | `PlayerSummary`，含实际帧范围、场景／输入／内容修订及通道可用性 |
 
-作业请求包含 `requestId,playerBuildId,projectParameters,outputDirectory,width,height,quality,channels,mode`；新作业 `mode` 为 `real`。`projectParameters` 是适配接收并产出的不透明 JSON，网页把 creation-options 返回的值原样送回；3C 在其中提供场景、输入来源、帧段与截图帧，公共服务不解释这些字段。输出目录使用返回的 D 盘路径。请求、Live、构建和档案身份分别保存。
+作业请求包含 `requestId,playerBuildId,projectParameters,outputDirectory,width,height,quality,channels,mode`。新作业使用 `real`，网页把 `creation-options` 返回的 `projectParameters` 和 `outputDirectory` 原样送回。适配器解释项目参数，并用 `ResolveOutputDirectory` 返回符合项目约定的本机绝对目录。录制载入、复用档案和快预览发布使用这一目录约定。请求、Live、构建和档案身份分别保存。
+
+工作台优先复用空闲 Player。达到适配器的 `PoolLimit` 之前，服务把已测得的 Player 峰值工作集字节数交给 `CanStartAdditionalPlayer`，由项目宿主决定是否允许并行增加一个进程。
 
 作业 stage 为 `queued/running/completed/failed/cancelled/rejected/unavailable`。按原 `statusPath` 读取，直到实际终态；失败是否有可读档案取原清单／回执，不用 stage 名字捏造空档案。
 

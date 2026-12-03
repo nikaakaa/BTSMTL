@@ -20,10 +20,31 @@ public static class PreviewPublishedFile
     static readonly int s_NameOffset = Marshal.OffsetOf<RenameInfo>(nameof(RenameInfo.FileName)).ToInt32();
     static readonly int s_LengthOffset = Marshal.OffsetOf<RenameInfo>(nameof(RenameInfo.FileNameLength)).ToInt32();
 
-    public static unsafe void Write(string path, Action<Stream> write)
+    public static void Write(string path, Action<Stream> write)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string pending = path + "." + Guid.NewGuid().ToString("N") + ".write";
+        if (OperatingSystem.IsWindows())
+        {
+            WriteWindows(path, pending, write);
+            return;
+        }
+        var stream = new FileStream(pending, FileMode.CreateNew, FileAccess.Write);
+        try
+        {
+            using (stream)
+                write(stream);
+            File.Move(pending, path, overwrite: true);
+        }
+        catch
+        {
+            File.Delete(pending);
+            throw;
+        }
+    }
+
+    static unsafe void WriteWindows(string path, string pending, Action<Stream> write)
+    {
         using SafeFileHandle handle = CreateFileW(pending, 0x40010000, 5, 0, 1, 0x80, 0);
         if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error(), $"无法创建预览发布文件 '{pending}'。");
         using var stream = new FileStream(handle, FileAccess.Write);

@@ -13,11 +13,9 @@ public static class PlayerInputPreparation
 
     public static string OutputDirectory(string directory)
     {
-        string output = Path.GetFullPath(directory);
-        if (!Path.IsPathFullyQualified(directory) ||
-            !string.Equals(Path.GetPathRoot(output), "D:\\", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Player归档输出需要D盘绝对目录。");
-        return output;
+        if (!Path.IsPathFullyQualified(directory))
+            throw new ArgumentException("预览输出需要绝对目录。");
+        return Path.GetFullPath(directory);
     }
 
     public static string Canonical(JsonElement value) => AuthoringJsonText.Compact(JToken.Parse(value.GetRawText()));

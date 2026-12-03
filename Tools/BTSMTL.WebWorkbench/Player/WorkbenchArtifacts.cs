@@ -6,6 +6,9 @@ namespace BTSMTL.WebWorkbench;
 
 public static class WorkbenchArtifacts
 {
+    internal static StringComparison PathComparison { get; } = OperatingSystem.IsWindows()
+        ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
     public static JsonSerializerOptions JsonOptions { get; } = new()
     {
         WriteIndented = true,
@@ -29,10 +32,16 @@ public static class WorkbenchArtifacts
 
     public static void LinkImmutable(string destination, string source)
     {
-        if (!CreateHardLink(destination, source, IntPtr.Zero))
-            throw new IOException($"无法硬链接 '{source}'：Win32 错误 {Marshal.GetLastWin32Error()}。");
+        bool linked = OperatingSystem.IsWindows() ? CreateHardLink(destination, source, IntPtr.Zero)
+            : Link(source, destination) == 0;
+        if (!linked)
+            throw new IOException($"无法硬链接 '{source}'：系统错误 {Marshal.GetLastPInvokeError()}。");
     }
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern bool CreateHardLink(string fileName, string existingFileName, IntPtr securityAttributes);
+
+    [DllImport("libc", EntryPoint = "link", SetLastError = true)]
+    static extern int Link([MarshalAs(UnmanagedType.LPUTF8Str)] string source,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string destination);
 }

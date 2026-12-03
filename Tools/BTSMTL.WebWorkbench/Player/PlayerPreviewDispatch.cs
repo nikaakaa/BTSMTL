@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
@@ -145,7 +144,7 @@ public sealed partial class PlayerPreviewJobs
     {
         string directory = Path.GetDirectoryName(SealedArchive(id))!;
         string path = Path.GetFullPath(Path.Combine(directory, relative));
-        if (Path.IsPathRooted(relative) || !path.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        if (Path.IsPathRooted(relative) || !path.StartsWith(directory + Path.DirectorySeparatorChar, WorkbenchArtifacts.PathComparison))
             throw new ArgumentException("归档文件必须属于本次封存的正式目录。");
         return File.Exists(path) ? path : throw new FileNotFoundException($"Player归档没有文件'{relative}'。");
     }
@@ -197,7 +196,7 @@ public sealed partial class PlayerPreviewJobs
             }
             if (cached != null)
             {
-                _ = PlayerInputPreparation.OutputDirectory(receipt.Request.OutputDirectory);
+                _ = ResolveOutputDirectory(receipt.Request.OutputDirectory);
                 SaveJob(receipt with { Stage = "completed", FinishedAt = DateTimeOffset.UtcNow,
                     LiveId = cached.LiveId, ArchivePath = cached.ArchivePath, Result = cached.Result,
                     AdoptedMode = cached.AdoptedMode, CachedFrom = cached.JobId });
@@ -285,7 +284,7 @@ public sealed partial class PlayerPreviewJobs
             receipt = receipt with { Result = result };
             string path = Path.GetFullPath((string)result["path"]!);
             string expected = Path.GetFullPath(Path.Combine(request.OutputDirectory, "archive.json"));
-            if (!string.Equals(path, expected, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(path, expected, WorkbenchArtifacts.PathComparison))
                 throw new InvalidDataException("Player实际归档路径与本次输出目录不一致。");
             PlayerArchiveResult archive = m_Adapter.ValidateArchive(path, request);
             bool completed = (string?)result["status"] == "completed" && archive.Completed;
@@ -415,17 +414,13 @@ public sealed partial class PlayerPreviewJobs
         }
     }
 
-    // 第一个播放器总能启动；之后须已实测过播放器峰值工作集，且新开后仍给系统留下总物理内存的 1/8。
     bool CanGrowPool()
     {
         if (m_Pool.Count == 0)
             return true;
         if (m_Pool.Count >= m_PoolLimit || m_PlayerPeakBytes == 0)
             return false;
-        var status = new MemoryStatus { Length = (uint)Marshal.SizeOf<MemoryStatus>() };
-        if (!GlobalMemoryStatusEx(ref status))
-            throw new InvalidOperationException($"无法读取系统物理内存：{Marshal.GetLastPInvokeError()}。");
-        return (long)status.AvailablePhysical - m_PlayerPeakBytes >= (long)(status.TotalPhysical / 8);
+        return m_Adapter.CanStartAdditionalPlayer(m_PlayerPeakBytes);
     }
 
     void ReleasePlayer(PlayerLiveSessions live, PoolPlayer player)
@@ -474,22 +469,4 @@ public sealed partial class PlayerPreviewJobs
         public Guid LiveId;
         public bool Busy;
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    struct MemoryStatus
-    {
-        public uint Length;
-        public uint MemoryLoad;
-        public ulong TotalPhysical;
-        public ulong AvailablePhysical;
-        public ulong TotalPageFile;
-        public ulong AvailablePageFile;
-        public ulong TotalVirtual;
-        public ulong AvailableVirtual;
-        public ulong AvailableExtendedVirtual;
-    }
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    static extern bool GlobalMemoryStatusEx(ref MemoryStatus status);
 }

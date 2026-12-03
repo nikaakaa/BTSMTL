@@ -329,13 +329,13 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
             }
             string build = selectedBuild!;
             Mark("选播放器构建");
-            string output = PlayerInputPreparation.OutputDirectory(request.OutputDirectory);
+            string output = players!.Jobs.ResolveOutputDirectory(request.OutputDirectory);
             var motionPrograms = compiled.Publication.Programs;
             Mark("准备表现程序");
             deadline.Token.ThrowIfCancellationRequested();
             var members = new Dictionary<string, string>(StringComparer.Ordinal);
             var previousMembers = m_QuickMembers is { } candidate && candidate.Generation < QuickMemberGenerationLimit &&
-                string.Equals(Path.GetDirectoryName(candidate.Directory), Path.GetDirectoryName(output), StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(Path.GetDirectoryName(candidate.Directory), Path.GetDirectoryName(output), WorkbenchArtifacts.PathComparison) &&
                 Directory.Exists(candidate.Directory) ? m_QuickMembers : null;
             bool ReuseMember(string relative, string hash)
             {

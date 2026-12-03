@@ -136,6 +136,8 @@ dotnet run --project "$workbench/Examples/Host/WorkbenchExampleHost.csproj" --no
 
 将示例移到自己的仓库时，把 `ProjectReference` 改为源码包中的 [BTSMTL.WebWorkbench.Standalone.csproj](Standalone/BTSMTL.WebWorkbench.Standalone.csproj) 路径。需要接入项目的文档、资源、编译发布或 Player 时，按业务需求挂载[对应适配接口](API.md#分层与适配接口)。
 
+接入自己的 Player 时，由 `IPlayerAdapter` 提供构建目录、运行目录、录制和快预览输出规则。通用绝对路径可用 `PlayerInputPreparation.OutputDirectory` 规范化。并行加开 Player 的条件由适配器根据已测峰值工作集决定。 [作业目录与回执](API.md#正式作业与档案)
+
 
 ## 接入网页扩展
 
