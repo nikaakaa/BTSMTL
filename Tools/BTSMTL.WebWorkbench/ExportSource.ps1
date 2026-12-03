@@ -77,7 +77,7 @@ try {
     if ($launchers -ne 1) { throw "修订 $commit 应包含一个独立工作台启动项目，实际找到 $launchers 个。" }
 
     foreach ($name in @('.gitattributes', '.gitignore', 'LICENSE', 'Tools/BTSMTL.WebWorkbench/Start.ps1',
-        'Tools/BTSMTL.WebWorkbench/.gitignore', 'Tools/BTSMTL.WebWorkbench/README.md', 'Tools/BTSMTL.WebWorkbench/API.md')) {
+        'Tools/BTSMTL.WebWorkbench/BuildWeb.ps1', 'Tools/BTSMTL.WebWorkbench/.gitignore', 'Tools/BTSMTL.WebWorkbench/README.md', 'Tools/BTSMTL.WebWorkbench/API.md')) {
         Add-SourceFile (Join-Path $snapshot $name)
     }
     foreach ($directory in @('web', 'Examples')) {
