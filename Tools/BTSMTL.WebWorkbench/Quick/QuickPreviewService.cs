@@ -190,50 +190,54 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
             try
             {
                 retime = retiming.Retime(request, wait.Token);
+                wait.Token.ThrowIfCancellationRequested();
             }
             catch (InvalidDataException error)
             {
                 return QuickReply(false, false, "preview_request_invalid", error.Message, status);
             }
-            wait.Token.ThrowIfCancellationRequested();
-            var (start, end) = (retime.Route.RootStart.RawValue, retime.Route.End.RawValue);
-            if (job.Player is not { } player)
+            catch (OperationCanceledException) when (!deadline.IsCancellationRequested && cancellation.IsCancellationRequested)
             {
-                job.TimeRangeRaw = (start, end);
-                job.Update(value => value with { Plan = retime.Plan });
-                return QuickStatusReply(job.Status);
+                return QuickReply(false, false, "preview_request_cancelled", "网页已发出更新的片段时间，本次尚未提交。", status);
             }
-            long cursor = request.Seconds <= start / (double)OrchestrationTime.Scale ? start
-                : request.Seconds >= end / (double)OrchestrationTime.Scale ? end
-                : OrchestrationTime.FromSeconds(request.Seconds).RawValue;
-            long writing = System.Diagnostics.Stopwatch.GetTimestamp();
-            JsonObject payload = retiming.PlayerPayload(retime, cursor);
-            double writeMs = System.Diagnostics.Stopwatch.GetElapsedTime(writing).TotalMilliseconds;
-            double routeMs = clock.Elapsed.TotalMilliseconds;
-            PlayerCommandReceipt receipt = await Complete(player, m_Live!.Command(player, new JsonObject
+            var (start, end) = (retime.Route.RootStart.RawValue, retime.Route.End.RawValue);
+            PreviewQuickFrame? frame = null;
+            string? note = null;
+            if (job.Player is { } player)
             {
-                ["type"] = "retime", ["commandId"] = Guid.NewGuid().ToString(), ["retime"] = payload
-            }), wait.Token);
-            if (receipt.Stage != "applied")
-                return QuickReply(false, false, "preview_retime_rejected",
-                    receipt.Ack?["error"]?.ToString() ?? "播放器拒绝本次片段时间候选。", job.Status);
+                long cursor = request.Seconds <= start / (double)OrchestrationTime.Scale ? start
+                    : request.Seconds >= end / (double)OrchestrationTime.Scale ? end
+                    : OrchestrationTime.FromSeconds(request.Seconds).RawValue;
+                long writing = System.Diagnostics.Stopwatch.GetTimestamp();
+                JsonObject payload = retiming.PlayerPayload(retime, cursor);
+                double writeMs = System.Diagnostics.Stopwatch.GetElapsedTime(writing).TotalMilliseconds;
+                double routeMs = clock.Elapsed.TotalMilliseconds;
+                // 发出改时后，Player 回执决定本次采用结果，HTTP 请求断开不替代回执。
+                PlayerCommandReceipt receipt = await Complete(player, m_Live!.Command(player, new JsonObject
+                {
+                    ["type"] = "retime", ["commandId"] = Guid.NewGuid().ToString(), ["retime"] = payload
+                }), deadline.Token);
+                if (receipt.Stage != "applied")
+                    return QuickReply(false, false, "preview_retime_rejected",
+                        receipt.Ack?["error"]?.ToString() ?? "播放器拒绝本次片段时间候选。", job.Status);
+                frame = Frame(job, receipt.Ack!, retime.Plan, request.RequestId, request.Seconds);
+                note = $"片段时间候选 路线 {routeMs.ToString("0.0", CultureInfo.InvariantCulture)} ms（读 " +
+                    $"{retime.ReadMs.ToString("0.0", CultureInfo.InvariantCulture)} · 推 {retime.RouteMs.ToString("0.0", CultureInfo.InvariantCulture)} · 写 " +
+                    $"{writeMs.ToString("0.0", CultureInfo.InvariantCulture)}）· 至画面 " +
+                    $"{clock.Elapsed.TotalMilliseconds.ToString("0.0", CultureInfo.InvariantCulture)} ms";
+            }
+            retiming.Adopt(retime);
             job.TimeRangeRaw = (start, end);
-            PreviewQuickFrame frame = Frame(job, receipt.Ack!, retime.Plan, request.RequestId, request.Seconds);
-            string note = $"片段时间候选 路线 {routeMs.ToString("0.0", CultureInfo.InvariantCulture)} ms（读 " +
-                $"{retime.ReadMs.ToString("0.0", CultureInfo.InvariantCulture)} · 推 {retime.RouteMs.ToString("0.0", CultureInfo.InvariantCulture)} · 写 " +
-                $"{writeMs.ToString("0.0", CultureInfo.InvariantCulture)}）· 至画面 " +
-                $"{clock.Elapsed.TotalMilliseconds.ToString("0.0", CultureInfo.InvariantCulture)} ms";
-            job.Update(value => value with { Plan = retime.Plan, Frame = frame, SamplesDone = value.SamplesDone + 1, SamplesTotal = value.SamplesTotal + 1,
-                Notes = [.. value.Notes.Where(item => !item.StartsWith("片段时间候选 ", StringComparison.Ordinal)), note] });
+            job.Update(value => note is null ? value with { Plan = retime.Plan } : value with
+            {
+                Plan = retime.Plan, Frame = frame, SamplesDone = value.SamplesDone + 1, SamplesTotal = value.SamplesTotal + 1,
+                Notes = [.. value.Notes.Where(item => !item.StartsWith("片段时间候选 ", StringComparison.Ordinal)), note]
+            });
             return QuickStatusReply(job.Status);
         }
         catch (OperationCanceledException) when (job.CancelSource.IsCancellationRequested)
         {
             return QuickReply(false, false, "preview_cancelled", "快预览作业已取消。", job.Status);
-        }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-        {
-            return QuickReply(false, false, "preview_request_cancelled", "网页已发出更新的片段时间，本次不再等待。", job.Status);
         }
         catch (Exception error)
         {

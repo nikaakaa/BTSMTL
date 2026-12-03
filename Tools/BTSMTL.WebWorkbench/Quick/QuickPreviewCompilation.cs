@@ -62,18 +62,18 @@ sealed record QuickPreviewCompilation(IPreviewQuickCompiledContent Content,
     }
 
     public TimelineStaticRoute Route(QuickPreviewInputSchedule input, string? graphId,
-        IReadOnlyDictionary<string, TimelineContentUnit> candidates)
+        Func<string, TimelineContentUnit?> resolveRetime)
     {
         var end = OrchestrationTime.FromSeconds((float)input.RangeEnd);
         if (Query == null)
-            return TimelineStaticRoute.BuildStandalone(candidates.GetValueOrDefault(Standalone!.Identity) ?? Standalone, end);
+            return TimelineStaticRoute.BuildStandalone(resolveRetime(Standalone!.Identity) ?? Standalone, end);
         var inputs = new Dictionary<string, OrchestrationStaticQueryInput>(StringComparer.Ordinal);
         OrchestrationStaticQueryInput Input(string id)
         {
             if (inputs.TryGetValue(id, out var existing)) return existing;
             var source = Content.Graphs[id];
             var value = new OrchestrationStaticQueryInput(source.Operations, source.Literals, source.ControlFlow, source.SourceMap,
-                identity => candidates.GetValueOrDefault(identity) ?? source.ResolveTimeline(identity),
+                identity => resolveRetime(identity) ?? source.ResolveTimeline(identity),
                 nested => Content.Graphs.ContainsKey(nested) ? Input(nested) : null!, source.Declarations,
                 source.References, source.ConstantInputs, source.Identities, source.NumberDefaults);
             inputs.Add(id, value);
