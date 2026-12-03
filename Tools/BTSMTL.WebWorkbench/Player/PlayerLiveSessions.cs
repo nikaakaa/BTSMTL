@@ -197,6 +197,28 @@ public sealed class PlayerLiveSessions
             request.Content, request.Channels, request.ExecutionMode,
             request.Quality }, s_Json)!.AsObject());
 
+    internal readonly record struct PreparedLoad(JsonObject Command);
+
+    internal PreparedLoad PrepareLoad(LoadPlayerPreviewRequest request) => new(new JsonObject
+    {
+        ["type"] = "load",
+        ["commandId"] = request.CommandId.ToString(),
+        ["content"] = m_Adapter.PrepareContent(request.Content),
+        ["executionMode"] = JsonSerializer.SerializeToNode(request.ExecutionMode, WorkbenchArtifacts.JsonOptions),
+        ["quality"] = request.Quality,
+        ["channels"] = JsonSerializer.SerializeToNode(request.Channels, WorkbenchArtifacts.JsonOptions)
+    });
+
+    internal Task<PlayerCommandReceipt> LoadPrepared(Guid id, PreparedLoad load)
+    {
+        LivePlayer player = Require(id);
+        player.RequireConnected();
+        RequireLoadProtocol(player);
+        BindLoadSize(player, load.Command);
+        JsonObject resolved = RegisterCommand(player, load.Command, "load", (string)load.Command["commandId"]!, out _);
+        return SendResolvedCommand(id, resolved);
+    }
+
     public async Task<PlayerCommandReceipt> Command(Guid id, JsonObject command)
     {
         LivePlayer player = Require(id);
@@ -345,47 +367,49 @@ public sealed class PlayerLiveSessions
         }
         else
             commandId = null;
-        jobId = null;
         var resolved = (JsonObject)command.DeepClone();
         if (needsId)
             resolved["commandId"] = commandId;
         if (type == "capture")
             resolved["path"] = Path.Combine(player.Directory, "captures", Guid.Parse(commandId!).ToString("N") + ".png");
         if (type == "load")
-            resolved = ResolveLoad(player, resolved.Deserialize<LoadPlayerPreviewRequest>(WorkbenchArtifacts.JsonOptions)!);
-        resolved = m_Adapter.ResolveCommand(resolved, player.PreviewTargetUnlocked()?.Content);
-        if (type == "resume")
-            jobId = Guid.Parse((string)resolved["jobId"]!);
+        {
+            RequireLoadProtocol(player);
+            resolved = PrepareLoad(resolved.Deserialize<LoadPlayerPreviewRequest>(WorkbenchArtifacts.JsonOptions)!).Command;
+            BindLoadSize(player, resolved);
+        }
+        return RegisterCommand(player, resolved, type, commandId, out jobId);
+    }
+
+    JsonObject RegisterCommand(LivePlayer player, JsonObject command, string type, string? commandId, out Guid? jobId)
+    {
+        JsonObject resolved = m_Adapter.ResolveCommand(command, player.PreviewTargetUnlocked()?.Content);
+        jobId = type == "resume" ? Guid.Parse((string)resolved["jobId"]!) : null;
         lock (player.Gate)
             if (commandId != null && !player.Sent.TryAdd(commandId, new(type, jobId, Stopwatch.GetTimestamp())))
                 throw new InvalidOperationException($"命令 '{commandId}' 已经提交；请用读取命令结果重查，不要重发。");
         return resolved;
     }
 
-    JsonObject ResolveLoad(LivePlayer player, LoadPlayerPreviewRequest request)
+    static void RequireLoadProtocol(LivePlayer player)
     {
         lock (player.Gate)
             if ((string?)player.Hello?["liveProtocol"] != LiveProtocol)
                 throw new PlayerInputUnavailableException("所选Player未声明btsmtl.preview-live/1内容与时钟协议，需要采用对应正常构建基包。");
-        JsonObject content = m_Adapter.PrepareContent(request.Content);
-        var prepared = new JsonObject
+    }
+
+    static void BindLoadSize(LivePlayer player, JsonObject load)
+    {
+        if (load["content"]!["recording"] is { } recording)
         {
-            ["type"] = "load", ["commandId"] = request.CommandId.ToString(), ["content"] = content
-        };
-        prepared["executionMode"] = JsonSerializer.SerializeToNode(request.ExecutionMode, WorkbenchArtifacts.JsonOptions);
-        prepared["quality"] = request.Quality;
-        prepared["channels"] = JsonSerializer.SerializeToNode(request.Channels, WorkbenchArtifacts.JsonOptions);
-        if (content["recording"] is { } recording)
-        {
-            prepared["width"] = (int)recording["width"]!;
-            prepared["height"] = (int)recording["height"]!;
+            load["width"] = (int)recording["width"]!;
+            load["height"] = (int)recording["height"]!;
         }
         else
         {
-            prepared["width"] = player.Width;
-            prepared["height"] = player.Height;
+            load["width"] = player.Width;
+            load["height"] = player.Height;
         }
-        return prepared;
     }
 
     public Task Stop(Guid id) => Terminate(Require(id));

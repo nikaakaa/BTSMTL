@@ -167,7 +167,7 @@ public sealed partial class PlayerPreviewJobs
         await foreach (QueuedPlayerPreview queued in m_Queue.Reader.ReadAllAsync())
         {
             if (queued.Receipt.Resume is { } resume)
-                _ = RunResume(queued, resume.LiveId);
+                _ = RunResume(queued, resume);
             else
                 await Admit(queued);
         }
@@ -181,6 +181,7 @@ public sealed partial class PlayerPreviewJobs
         string key = ArchiveCacheKey(receipt.Request);
         TaskCompletionSource? running = null;
         PoolPlayer player;
+        PlayerLiveSessions.PreparedLoad load;
         try
         {
             cancellation.ThrowIfCancellationRequested();
@@ -208,6 +209,8 @@ public sealed partial class PlayerPreviewJobs
                 _ = AfterRunning(previous, queued);
                 return;
             }
+            load = queued.Live.PrepareLoad(m_Adapter.JobLoad(receipt.Request));
+            cancellation.ThrowIfCancellationRequested();
             player = await AcquirePlayer(queued.Live, receipt.Request, queued.Port, cancellation);
         }
         catch (Exception failure)
@@ -217,7 +220,7 @@ public sealed partial class PlayerPreviewJobs
             await Finish(queued, null);
             return;
         }
-        _ = Run(queued, player, key, running);
+        _ = Run(queued, player, key, running, id => queued.Live.LoadPrepared(id, load));
     }
 
     async Task AfterRunning(Task previous, QueuedPlayerPreview queued)
@@ -233,9 +236,9 @@ public sealed partial class PlayerPreviewJobs
     }
 
     // 续播使用调用者自己的实时会话，不占常驻池；同一会话的续播依次执行。
-    async Task RunResume(QueuedPlayerPreview queued, Guid liveId)
+    async Task RunResume(QueuedPlayerPreview queued, PlayerPreviewResume resume)
     {
-        SemaphoreSlim gate = m_ResumeGates.GetOrAdd(liveId, _ => new(1));
+        SemaphoreSlim gate = m_ResumeGates.GetOrAdd(resume.LiveId, _ => new(1));
         try { await gate.WaitAsync(queued.Cancellation.Token); }
         catch (Exception failure)
         {
@@ -243,11 +246,12 @@ public sealed partial class PlayerPreviewJobs
             await Finish(queued, null);
             return;
         }
-        try { await Run(queued, null, null, null); }
+        try { await Run(queued, null, null, null, id => queued.Live.SendResolvedCommand(id, resume.Command)); }
         finally { gate.Release(); }
     }
 
-    async Task Run(QueuedPlayerPreview queued, PoolPlayer? player, string? cacheKey, TaskCompletionSource? running)
+    async Task Run(QueuedPlayerPreview queued, PoolPlayer? player, string? cacheKey, TaskCompletionSource? running,
+        Func<Guid, Task<PlayerCommandReceipt>> sendLoad)
     {
         PlayerPreviewJobReceipt receipt = queued.Receipt;
         CancellationToken cancellation = queued.Cancellation.Token;
@@ -268,9 +272,7 @@ public sealed partial class PlayerPreviewJobs
                     Error = unavailable });
                 return;
             }
-            PlayerCommandReceipt load = receipt.Resume is { } checkpoint
-                ? await queued.Live.SendResolvedCommand(id, checkpoint.Command)
-                : await queued.Live.Load(id, m_Adapter.JobLoad(request));
+            PlayerCommandReceipt load = await sendLoad(id);
             if (load.Stage == "submitted")
                 load = await queued.Live.CompleteCommand(id, load.CommandId!, cancellation);
             receipt = receipt with { Load = load };
