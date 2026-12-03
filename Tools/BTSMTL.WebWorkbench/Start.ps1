@@ -12,12 +12,13 @@ function Restore-WebDependencies([string]$CacheDirectory) {
     $npmVersion = npm --version
     if ($LASTEXITCODE -ne 0) { throw '无法读取网页构建所用的 npm 版本。' }
 
-    $installArguments = @('ci', '--ignore-scripts', '--no-audit', '--no-fund',
-        '--include=dev', '--include=optional', '--include=peer')
-    $inputs = @('package.json', 'package-lock.json')
-    if (Test-Path -LiteralPath '.npmrc' -PathType Leaf) { $inputs += '.npmrc' }
-    $inputHashes = (Get-FileHash -LiteralPath $inputs -Algorithm SHA256).Hash
-    $inputsIdentity = @($nodeIdentity, $npmVersion, ($installArguments -join ' ')) + $inputHashes -join '|'
+    $installOptions = @('--ignore-scripts', '--no-audit', '--no-fund',
+        '--include=dev', '--include=optional', '--include=peer', '--cache', $CacheDirectory)
+    $npmConfig = npm config list --json @installOptions
+    if ($LASTEXITCODE -ne 0) { throw '无法读取网页依赖安装所用的 npm 配置。' }
+    $configHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($npmConfig -join [char]10)))
+    $inputHashes = (Get-FileHash -LiteralPath 'package.json', 'package-lock.json' -Algorithm SHA256).Hash
+    $inputsIdentity = @($nodeIdentity, $npmVersion, $configHash) + $inputHashes -join '|'
     $installedLock = 'node_modules/.package-lock.json'
     $receipt = 'node_modules/.btsmtl-workbench-install'
     if ((Test-Path -LiteralPath $receipt -PathType Leaf) -and (Test-Path -LiteralPath $installedLock -PathType Leaf)) {
@@ -28,7 +29,7 @@ function Restore-WebDependencies([string]$CacheDirectory) {
         }
     }
 
-    npm @installArguments --cache $CacheDirectory
+    npm ci @installOptions
     if ($LASTEXITCODE -ne 0) { throw '网页依赖安装失败，服务未启动。' }
     $installedHash = (Get-FileHash -LiteralPath $installedLock -Algorithm SHA256).Hash
     Set-Content -LiteralPath $receipt -Encoding UTF8 -NoNewline -Value "$inputsIdentity|$installedHash"
