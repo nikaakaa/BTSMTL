@@ -26,7 +26,7 @@
 pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
 ```
 
-脚本用 `npm ci` 安装锁定的网页依赖，检查 TypeScript 并构建网页。随后 .NET 按随包的 `packages.lock.json` 锁定还原并编译。依赖声明与锁文件不一致时，还原会报错并停止启动。全部成功后服务监听本机端口。浏览器打开 [本地工作台](http://127.0.0.1:5367)，终端中按 `Ctrl+C` 停止。`-Port` 指定端口，`-AnimationLibrary` 传入正式网页动画清单。传给 `-Workspace` 和 `-AnimationLibrary` 的相对路径以调用脚本时的 PowerShell 当前目录为准。
+首次启动用 `npm ci` 安装锁定的网页依赖，包含 TypeScript 和 Vite 等构建工具。之后从同一源码目录启动时，锁定输入、Node.js 和 npm 版本及已安装的依赖清单一致就沿用依赖。修改依赖声明或锁文件后，下次启动会重新安装。每次启动都检查 TypeScript 并构建当前网页，随后 .NET 按随包的 `packages.lock.json` 锁定还原并编译。依赖声明与锁文件不一致时，还原会报错并停止启动。全部成功后服务监听本机端口。浏览器打开 [本地工作台](http://127.0.0.1:5367)，终端中按 `Ctrl+C` 停止。`-Port` 指定端口，`-AnimationLibrary` 传入正式网页动画清单。传给 `-Workspace` 和 `-AnimationLibrary` 的相对路径以调用脚本时的 PowerShell 当前目录为准。
 
 需要同时打开多个工作台时，为每次启动分别传入 `-Workspace` 和不同的 `-Port`。启动过程按次使用 `.codex/tmp/web-workbench/` 下的共享构建目录，每个服务从自己的会话目录加载 Host 和网页。终端关闭时回收该次会话产物。
 

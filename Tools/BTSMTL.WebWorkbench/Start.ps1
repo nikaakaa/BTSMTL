@@ -5,6 +5,35 @@
 )
 
 $ErrorActionPreference = 'Stop'
+
+function Restore-WebDependencies([string]$CacheDirectory) {
+    $nodeIdentity = node -p 'JSON.stringify([process.platform, process.arch, process.version])'
+    if ($LASTEXITCODE -ne 0) { throw '无法读取网页构建所用的 Node.js 版本。' }
+    $npmVersion = npm --version
+    if ($LASTEXITCODE -ne 0) { throw '无法读取网页构建所用的 npm 版本。' }
+
+    $installArguments = @('ci', '--ignore-scripts', '--no-audit', '--no-fund',
+        '--include=dev', '--include=optional', '--include=peer')
+    $inputs = @('package.json', 'package-lock.json')
+    if (Test-Path -LiteralPath '.npmrc' -PathType Leaf) { $inputs += '.npmrc' }
+    $inputHashes = (Get-FileHash -LiteralPath $inputs -Algorithm SHA256).Hash
+    $inputsIdentity = @($nodeIdentity, $npmVersion, ($installArguments -join ' ')) + $inputHashes -join '|'
+    $installedLock = 'node_modules/.package-lock.json'
+    $receipt = 'node_modules/.btsmtl-workbench-install'
+    if ((Test-Path -LiteralPath $receipt -PathType Leaf) -and (Test-Path -LiteralPath $installedLock -PathType Leaf)) {
+        $installedHash = (Get-FileHash -LiteralPath $installedLock -Algorithm SHA256).Hash
+        if ((Get-Content -LiteralPath $receipt -Encoding UTF8 -Raw) -ceq "$inputsIdentity|$installedHash") {
+            Write-Host '网页依赖与锁文件一致，沿用已安装依赖。'
+            return
+        }
+    }
+
+    npm @installArguments --cache $CacheDirectory
+    if ($LASTEXITCODE -ne 0) { throw '网页依赖安装失败，服务未启动。' }
+    $installedHash = (Get-FileHash -LiteralPath $installedLock -Algorithm SHA256).Hash
+    Set-Content -LiteralPath $receipt -Encoding UTF8 -NoNewline -Value "$inputsIdentity|$installedHash"
+}
+
 $invocationDirectory = (Get-Location).ProviderPath
 $repositoryRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $processTemp = Join-Path $repositoryRoot '.codex/tmp/system-temp'
@@ -33,8 +62,7 @@ try {
         $previousWebOutput = $env:BTSMTL_WORKBENCH_OUT
         Push-Location (Join-Path $PSScriptRoot 'web')
         try {
-            npm ci --ignore-scripts --no-audit --no-fund --cache (Join-Path $artifacts 'npm-cache')
-            if ($LASTEXITCODE -ne 0) { throw '网页依赖安装失败，服务未启动。' }
+            Restore-WebDependencies (Join-Path $artifacts 'npm-cache')
             $env:BTSMTL_WORKBENCH_OUT = $webRoot
             npm run build
             if ($LASTEXITCODE -ne 0) { throw '网页前端构建失败，服务未启动。' }

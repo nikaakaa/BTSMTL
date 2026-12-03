@@ -9,7 +9,7 @@ $exampleLibrary = './Tools/BTSMTL.WebWorkbench/Examples/AnimationLibrary/library
 pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1 -AnimationLibrary $exampleLibrary
 ```
 
-启动脚本按随包提供的 npm 和 NuGet 锁文件还原依赖，构建完成后启动服务。
+启动脚本按随包提供的 npm 和 NuGet 锁文件还原依赖。再次启动时可沿用同一组锁定的网页依赖。脚本构建当前源码后启动服务。
 
 打开「共享子图调用示例」，在「图入口」切换 `start` 和 `alternate`。快速预览的比较输出分别为 `true` 和 `false`。 [打开图示例](http://127.0.0.1:5367/?document=Graphs%2Fexample-shared-calls&mode=quick&panel=graph)
 
