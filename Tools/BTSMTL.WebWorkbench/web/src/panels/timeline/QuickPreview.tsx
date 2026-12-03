@@ -182,6 +182,7 @@ export function QuickBar() {
   const reason = state.description.kind === 'failed' || state.description.kind === 'stale' ? state.description.reason
     : sourceReason ?? (progress === null ? quickPreview.unavailableReason() : null);
   const failure = quickJobFailure(job);
+  const retime = !stale && state.retime.kind !== 'idle' && state.retime.jobId === state.accepted?.jobId ? state.retime : null;
   const instantGraph = plan?.sourceType === 'graphExecution' && plan.duration === 0;
   const summary = plan === null ? null : instantGraph
     ? plan.graphExecution?.kind === 'completed' ? '入口已执行' : null
@@ -254,6 +255,8 @@ export function QuickBar() {
         }}>{running ? '正在准备真实运行' : '真实运行一次'}</Button>}
     </PanelBar>
     <PanelBar className={styles.strip}>
+      {retime?.kind === 'pending' && <span role="status" className={styles.status}>正在更新片段时间，仍显示上一份预览路线。</span>}
+      {retime?.kind === 'failed' && <span role="alert" className={styles.status}>片段时间更新失败，仍显示上一份预览路线。{retime.reason}</span>}
       {status && <span role="status" className={styles.status} data-stale={stale || undefined}>{status}</span>}
       {(failure ?? reason) && <span role={failure ? 'alert' : 'status'} className={styles.status}>{failure ?? reason}</span>}
       {playerAvailable && sceneApplyReason !== null && <span role="status" className={styles.status}>{sceneApplyReason}</span>}

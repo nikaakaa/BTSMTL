@@ -22,6 +22,8 @@ type Job = { kind: 'idle' }
   | { kind: 'settled'; request: PreviewQuickRequest; reply: PreviewQuickStatusReply }
   | { kind: 'failed' | 'cancel-failed'; request: PreviewQuickRequest; reply: ActiveReply | null; reason: string };
 type QuickPlayback = { origin: number; startedAt: number };
+type RetimeStatus = { kind: 'idle' } | { kind: 'pending'; jobId: PreviewQuickJobId }
+  | { kind: 'failed'; jobId: PreviewQuickJobId; reason: string };
 
 export interface QuickPreviewState {
   target: PreviewQuickTarget | null;
@@ -36,6 +38,7 @@ export interface QuickPreviewState {
   playback: QuickPlayback | null;
   picture: { frame: { value: PreviewQuickFrame; playback: QuickPlayback | null } | null; request: { kind: 'idle' } | { kind: 'pending'; target: PreviewQuickSeekRequest }
     | { kind: 'failed'; reason: string } };
+  retime: RetimeStatus;
   outputDirectory: string;
   // 最近一次读到的入口目录：来源读取失败时入口下拉仍可用，作者能改选别的入口。
   documents: PreviewQuickDescription['documents'];
@@ -406,38 +409,53 @@ async function readPicture(request: PictureRequest, submit: boolean) {
 // 拖动片段时的时间候选：同一时刻只有一个请求在途，在途期间只留最新一次，回来后接着发；
 // 播放器按候选改时间、追到游标单点取姿态写出临时画面，网页像定位一样显示。
 // 候选发完后再按同一时刻定位一次：播放器补画面存入该时刻的正式画面时回这次定位，临时画面随之换掉；新候选发出前撤下这次定位。
-let retimeLatest: { documentId: string; clips: ClipTimeRaw[]; key: string } | null = null;
-let retimeSent: string | null = null;
+type RetimeTarget = { jobId: PreviewQuickJobId; documentId: string; clips: ClipTimeRaw[]; key: string };
+let retimeLatest: RetimeTarget | null = null;
+let retimeSent: RetimeTarget | null = null;
 let retimeBusy = false;
+
+function showRetimeFailure(target: RetimeTarget, reason: string) {
+  if (retimeLatest === target) set({ retime: { kind: 'failed', jobId: target.jobId, reason } });
+}
 
 async function sendRetime() {
   retimeBusy = true;
   let shown = false;
   try {
-    while (retimeLatest !== null && retimeLatest.key !== retimeSent) {
+    while (retimeLatest !== null && retimeLatest !== retimeSent) {
       const target = retimeLatest;
       const state = current();
       const accepted = state.accepted;
-      if (accepted === null || !quickPictureCurrent()) return;
+      if (accepted === null || accepted.jobId !== target.jobId || !quickPictureCurrent()) break;
       abortPictureRequest();
-      retimeSent = target.key;
+      retimeSent = target;
       const request: PreviewQuickRetimeRequest = { requestId: crypto.randomUUID(), sourceRevision: accepted.sourceRevision,
         inputRevision: accepted.plan.inputRevision, seconds: state.seconds, timelineId: target.documentId, clips: target.clips };
-      const reply = await previewApi.retimeQuick(accepted.jobId, request);
-      if (current().accepted !== accepted) return;
-      if (!reply.success) {
-        consoleActions.log('warn', '快预览', reply.message ?? reply.code ?? '片段时间候选未被采用', reply.rawJson);
-        continue;
+      const stillCurrent = () => current().accepted === accepted && quickPictureCurrent();
+      try {
+        const reply = await previewApi.retimeQuick(accepted.jobId, request);
+        if (!stillCurrent()) continue;
+        if (!reply.success) {
+          const reason = reply.message ?? reply.data?.error ?? reply.code ?? '宿主未采用片段时间';
+          showRetimeFailure(target, reason);
+          consoleActions.log('warn', '快预览', reason, reply.rawJson);
+          continue;
+        }
+        const data = reply.data;
+        if (data === null || data.plan === null) throw new Error('片段改时回执缺少预览路线');
+        const frame = receiveFrame(data.frame, accepted, request.requestId, request.seconds);
+        const plan = data.plan;
+        set({ route: { request: accepted.request, plan }, accepted: { ...accepted, plan },
+          retime: retimeLatest === target ? { kind: 'idle' } : current().retime,
+          picture: { frame: { value: frame, playback: null }, request: { kind: 'idle' } } });
+        shown = true;
+      } catch (error) {
+        if (!stillCurrent()) continue;
+        showRetimeFailure(target, error instanceof Error ? error.message : String(error));
+        consoleActions.error('快预览片段时间', error);
       }
-      const frame = receiveFrame(reply.data === null ? null : reply.data.frame, accepted, request.requestId, request.seconds);
-      const plan = reply.data!.plan!;
-      set({ route: { request: accepted.request, plan }, accepted: { ...accepted, plan },
-        picture: { frame: { value: frame, playback: null }, request: { kind: 'idle' } } });
-      shown = true;
     }
     if (shown) requestPicture(true);
-  } catch (error) {
-    consoleActions.error('快预览片段时间', error);
   } finally {
     retimeBusy = false;
   }
@@ -473,6 +491,7 @@ function accept(request: PreviewQuickRequest, reply: PreviewQuickStatusReply, ca
       // 就绪只表示播放器开始烘焙；游标保持在原时刻，画面按时刻定位，由采用触发的取帧接入画面区后请求。
       set({ job: { kind: 'settled', request, reply },
         accepted: { request, jobId: status.jobId, plan: status.plan, sourceRevision: status.source.revision, player: status.player },
+        retime: { kind: 'idle' },
         picture: { frame: null, request: { kind: 'idle' } } });
     } else set({ job: selected ? { kind: 'settled', request, reply } : { kind: 'idle' } });
   }
@@ -745,12 +764,15 @@ export const quickPreview = {
   retryPicture() { requestPicture(true); },
   // 拖动或拉伸文档 Timeline 片段时交给播放器的时间候选：clips 为该 Timeline 全部片段的起止（原始定点值）。
   retime(documentId: string, clips: ClipTimeRaw[]) {
-    const accepted = current().accepted;
-    if (accepted === null || !quickPictureCurrent()) return;
-    const key = JSON.stringify([accepted.jobId, documentId, clips]);
-    if (retimeLatest?.key === key) return;
-    retimeLatest = { documentId, clips, key };
+    const { accepted, retime } = current();
+    if (accepted === null || !quickPictureCurrent()) return false;
+    const jobId = accepted.jobId;
+    const key = JSON.stringify([documentId, clips]);
+    if (retimeLatest?.jobId === jobId && retimeLatest.key === key) return true;
+    retimeLatest = { jobId, documentId, clips, key };
+    if (retime.kind !== 'pending' || retime.jobId !== jobId) set({ retime: { kind: 'pending', jobId } });
     if (!retimeBusy) void sendRetime();
+    return true;
   },
   invalidate(reason: string) {
     autoAttempt = null;

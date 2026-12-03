@@ -255,7 +255,7 @@ export const useWorkbench = create<WorkbenchState>()(() => ({
   inputSource: { kind: 'local' }, localInputLimit: null, inputCatalog: null,
   inputCatalogReading: false, inputCatalogFailure: null, inputSelections: [],
   quickPreview: { target: null, description: { kind: 'idle' }, scheme: null, job: { kind: 'idle' }, accepted: null, route: null, seconds: 0, playback: null,
-    picture: { frame: null, request: { kind: 'idle' } }, outputDirectory: '', documents: [] },
+    picture: { frame: null, request: { kind: 'idle' } }, retime: { kind: 'idle' }, outputDirectory: '', documents: [] },
 
   archiveJobs: [], runSubmission: 'idle', runId: null, receipt: null, summary: null, sealed: false, reviewing: false,
   generation: 0, ...emptyRunData,

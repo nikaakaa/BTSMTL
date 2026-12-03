@@ -315,8 +315,7 @@ function ClipEditing({ elements, rows, offsets, scroller, step, mover }: {
   // 快预览跟手：文档 Timeline 的片段只改时间时把整条 Timeline 的片段起止交给快预览；输入 Timeline、换轨和带标记的平移不走这里。
   const followQuick = (documentId: string, clips: ClipTimeRaw[]) => {
     if (!quickMode || documentId === quickInputTimeline) return false;
-    quickPreview.retime(documentId, clips);
-    return true;
+    return quickPreview.retime(documentId, clips);
   };
   const followDrag = (current: DragSession, result: ReturnType<typeof preview>) => {
     if (result.issue || current.markers.length || (current.edit && !current.multi && current.target !== current.edit.trackId)) return;
