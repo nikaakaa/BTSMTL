@@ -205,7 +205,7 @@
 
 独立宿主的创建目录使用 `macro` 创建共享子图，文件继续保存在 `Graphs/<目录>/graph.json`，根数据声明 `m_ContentDomain = "macro"` 和 `Ownership = "Shared"`。调用节点的 `m_Subgraph` 引用被调用图的 `AuthoringId`。类型查询返回调用端口，节点字段查询返回可用共享目标及随引用保存的参数默认值，文档投影的 `relations` 声明可打开的目标文档。创建目录的 `graphParameters` 声明两组成员与可用值类型，草稿接收这些成员中的 `{name,type}`，为每个参数生成稳定身份。共享子图的图投影用 `macroInterface` 返回现有值参数和支持的类型。保存接口使用 `PUT /api/authoring/documents/macro-interface`，请求包含 `editingView`、`documentPath`、`inputs` 和 `outputs`。保留参数提交 `{id,name,type}`，新增参数提交 `{name,type}`。宿主在作者库的同一事务中核对修订，检查图内锚点与调用节点之间的连线，提交子图和实际需要更新默认值的调用方。所有受影响的文档随正常保存回执返回。快预览从所选入口图或 Timeline 所用图出发，把传递引用的子图和变量声明纳入同一个作者快照。
 
-独立宿主在作者类型目录声明 `features.sharedGraphReferrers`。对共享子图调用 `POST /api/authoring/documents/queries/referrers?documentPath=…`，提交该子图的 `identity` 和当前 `editingView`，即可取得各调用方的文档、文件、节点身份及引用字段位置。节点字段查询从同一编辑视图读取共享子图调用关系。能沿调用回到当前共享子图的候选带有 conflict，查看器显示原因并禁止选择。删除使用原来的文档保存入口。作者库持写锁核对提交后的完整视图，发现仍在使用待删的共享子图或变量声明时拒绝整次提交。
+独立宿主在作者类型目录声明 `features.sharedGraphReferrers`。对共享子图调用 `POST /api/authoring/documents/queries/referrers?documentPath=…`，提交该子图的 `identity` 和当前 `editingView`，即可取得各调用方的文档、文件、节点身份及引用字段位置。节点字段查询从同一编辑视图读取共享子图调用关系。能沿调用回到当前共享子图的候选带有 `conflict`，查看器显示原因并禁止选择。作者库持写锁核对本次提交后的作者视图。普通图、共享子图或 Timeline 图新增或改绑调用时，目标必须仍为共享子图，且调用不能成环。删除或变更共享身份时，仍有调用的目标不能移除。失败返回 HTTP 400 并指出调用节点。调用节点可以先保存，之后再选择目标。变量声明的删除也通过同一个保存入口检查实际引用。
 
 独立宿主和 3C 宿主的图投影随 `relations` 返回去重后的 `dependencyReads`，每项包含 `documentPath` 和 `revision`。这些修订来自本次图投影读取的共享子图与当前图的变量声明。编辑视图已有相应草稿时，使用草稿的 `expectedRevision`。网页在同一 `documents/changes` 请求中跟踪这些修订，按原图投影、字段和黑板交互读取更新。同一 Timeline 的多张图共用一份变量声明时，只登记该文档一次。
 

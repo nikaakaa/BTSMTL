@@ -12,6 +12,7 @@ sealed class StandaloneSharedGraphs(IReadOnlyList<AuthoringDocumentSnapshot> wor
         .ToDictionary(document => document.Identity, StringComparer.Ordinal);
     readonly Dictionary<string, BtsmtlGraphDocument> m_Graphs = new(StringComparer.Ordinal);
     readonly Dictionary<string, GraphNodePort[]> m_Ports = new(StringComparer.Ordinal);
+    ILookup<string, string>? m_CallersByTarget;
 
     public static bool IsShared(AuthoringDocumentSnapshot document) =>
         document.Kind == AuthoringDocumentKind.Graph && document.ContentDomain == "macro" &&
@@ -49,7 +50,7 @@ sealed class StandaloneSharedGraphs(IReadOnlyList<AuthoringDocumentSnapshot> wor
 
     public HashSet<string> TransitiveCallers(string target)
     {
-        var callersByTarget = Documents
+        var callersByTarget = m_CallersByTarget ??= Documents
             .SelectMany(owner => CallNodes(owner.Root)
                 .Select(node => (Caller: owner.Identity, Target: (string?)node[BtsmtlGraphDocumentNode.CalleeMember])))
             .Where(link => link.Target is not null)
