@@ -66,22 +66,6 @@ public sealed class AuthoringFolders
         return path;
     }
 
-    public void RequireSaveRevision(string directory, string? expectedRevision)
-    {
-        string name = Path.GetFileName(directory);
-        if (expectedRevision == null)
-        {
-            if (File.Exists(directory) || Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any())
-                throw new InvalidOperationException($"{m_Kind} '{name}' 的首次保存目标已被占用，请读取现有内容后再保存。");
-            return;
-        }
-        if (!Directory.Exists(directory))
-            throw new InvalidOperationException($"{m_Kind} '{name}' 的已保存来源已被移除，请重新读取当前内容。");
-        string revision = Snapshot(name, directory).Content.Revision;
-        if (revision != expectedRevision)
-            throw new InvalidOperationException($"{m_Kind} '{name}' 的磁盘来源已变化，期望修订 {expectedRevision}、实际 {revision}，请重新读取后再保存。");
-    }
-
     public IReadOnlyList<AuthoringDocumentSnapshot> WriteRecording(string directory, SkillAuthoringWrite content,
         IReadOnlyList<BtsmtlGraphVariableDeclarations> variables)
     {
@@ -111,21 +95,6 @@ public sealed class AuthoringFolders
         HashSet<string> written = writes.Select(write => write.DirectoryPath).ToHashSet(StringComparer.Ordinal);
         return m_Documents.Save(writes, []).GetAwaiter().GetResult()
             .Where(document => written.Contains(document.DirectoryPath)).ToArray();
-    }
-
-    public void Delete(IReadOnlyList<AuthoringDocumentSnapshot> documents)
-    {
-        string? other = documents.SelectMany(document => Directory.EnumerateFiles(document.DirectoryPath, "*", SearchOption.AllDirectories))
-            .FirstOrDefault(path => !string.Equals(Path.GetExtension(path), ".json", StringComparison.OrdinalIgnoreCase));
-        if (other != null)
-            throw new InvalidDataException($"{m_Kind}目录包含非 JSON 作者文件 '{other}'，不能删除整个目录。");
-        m_Commits.Commit(documents.SelectMany(document => document.Files.Keys.Select(file =>
-            new AuthoringFileChange(Path.Combine(document.DirectoryPath, file), null, document.FileRevision(file)))).ToArray());
-        foreach (AuthoringDocumentSnapshot document in documents)
-            foreach (string directory in Directory.EnumerateDirectories(document.DirectoryPath, "*", SearchOption.AllDirectories)
-                         .OrderByDescending(path => path.Length).Append(document.DirectoryPath))
-                if (!Directory.EnumerateFileSystemEntries(directory).Any())
-                    Directory.Delete(directory);
     }
 
     public (SkillAuthoringSnapshot Content, SkillAuthoringFileRevision[] Files) Snapshot(string name, string directory) =>

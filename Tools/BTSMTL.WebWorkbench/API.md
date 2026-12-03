@@ -109,9 +109,11 @@
 
 保存事务先读取一次工作区并核对 `reads` 与 `writes` 的修订。修订匹配后，项目适配器用这份快照整理草稿。存储按同一份快照校验并原子提交；修订不匹配时，工作台收到 HTTP 409 和发生变化的文档修订。
 
+宿主在 `AuthoringDocumentType` 设置 `DeleteThroughPublication` 时，该类型通过 `IAuthoringPublicationAdapter.Delete` 删除。编辑视图提交这类文档的 `deleted:true` 会收到 HTTP 400。普通保存继续处理该类型的创建与编辑。
+
 | 方法与路径 | 参数或请求 | 响应 |
 | --- | --- | --- |
-| `GET /api/authoring/documents/types` | 无 | `types` 为文档类型目录，`features` 声明 `projectTools` 与 `animationLibrary`。语义角色随单份文档返回 |
+| `GET /api/authoring/documents/types` | 无 | `types` 为文档类型目录。条目的 `deleteThroughPublication` 声明专用删除入口，`features` 声明 `projectTools` 与 `animationLibrary`。语义角色随单份文档返回 |
 | `GET /api/authoring/documents` | `kind?` | 文档目录及适配提供的元数据 |
 | `GET /api/authoring/documents/content` | `documentPath`，可选 `revision` | 文档原文与修订；带上已读 `revision` 且未变化时只回 `{success, changed:false, revision}`，不含正文 |
 | `POST /api/authoring/documents/changes?wait=20` | `[{documentPath, revision, includeContent?}]`，同一路径可带多个读取方的修订 | 返回 `{success, changes:[{documentPath, revision, document?}]}`。每个路径只查询一次，当前修订与任一约定修订不符时返回一项。请求 `includeContent` 的读取方修订落后时附现存文档原文。空修订表示文档缺失。 |
@@ -122,7 +124,7 @@
 | `POST /api/authoring/documents/document?documentPath=` | `{offset?,limit?,graphId?,editingView?}` | 文档的图与引用关系，不要求先创建运行 |
 | `GET /api/authoring/documents/creation-options` | 无 | 创建类型、根类型、正式初始 configuration 与语义角色 |
 | `POST /api/authoring/documents/create` | `{type,parameters:{configuration,entryGraph}}` | 未保存草稿，含 documentPath/rootFile/identity/name/files；名称取根合同的 displayName 字段 |
-| `POST /api/authoring/documents/delete?documentPath=` | `{expectedRevision,editingView}` | 删除回执；仍有外部引用或共享内容时明确拒绝 |
+| `POST /api/authoring/documents/delete?documentPath=` | `{expectedRevision,editingView}` | 宿主的专用文档删除回执。宿主可以按自身领域检查授予、外部引用和共享内容 |
 | `POST /api/authoring/documents/exports/{kind}?documentPath=` | 对应导出请求 | `CompilationReport` 或导出产物回执 |
 | `GET /api/authoring/documents/exports/files/{kind}/{key}/{path}?documentPath=` | 可选下载名 | 原导出文件 |
 | `GET /api/authoring/publication/scopes` | 无 | 适配提供的发布范围目录（载体）；产品由项目适配自行确定，编辑器不选择 |

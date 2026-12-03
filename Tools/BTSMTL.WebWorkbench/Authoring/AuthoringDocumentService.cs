@@ -29,7 +29,8 @@ public sealed class AuthoringDocumentService
         ["types"] = new JArray(Adapter.DocumentTypes.Select(type => new JObject
         {
             ["id"] = type.Id, ["displayName"] = type.DisplayName, ["rootType"] = type.RootType?.FullName,
-            ["directory"] = type.Directory, ["rootFile"] = type.RootFile
+            ["directory"] = type.Directory, ["rootFile"] = type.RootFile,
+            ["deleteThroughPublication"] = type.DeleteThroughPublication
         }))
     };
 
@@ -188,6 +189,8 @@ public sealed class AuthoringDocumentService
         .Select(write =>
         {
             AuthoringDocumentKind kind = AuthoringDocumentKind.All.Single(kind => kind.Id == write.Kind);
+            if (write.Deleted && Adapter.DocumentTypes.Any(type => type.Id == kind.Id && type.DeleteThroughPublication))
+                throw new ArgumentException($"文档「{write.DocumentPath}」需要通过 /api/authoring/documents/delete 删除。");
             string directory = DirectoryPath(write.DocumentPath);
             return write.Deleted ? AuthoringDocumentWrite.Delete(kind, directory, write.ExpectedRevision)
                 : new AuthoringDocumentWrite(kind, directory, write.ExpectedRevision, write.Files);

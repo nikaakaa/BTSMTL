@@ -477,12 +477,16 @@ namespace BTSMTL.Authoring.Workspace
                         changes.Add(new AuthoringFileChange(path, file.Value));
                 }
                 foreach (string removed in previous.Keys.Except(write.Files.Keys, StringComparer.Ordinal))
-                    changes.Add(new AuthoringFileChange(DocumentFile(directory, removed), null));
+                    changes.Add(new AuthoringFileChange(DocumentFile(directory, removed), null,
+                        write.IsDeletion ? document.FileRevision(removed) : null));
             }
             Commits.Commit(changes);
             foreach (AuthoringDocumentWrite write in planned)
-                if (write.IsDeletion && Directory.Exists(write.DirectoryPath) && !Directory.EnumerateFileSystemEntries(write.DirectoryPath).Any())
-                    Directory.Delete(write.DirectoryPath);
+                if (write.IsDeletion && Directory.Exists(write.DirectoryPath))
+                    foreach (string directory in Directory.EnumerateDirectories(write.DirectoryPath, "*", SearchOption.AllDirectories)
+                                 .OrderByDescending(path => path.Length).Append(write.DirectoryPath))
+                        if (!Directory.EnumerateFileSystemEntries(directory).Any())
+                            Directory.Delete(directory);
             return Task.FromResult((edited, result));
         });
 
