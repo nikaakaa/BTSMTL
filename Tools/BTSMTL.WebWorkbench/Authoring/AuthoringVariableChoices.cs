@@ -18,14 +18,8 @@ namespace BTSMTL.WebWorkbench
                 StringComparer.Ordinal).ToArray();
             return new JObject
             {
-                ["types"] = new JArray(CompileValueTypes.WithEnums(enums).Select(type => new JObject
-                {
-                    ["typeId"] = CompileValueTypes.Id(type), ["clrType"] = type.FullName,
-                    ["valueKind"] = type.Kind.ToString(),
-                    ["defaultValue"] = BtsmtlGraphVariableDeclarationsJson.CreateDefault(type),
-                    ["enumMembers"] = type.IsEnum ? EnumMembers(enums.Single(declared =>
-                        declared.AssemblyQualifiedName == type.EnumIdentity)) : null
-                })),
+                ["types"] = new JArray(CompileValueTypes.WithEnums(enums).Select(type => TypeDescription(type,
+                    type.IsEnum ? enums.Single(declared => declared.AssemblyQualifiedName == type.EnumIdentity) : null))),
                 ["scopes"] = new JArray(Enum.GetValues<PipelineBlackboardVariableScope>().Select(scope => new JObject
                 {
                     ["name"] = scope.ToString(), ["value"] = (int)scope,
@@ -46,6 +40,23 @@ namespace BTSMTL.WebWorkbench
                     }))
             };
         }
+
+        public static JArray DescribeExistingTypes(BtsmtlGraphVariableDeclarations declarations, JToken choices)
+        {
+            var selectable = choices["types"]!.Select(type => (string)type["typeId"]!).ToHashSet(StringComparer.Ordinal);
+            return new JArray(declarations.Variables.Where(variable => !selectable.Contains(variable.TypeId))
+                .DistinctBy(variable => variable.TypeId, StringComparer.Ordinal)
+                .Select(variable => variable.ValueType)
+                .Select(type => TypeDescription(type, type.IsEnum ? CompileValueTypes.ClrType(type) : null)));
+        }
+
+        static JObject TypeDescription(CompileValueType type, Type? enumType) => new()
+        {
+            ["typeId"] = CompileValueTypes.Id(type), ["clrType"] = type.FullName,
+            ["valueKind"] = type.Kind.ToString(),
+            ["defaultValue"] = BtsmtlGraphVariableDeclarationsJson.CreateDefault(type),
+            ["enumMembers"] = enumType == null ? null : EnumMembers(enumType)
+        };
 
         static JArray EnumMembers(Type type) => new JArray(Enum.GetNames(type).Select(name => new JObject
         {

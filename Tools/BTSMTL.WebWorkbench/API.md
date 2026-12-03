@@ -138,6 +138,8 @@
 
 目录与查询另有 `GET /api/authoring/catalog` 及 `POST /api/authoring/types/describe`、`/scopes/read`、`/resources/objects`、`/documents/queries/variables`、`/documents/variables/edit`，请求合同见 `Contracts/SkillAuthoringContracts.cs`。合同查询由 BTSMTL 挂载并交 `IAuthoringContractAdapter`，作用域与对象候选交 `IAuthoringResourceAdapter`。`GET /api/authoring/catalog` 的条目只含 `value/display/context/revision`，条目 `data` 由引用、范围与资源对象等单项查询给出；带上已读 `revision` 且未变化时 `changed:false`、`domains:null`。
 
+`/api/authoring/documents/queries/variables` 返回声明、可新建类型的 `choices`，以及已有声明额外使用的 `existingTypes`。类型元数据按保存的 `m_TypeId` 描述。枚举成员从当前平台解析出的正式 CLR 类型取得，作者文件沿用原类型身份。网页用两者的身份索引绘制黑板，用 `choices.types` 提供新建候选。
+
 导出成功后，`fileName` 和 `downloadUrl` 描述主下载，`files` 列出可独立下载的配套文件。宿主提供 ZIP 时，包内条目使用 `files` 给出的相对路径，解压后可保留编译产物的目录结构。
 
 3C 的 `/api/authoring/abilities/runtime/read` 与 `/configure` 由项目 Host 挂载，供 Unity 原生发布绑定读取、回写运行资产目标。
@@ -205,7 +207,7 @@
 
 独立宿主在作者类型目录声明 `features.sharedGraphReferrers`。对共享子图调用 `POST /api/authoring/documents/queries/referrers?documentPath=…`，提交该子图的 `identity` 和当前 `editingView`，即可取得各调用方的文档、文件、节点身份及引用字段位置。节点字段查询从同一编辑视图读取共享子图调用关系。能沿调用回到当前共享子图的候选带有 conflict，查看器显示原因并禁止选择。删除使用原来的文档保存入口。作者库持写锁核对提交后的完整视图，发现仍在使用待删的共享子图或变量声明时拒绝整次提交。
 
-独立宿主的图投影随 `relations` 返回去重后的 `dependencyReads`，每项包含 `documentPath` 和 `revision`。这些修订来自本次图投影读取的共享子图与当前图的变量声明。编辑视图已有相应草稿时，使用草稿的 `expectedRevision`。网页在同一 `documents/changes` 请求中跟踪这些修订，按原图投影、字段和黑板交互读取更新。同一 Timeline 的多张图共用一份变量声明时，只登记该文档一次。
+独立宿主和 3C 宿主的图投影随 `relations` 返回去重后的 `dependencyReads`，每项包含 `documentPath` 和 `revision`。这些修订来自本次图投影读取的共享子图与当前图的变量声明。编辑视图已有相应草稿时，使用草稿的 `expectedRevision`。网页在同一 `documents/changes` 请求中跟踪这些修订，按原图投影、字段和黑板交互读取更新。同一 Timeline 的多张图共用一份变量声明时，只登记该文档一次。
 
 ## Live 生命周期、载入与控制
 

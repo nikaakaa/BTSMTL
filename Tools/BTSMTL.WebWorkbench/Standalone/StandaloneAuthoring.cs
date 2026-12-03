@@ -195,14 +195,8 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         var dependencies = new HashSet<AuthoringDocumentSnapshot>();
         AuthoringGraphProjection[] graphs = GraphFiles(document.Kind, document.Files.Keys)
             .Select(file => ProjectGraph(document, file, layout, variableKinds, sharedGraphs, relations, dependencies)).ToArray();
-        var variableOwners = graphs.Select(graph => graph.VariableOwnerId).ToHashSet(StringComparer.Ordinal);
-        dependencies.UnionWith(captured.Where(candidate => candidate.Kind == AuthoringDocumentKind.Variables &&
-            variableOwners.Contains(candidate.Identity)));
-        var draftRevisions = (input.EditingView?.Writes ?? []).ToDictionary(write => write.DocumentPath,
-            write => write.ExpectedRevision, StringComparer.Ordinal);
-        AuthoringDocumentReadRevision[] dependencyReads = dependencies.OrderBy(dependency => dependency.DocumentPath, StringComparer.Ordinal)
-            .Select(dependency => new AuthoringDocumentReadRevision(dependency.DocumentPath,
-                draftRevisions.GetValueOrDefault(dependency.DocumentPath, dependency.Revision))).ToArray();
+        AuthoringDocumentReadRevision[] dependencyReads = AuthoringDocumentService.GraphDependencies(captured,
+            graphs.Select(graph => graph.VariableOwnerId), dependencies, input.EditingView);
         SkillAuthoringFile[] files = document.Files.OrderBy(file => file.Key, StringComparer.Ordinal)
             .Select(file => new SkillAuthoringFile(file.Key, file.Value)).ToArray();
         var source = new SkillAuthoringSnapshot(document.DocumentPath, document.Revision, files, files,

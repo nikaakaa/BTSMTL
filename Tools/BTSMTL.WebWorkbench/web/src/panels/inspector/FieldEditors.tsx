@@ -693,7 +693,7 @@ export function BlackboardFields({ ownerId, editable }: { ownerId: string | null
     {(failure ?? source.failure) && <div role="alert" className={styles.issue}>{failure ?? source.failure}</div>}
     <fieldset disabled={source.writing} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
       {query.value.m_Variables.map(variable => <BlackboardVariable key={variable.m_Declaration.m_VariableId}
-        ownerId={ownerId} variable={variable} choices={query.choices} editable={editable} perform={perform} />)}
+        ownerId={ownerId} variable={variable} type={query.typesById.get(variable.m_TypeId)!} choices={query.choices} editable={editable} perform={perform} />)}
       {!query.value.m_Variables.length && <div className={styles.note}>没有变量</div>}
       {editable && <Fold nested title="添加变量" defaultOpen>
         <Row label="名称"><TextInput aria-label="变量名称" placeholder="留空使用正式默认名称" value={draft.name}
@@ -710,13 +710,12 @@ export function BlackboardFields({ ownerId, editable }: { ownerId: string | null
   </>;
 }
 
-function BlackboardVariable({ ownerId, variable, choices, editable, perform }: {
-  ownerId: string; variable: VariableEntry; choices: VariablesQuery['choices']; editable: boolean;
+function BlackboardVariable({ ownerId, variable, type, choices, editable, perform }: {
+  ownerId: string; variable: VariableEntry; type: VariableType; choices: VariablesQuery['choices']; editable: boolean;
   perform(action: () => Promise<unknown>): void;
 }) {
   const declaration = variable.m_Declaration;
   const id = declaration.m_VariableId;
-  const type = choices.types.find(type => type.typeId === variable.m_TypeId)!;
   const scope = choices.scopes.find(scope => scope.value === declaration.m_Scope)!;
   const configure = (changes: VariableDeclarationChanges) => perform(() => graphAuthoring.setDeclarationValue(ownerId, id, changes));
   const projectedKind = declaration.m_InputBinding !== null &&

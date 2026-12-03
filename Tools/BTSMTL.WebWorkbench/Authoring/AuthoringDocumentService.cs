@@ -139,11 +139,13 @@ public sealed class AuthoringDocumentService
     {
         IReadOnlyList<AuthoringDocumentSnapshot> view = await Capture(request);
         AuthoringDocumentSnapshot owner = VariablesOwner(view, ownerId);
+        var declarations = BtsmtlGraphVariableDeclarationsJson.Read(owner.Root);
+        JToken choices = Adapter.VariableTypeChoices();
         return new JObject
         {
             ["success"] = true, ["document"] = Describe(owner, false),
-            ["value"] = BtsmtlGraphVariableDeclarationsJson.Write(BtsmtlGraphVariableDeclarationsJson.Read(owner.Root)),
-            ["choices"] = Adapter.VariableTypeChoices()
+            ["value"] = BtsmtlGraphVariableDeclarationsJson.Write(declarations),
+            ["choices"] = choices, ["existingTypes"] = AuthoringVariableChoices.DescribeExistingTypes(declarations, choices)
         };
     }
 
@@ -181,6 +183,19 @@ public sealed class AuthoringDocumentService
 
     static AuthoringDocumentSnapshot VariablesOwner(IReadOnlyList<AuthoringDocumentSnapshot> view, string ownerId) =>
         view.Single(document => document.Kind == AuthoringDocumentKind.Variables && document.Identity == ownerId);
+
+    public static AuthoringDocumentReadRevision[] GraphDependencies(IReadOnlyList<AuthoringDocumentSnapshot> view,
+        IEnumerable<string?> variableOwners, IEnumerable<AuthoringDocumentSnapshot> related, AuthoringDocumentEditingView? editingView)
+    {
+        var owners = variableOwners.ToHashSet(StringComparer.Ordinal);
+        var drafts = (editingView?.Writes ?? []).ToDictionary(write => write.DocumentPath,
+            write => write.ExpectedRevision, StringComparer.Ordinal);
+        return related.Concat(view.Where(document => document.Kind == AuthoringDocumentKind.Variables && owners.Contains(document.Identity)))
+            .DistinctBy(document => document.DocumentPath, StringComparer.Ordinal)
+            .OrderBy(document => document.DocumentPath, StringComparer.Ordinal)
+            .Select(document => new AuthoringDocumentReadRevision(document.DocumentPath,
+                drafts.GetValueOrDefault(document.DocumentPath, document.Revision))).ToArray();
+    }
 
     public AuthoringDocumentRead[] Reads(AuthoringDocumentEditingView request) => request.Reads.Select(read =>
         new AuthoringDocumentRead(DirectoryPath(read.DocumentPath), read.Revision)).ToArray();

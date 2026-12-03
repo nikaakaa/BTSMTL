@@ -24,8 +24,9 @@ const readVariableDeclarations = object({ m_OwnerId: text, m_Revision: text, m_V
 export const readVariablesValue = (value: unknown, path = 'VariableDeclarations') =>
   ({ ...hosted({})(value, path) as JsonObject, ...readVariableDeclarations(value, path) });
 export type VariablesValue = ReturnType<typeof readVariablesValue>;
+const variableType = object({ typeId: text, clrType: text, valueKind: text, defaultValue: parsedJson, enumMembers: nullable(array(enumMember)) });
 const choices = object({
-  types: array(object({ typeId: text, clrType: text, valueKind: text, defaultValue: parsedJson, enumMembers: nullable(array(enumMember)) })),
+  types: array(variableType),
   scopes: array(object({ name: text, value: number, defaultLifetime: number, lifetimes: array(number) })),
   lifetimes: array(enumMember),
   // 句柄投影固定所产出句柄的种类。
@@ -33,7 +34,12 @@ const choices = object({
   objectKinds: array(object({ id: text, displayName: text, parent: nullable(text) })),
 });
 const result = { success: boolean, document: readWorkspaceDocumentInfo, value: readVariablesValue, availability: readAuthoringAvailability };
-const readQuery = object({ ...result, choices });
+const readVariablesQuery = object({ ...result, choices, existingTypes: array(variableType) });
+const readQuery = (value: unknown) => {
+  const { existingTypes, ...query } = readVariablesQuery(value, 'Variables');
+  const typesById = new Map([...query.choices.types, ...existingTypes].map(type => [type.typeId, type]));
+  return { ...query, typesById };
+};
 const readEdit = (value: unknown) => ({ ...object({ ...result, variableId: text, editingView: readWorkspaceEditingView })(value, 'VariablesEdit'),
   ...readWorkspaceDocumentView(value, 'VariablesEdit') });
 
@@ -54,7 +60,7 @@ export type VariableOperation =
 export const variablesApi = {
   query: (ownerId: string, editingView: WorkspaceEditingView, signal?: AbortSignal) =>
     postText('/api/authoring/documents/queries/variables', { ownerId, editingView }, signal)
-      .then(body => readQuery(parseSkillJson(body), 'Variables')),
+      .then(body => readQuery(parseSkillJson(body))),
   edit: (ownerId: string, editingView: WorkspaceEditingView, operation: VariableOperation) =>
     postText('/api/authoring/documents/variables/edit', stringifySkillJson({ ownerId, editingView, operation }, '\n'))
       .then(body => readEdit(parseSkillJson(body))),
