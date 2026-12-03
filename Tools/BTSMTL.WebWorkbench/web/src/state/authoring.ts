@@ -785,12 +785,17 @@ export const authoringActions = {
       if (!opened || opened.revision !== null || !isDocumentDirty(opened)) {
         const snapshot = await workspaceDocumentsApi.open(target.documentPath, controller.signal);
         controller.signal.throwIfAborted();
-        setDocument({ kind: snapshot.kind, rootFile: snapshot.rootFile, identity: snapshot.identity,
-          sourceIdentity: snapshot.sourceIdentity, contentDomain: snapshot.contentDomain, authoringType: snapshot.authoringType ?? null,
-          name: snapshot.name, roles: snapshot.roles,
-          ...(!opened || opened.revision === null ? { revision: snapshot.revision, sourceFiles: snapshot.files,
-            ...(usesGraphModels(snapshot) ? {} : { files: snapshot.files }) } : {}),
-        }, target);
+        if (opened && opened.revision !== null) {
+          authoringActions.acceptExternalChanges([
+            { documentPath: key, revision: snapshot.revision, document: snapshot },
+          ], state.documents);
+        } else {
+          setDocument({ kind: snapshot.kind, rootFile: snapshot.rootFile, identity: snapshot.identity,
+            sourceIdentity: snapshot.sourceIdentity, contentDomain: snapshot.contentDomain, authoringType: snapshot.authoringType ?? null,
+            name: snapshot.name, roles: snapshot.roles, revision: snapshot.revision, sourceFiles: snapshot.files,
+            ...(usesGraphModels(snapshot) ? {} : { files: snapshot.files }),
+          }, target);
+        }
       }
       await reloadDocument(target, controller.signal);
       controller.signal.throwIfAborted();
