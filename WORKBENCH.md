@@ -2,7 +2,7 @@
 
 这个源码包包含图、共享子图、Timeline 和变量的浏览器编辑器、Float32 预览运行时和可编辑示例。构建输入来自 `SOURCE_REVISION` 标出的提交。许可见 [LICENSE](LICENSE)。
 
-安装 .NET 10 SDK、Node.js 22.12 或更新版本与 PowerShell 7。在解压目录运行以下命令。
+安装 .NET 10 SDK、Node.js 22.12 或更新版本与 PowerShell 7。将 ZIP 解压到新目录，在该目录运行以下命令。
 
 ```powershell
 $exampleLibrary = './Tools/BTSMTL.WebWorkbench/Examples/AnimationLibrary/library.json'

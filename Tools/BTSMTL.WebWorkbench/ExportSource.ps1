@@ -8,9 +8,7 @@ $repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $output = [IO.Path]::GetFullPath($OutputPath, (Get-Location).Path)
 $commit = git -C $repository rev-parse --verify --end-of-options "$Revision^{commit}"
 if ($LASTEXITCODE -ne 0) { throw "无法解析源码修订 $Revision。" }
-$timestamp = git -C $repository show --no-patch --format=%ct $commit
-if ($LASTEXITCODE -ne 0) { throw "无法读取源码修订 $commit 的提交时间。" }
-$entryTime = [DateTimeOffset]::FromUnixTimeSeconds([long]$timestamp)
+$entryTime = [DateTimeOffset]::new(2000, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
 $workRoot = [IO.Path]::GetFullPath((Join-Path $repository '.codex/tmp/workbench-source'))
 $job = Join-Path $workRoot ([Guid]::NewGuid().ToString('N').Substring(0, 12))
 $snapshot = Join-Path $job 'src'

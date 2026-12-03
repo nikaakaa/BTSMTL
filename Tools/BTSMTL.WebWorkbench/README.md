@@ -4,7 +4,7 @@
 
 ## 独立源码包
 
-在开发仓库中可按提交导出独立版源码。Git 读取指定提交，.NET SDK 从该提交的 Standalone 工程确认启动项目并求出项目引用和编译输入。导出包含网页、文档、示例、许可、依赖锁文件和 `SOURCE_REVISION`。导出读取 Git 修订时统一使用 LF，使文本内容与本机 Git 换行设置无关。
+在开发仓库中可按提交导出独立版源码。Git 读取指定提交，.NET SDK 从该提交的 Standalone 工程确认启动项目并求出项目引用和编译输入。导出包含网页、文档、示例、许可、依赖锁文件和 `SOURCE_REVISION`。导出将 Git 文本统一为 LF，ZIP 条目使用固定时间。解包后，MSBuild 将 `SOURCE_REVISION` 写入程序集元数据。重新启动同一版本时可沿用未过期的程序集，源码包修订变化时由 MSBuild 重新编译。
 
 ```powershell
 ./Tools/BTSMTL.WebWorkbench/ExportSource.ps1 -OutputPath ./.codex/tmp/BTSMTL-WebWorkbench-Source.zip

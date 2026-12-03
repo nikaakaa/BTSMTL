@@ -1,0 +1,12 @@
+<Project>
+  <Target Name="AddBtsmtlSourceRevisionMetadata"
+          BeforeTargets="GetAssemblyAttributes"
+          Condition="Exists('$(MSBuildThisFileDirectory)SOURCE_REVISION')">
+    <ReadLinesFromFile File="$(MSBuildThisFileDirectory)SOURCE_REVISION">
+      <Output TaskParameter="Lines" ItemName="_BtsmtlSourceRevision" />
+    </ReadLinesFromFile>
+    <ItemGroup>
+      <AssemblyMetadata Include="BTSMTL.SourceRevision" Value="@(_BtsmtlSourceRevision)" />
+    </ItemGroup>
+  </Target>
+</Project>
