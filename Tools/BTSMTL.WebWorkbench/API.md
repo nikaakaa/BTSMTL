@@ -289,7 +289,7 @@ HTTP Live 与 WS `status.live` 共用同一完整读取器，均解码 `player.s
 
 工作台优先复用空闲 Player。达到适配器的 `PoolLimit` 之前，服务把已测得的 Player 峰值工作集字节数交给 `CanStartAdditionalPlayer`，由项目宿主决定是否允许并行增加一个进程。
 
-作业 stage 为 `queued/running/completed/failed/cancelled/rejected/unavailable`。按原 `statusPath` 读取，直到实际终态；失败是否有可读档案取原清单／回执，不用 stage 名字捏造空档案。
+作业先原子写入包含请求及受理进程的回执，再进入队列。同一 `requestId` 以原参数提交时读取原回执，参数变化时返回 409。按 `statusPath` 查询 `queued` 和 `running`。完成后的回执保留 `completed`、`failed`、`cancelled`、`rejected` 或 `unavailable`。重开工作台时，若原进程已退出且回执仍在排队或运行，查询显示 `interrupted`。如果旧回执的进程信息缺失或当前 Host 无法核对，显示 `unconfirmed`，保留既有回执与载入结果。两种情况下都可以用新作业身份重录。可回看的帧来自已经封存的档案。
 
 新建运行或保存后生成的录制，自动打开时使用 `firstImageFrameIndex` 定位首张已录画面。这个值是从 0 起的归档帧序号。宿主给出 `null` 时，从第一个逻辑帧回看。指定了 URL 中 `frame` 的回看仍定位该实际帧，画面按所选帧读取。
 

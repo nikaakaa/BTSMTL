@@ -20,26 +20,40 @@ public static class PreviewPublishedFile
     static readonly int s_NameOffset = Marshal.OffsetOf<RenameInfo>(nameof(RenameInfo.FileName)).ToInt32();
     static readonly int s_LengthOffset = Marshal.OffsetOf<RenameInfo>(nameof(RenameInfo.FileNameLength)).ToInt32();
 
-    public static void Write(string path, Action<Stream> write)
+    public static void Write(string path, Action<Stream> write) => Publish(path, write, overwrite: true);
+
+    internal static bool TryCreate(string path, Action<Stream> write) => Publish(path, write, overwrite: false);
+
+    static bool Publish(string path, Action<Stream> write, bool overwrite)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string pending = path + "." + Guid.NewGuid().ToString("N") + ".write";
-        if (OperatingSystem.IsWindows())
+        if (OperatingSystem.IsWindows() && overwrite)
         {
             WriteWindows(path, pending, write);
-            return;
+            return true;
         }
-        var stream = new FileStream(pending, FileMode.CreateNew, FileAccess.Write);
+
+        bool published = false;
         try
         {
-            using (stream)
+            using (var stream = new FileStream(pending, FileMode.CreateNew, FileAccess.Write))
                 write(stream);
-            File.Move(pending, path, overwrite: true);
+            try
+            {
+                File.Move(pending, path, overwrite);
+                published = true;
+                return true;
+            }
+            catch (IOException) when (!overwrite && File.Exists(path))
+            {
+                return false;
+            }
         }
-        catch
+        finally
         {
-            File.Delete(pending);
-            throw;
+            if (!published)
+                File.Delete(pending);
         }
     }
 

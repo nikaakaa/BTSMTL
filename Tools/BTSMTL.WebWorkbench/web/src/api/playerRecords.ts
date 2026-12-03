@@ -57,7 +57,7 @@ function hosted<Shape extends Record<string, Decoder<unknown>>>(shape: Shape) {
 const jobId = identity<'job'>();
 const liveId = identity<'live'>();
 const buildId = identity<'build'>();
-const jobStage = choice('queued', 'running', 'completed', 'failed', 'cancelled', 'rejected', 'unavailable');
+const jobStage = choice('queued', 'running', 'completed', 'failed', 'cancelled', 'rejected', 'unavailable', 'interrupted', 'unconfirmed');
 const observationChannel = choice('logic', 'bones', 'camera', 'physics', 'graph', 'stateMachine', 'timeline',
   'blackboard', 'ports', 'input', 'images');
 const previewMode = choice('off', 'quick', 'real');

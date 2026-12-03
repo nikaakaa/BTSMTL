@@ -1,4 +1,7 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
@@ -8,6 +11,7 @@ using Newtonsoft.Json.Linq;
 namespace BTSMTL.WebWorkbench;
 
 public sealed record PlayerPreviewResume(Guid LiveId, JsonObject Command);
+public sealed record PlayerPreviewJobOwner(string Machine, string Platform, int ProcessId, DateTime StartedAtUtc);
 public sealed record PlayerPreviewJobReceipt(PlayerPreviewRequest Request, string Stage,
     DateTimeOffset AcceptedAt, DateTimeOffset? FinishedAt, Guid? LiveId, string? ArchivePath,
     PlayerCommandReceipt? Load, JsonObject? Result, string? Error, Guid? CachedFrom = null)
@@ -16,6 +20,7 @@ public sealed record PlayerPreviewJobReceipt(PlayerPreviewRequest Request, strin
     public string PlayerBuildId => Request.PlayerBuildId;
     public string StatusPath => $"/api/preview/player-jobs/{JobId:N}";
     public PlayerPreviewResume? Resume { get; init; }
+    public PlayerPreviewJobOwner? Owner { get; init; }
     public string? AdoptedMode { get; init; }
 }
 
@@ -28,6 +33,7 @@ public sealed partial class PlayerPreviewJobs
 {
     const int QueueCapacity = 8;
     const int ArchiveCacheCapacity = 16;
+    static readonly PlayerPreviewJobOwner s_Owner = CurrentOwner();
     readonly Channel<QueuedPlayerPreview> m_Queue = Channel.CreateBounded<QueuedPlayerPreview>(new BoundedChannelOptions(QueueCapacity)
     { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
     readonly ConcurrentDictionary<Guid, SemaphoreSlim> m_Gates = new();
@@ -73,23 +79,16 @@ public sealed partial class PlayerPreviewJobs
         await gate.WaitAsync();
         try
         {
-            string directory = RequestDirectory(input.RequestId);
-            string requestPath = Path.Combine(directory, "request.json");
-            object requestValue = resume == null
-                ? input : new { Request = input, Resume = resume };
-            byte[] request = System.Text.Encoding.UTF8.GetBytes(AuthoringJsonText.Compact(JToken.Parse(
-                JsonSerializer.Serialize(requestValue, WorkbenchArtifacts.JsonOptions))));
-            if (File.Exists(requestPath))
-            {
-                if (!File.ReadAllBytes(requestPath).AsSpan().SequenceEqual(request))
-                    throw new InvalidOperationException("同一Player作业身份已用于不同构建、内容、输入或采集范围。");
-                return ReadJobReceipt(input.RequestId);
-            }
-            Directory.CreateDirectory(directory);
-            WorkbenchArtifacts.WriteBytes(requestPath, request);
+            string path = ReceiptPath(input.RequestId);
             var receipt = new PlayerPreviewJobReceipt(input, "queued", DateTimeOffset.UtcNow,
-                null, null, null, null, null, null) { Resume = resume };
-            SaveJob(receipt);
+                null, null, null, null, null, null) { Resume = resume, Owner = s_Owner };
+            if (File.Exists(path) || !WorkbenchArtifacts.TryCreate(path, receipt))
+            {
+                PlayerPreviewJobReceipt recorded = ReadObservedJob(path);
+                if (RequestIdentity(recorded.Request, recorded.Resume) != RequestIdentity(input, resume))
+                    throw new InvalidOperationException("同一Player作业身份已用于不同构建、内容、输入或采集范围。");
+                return recorded;
+            }
             var cancellation = CancellationTokenSource.CreateLinkedTokenSource(m_Stop.Token);
             m_Cancellations[input.RequestId] = cancellation;
             if (!m_Queue.Writer.TryWrite(new(receipt, live, port, cancellation)))
@@ -112,7 +111,7 @@ public sealed partial class PlayerPreviewJobs
             players = m_Pool.Count;
         return new(QueueCapacity, m_PoolLimit, players, m_Queue.Reader.Count, ArchiveCacheCapacity,
             Directory.Exists(directory) ? Directory.EnumerateFiles(directory, "receipt.json", SearchOption.AllDirectories)
-                .Select(path => WorkbenchArtifacts.Read<PlayerPreviewJobReceipt>(path)).OrderByDescending(receipt => receipt.AcceptedAt).ToArray()
+                .Select(ReadObservedJob).OrderByDescending(receipt => receipt.AcceptedAt).ToArray()
                 : []);
     }
 
@@ -470,14 +469,60 @@ public sealed partial class PlayerPreviewJobs
         }
     }
 
-    string RequestDirectory(Guid id) => Path.Combine(m_Runs, "player-jobs", id.ToString("N"));
+    static string RequestIdentity(PlayerPreviewRequest request, PlayerPreviewResume? resume)
+    {
+        object value = resume is null ? request : new { Request = request, Resume = resume };
+        return AuthoringJsonText.Compact(JToken.Parse(JsonSerializer.Serialize(value, WorkbenchArtifacts.JsonOptions)));
+    }
 
-    PlayerPreviewJobReceipt ReadJobReceipt(Guid id) =>
-        WorkbenchArtifacts.Read<PlayerPreviewJobReceipt>(Path.Combine(RequestDirectory(id), "receipt.json"));
+    static PlayerPreviewJobOwner CurrentOwner()
+    {
+        using var process = Process.GetCurrentProcess();
+        return new(Environment.MachineName, RuntimeInformation.RuntimeIdentifier, process.Id,
+            process.StartTime.ToUniversalTime());
+    }
+
+    enum OwnerState { Running, Exited, Unconfirmed }
+
+    static OwnerState ObserveOwner(PlayerPreviewJobOwner? owner)
+    {
+        if (owner == s_Owner)
+            return OwnerState.Running;
+        if (owner is null || owner.Machine != s_Owner.Machine || owner.Platform != s_Owner.Platform)
+            return OwnerState.Unconfirmed;
+        try
+        {
+            using var process = Process.GetProcessById(owner.ProcessId);
+            return process.HasExited || process.StartTime.ToUniversalTime() != owner.StartedAtUtc
+                ? OwnerState.Exited : OwnerState.Running;
+        }
+        catch (ArgumentException) { return OwnerState.Exited; }
+        catch (InvalidOperationException) { return OwnerState.Exited; }
+        catch (Win32Exception) { return OwnerState.Unconfirmed; }
+    }
+
+    static PlayerPreviewJobReceipt ReadObservedJob(string path)
+    {
+        var receipt = WorkbenchArtifacts.Read<PlayerPreviewJobReceipt>(path);
+        if (receipt.Stage is not ("queued" or "running"))
+            return receipt;
+        return ObserveOwner(receipt.Owner) switch
+        {
+            OwnerState.Running => receipt,
+            OwnerState.Exited => receipt with { Stage = "interrupted",
+                Error = "受理录制的 Host 已退出，未收到录制结束回执。可从当前内容新建运行。" },
+            _ => receipt with { Stage = "unconfirmed",
+                Error = "当前 Host 无法核对这条录制的受理进程，尚未确认录制终态。可查看原 Host 或新建运行。" }
+        };
+    }
+
+    string ReceiptPath(Guid id) => Path.Combine(m_Runs, "player-jobs", id.ToString("N"), "receipt.json");
+
+    PlayerPreviewJobReceipt ReadJobReceipt(Guid id) => ReadObservedJob(ReceiptPath(id));
 
     PlayerPreviewJobReceipt SaveJob(PlayerPreviewJobReceipt receipt)
     {
-        WorkbenchArtifacts.Write(Path.Combine(RequestDirectory(receipt.JobId), "receipt.json"), receipt);
+        WorkbenchArtifacts.Write(ReceiptPath(receipt.JobId), receipt);
         return receipt;
     }
 

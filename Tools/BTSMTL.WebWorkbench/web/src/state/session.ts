@@ -31,7 +31,7 @@ type RunPreparation = { kind: 'selection'; mode?: PlayerPreviewMode } | {
 
 export const stageNames: Record<PlayerJobStage, string> = {
   queued: '排队中', running: '运行中', completed: '已封存', failed: '执行失败',
-  cancelled: '已取消', rejected: '被拒绝', unavailable: '不可用',
+  cancelled: '已取消', rejected: '被拒绝', unavailable: '不可用', interrupted: '已中断', unconfirmed: '终态未确认',
 };
 export const runStageName = (job: PlayerJobReceipt) =>
   job.stage === 'failed' && job.load?.stage === 'rejected' ? 'Player 拒绝采用' : stageNames[job.stage];

@@ -26,6 +26,9 @@ public static class WorkbenchArtifacts
     public static void Write<T>(string path, T value) =>
         PreviewPublishedFile.Write(path, stream => JsonSerializer.Serialize(stream, value, JsonOptions));
 
+    internal static bool TryCreate<T>(string path, T value) =>
+        PreviewPublishedFile.TryCreate(path, stream => JsonSerializer.Serialize(stream, value, JsonOptions));
+
     public static void WriteBytes(string path, byte[] bytes) => PreviewPublishedFile.Write(path, stream => stream.Write(bytes));
 
     public static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
