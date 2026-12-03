@@ -722,7 +722,7 @@ function BlackboardVariable({ ownerId, variable, choices, editable, perform }: {
   const projectedKind = declaration.m_InputBinding !== null &&
     choices.inputProjections.find(item => item.value === declaration.m_InputBinding!.m_Projection)?.objectKind != null;
   return <Fold nested title={variable.m_Name} name={id} summary={type.typeId}
-    actions={editable && <Button variant="ghost" className={styles.iconButton} tip="删除变量与声明；引用它的节点保存时由编译报告" aria-label="删除变量"
+    actions={editable && <Button variant="ghost" className={styles.iconButton} tip="删除变量草稿" aria-label="删除变量"
       onClick={() => perform(() => graphAuthoring.removeVariable(ownerId, id))}><CloseIcon /></Button>}>
     {editable ? <>
       <Row label="名称"><TextValue label="名称" value={variable.m_Name} onSet={next =>

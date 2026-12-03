@@ -29,11 +29,14 @@ sealed class StandaloneVariableNodeType(Type type, string displayName, CompileVa
         return (name, new(definition.MakeGenericType(argument), $"{label} ({CompileValueTypes.Id(value)})", value));
     }
 
+    public (string? OwnerId, string? VariableId) Binding(JObject source) =>
+        ((string?)source[m_Owner.SerializedMemberPath.Single()], (string?)source[m_Variable.SerializedMemberPath.Single()]);
+
     public IBtsmtlVariableFlowNode Create(JObject source)
     {
         var node = (IBtsmtlVariableFlowNode)Activator.CreateInstance(type)!;
-        node.ConfigureVariable((string?)source[m_Owner.SerializedMemberPath.Single()],
-            (string?)source[m_Variable.SerializedMemberPath.Single()]);
+        var (ownerId, variableId) = Binding(source);
+        node.ConfigureVariable(ownerId, variableId);
         return node;
     }
 

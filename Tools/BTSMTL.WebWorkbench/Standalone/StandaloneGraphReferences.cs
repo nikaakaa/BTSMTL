@@ -1,5 +1,6 @@
 using BTSMTL.Authoring.Graph;
 using BTSMTL.Authoring.Workspace;
+using BTSMTL.Graphs;
 using Newtonsoft.Json.Linq;
 
 namespace BTSMTL.WebWorkbench;
@@ -25,44 +26,69 @@ static class StandaloneGraphReferences
     public static void ValidateRemovals(IReadOnlyList<AuthoringDocumentSnapshot> before,
         IReadOnlyList<AuthoringDocumentSnapshot> after, IReadOnlyList<AuthoringDocumentWrite> writes)
     {
-        var deleted = writes.Where(write => write.IsDeletion &&
-                (write.Kind == AuthoringDocumentKind.Graph || write.Kind == AuthoringDocumentKind.Variables))
+        var changed = writes.Where(write => write.Kind == AuthoringDocumentKind.Variables ||
+                (write.Kind == AuthoringDocumentKind.Graph && write.IsDeletion))
             .Select(write => write.DirectoryPath).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (deleted.Count == 0)
+        if (changed.Count == 0)
             return;
+
         var shared = new HashSet<string>(StringComparer.Ordinal);
-        var variables = new HashSet<string>(StringComparer.Ordinal);
+        var previousOwners = new Dictionary<string, AuthoringDocumentSnapshot>(StringComparer.Ordinal);
         foreach (AuthoringDocumentSnapshot document in before)
         {
-            if (!deleted.Contains(document.DirectoryPath))
+            if (!changed.Contains(document.DirectoryPath))
                 continue;
-            if (StandaloneSharedGraphs.IsShared(document))
+            if (document.Kind == AuthoringDocumentKind.Variables)
+                previousOwners.Add(document.Identity, document);
+            else if (StandaloneSharedGraphs.IsShared(document))
                 shared.Add(document.Identity);
-            else if (document.Kind == AuthoringDocumentKind.Variables)
-                variables.Add(document.Identity);
         }
+        if (shared.Count == 0 && previousOwners.Count == 0)
+            return;
+
+        var removedVariables = new Dictionary<string, Dictionary<string, string>>(StringComparer.Ordinal);
         foreach (AuthoringDocumentSnapshot document in after)
         {
-            if (StandaloneSharedGraphs.IsShared(document))
+            if (document.Kind == AuthoringDocumentKind.Variables &&
+                previousOwners.Remove(document.Identity, out var previous))
+            {
+                var retained = BtsmtlGraphVariableDeclarationsJson.Read(document.Root).Variables
+                    .Select(variable => variable.VariableId).ToHashSet(StringComparer.Ordinal);
+                var removed = BtsmtlGraphVariableDeclarationsJson.Read(previous.Root).Variables
+                    .Where(variable => !retained.Contains(variable.VariableId))
+                    .ToDictionary(variable => variable.VariableId, variable => variable.Name, StringComparer.Ordinal);
+                if (removed.Count != 0)
+                    removedVariables.Add(document.Identity, removed);
+            }
+            else if (shared.Count != 0 && StandaloneSharedGraphs.IsShared(document))
                 shared.Remove(document.Identity);
-            else if (document.Kind == AuthoringDocumentKind.Variables)
-                variables.Remove(document.Identity);
         }
-        if (shared.Count == 0 && variables.Count == 0)
+        if (shared.Count == 0 && previousOwners.Count == 0 && removedVariables.Count == 0)
             return;
 
         foreach (var (owner, file, graph) in Graphs(after))
         {
-            string variableOwner = (string)graph["VariableOwnerId"]!;
-            if (variables.Contains(variableOwner))
-                throw new ArgumentException($"变量声明「{variableOwner}」仍由「{owner.DocumentPath}/{file}」使用。");
-            if (shared.Count == 0)
-                continue;
-            foreach (JObject call in StandaloneSharedGraphs.CallNodes(graph))
+            string? variableOwner = (string?)graph["VariableOwnerId"];
+            Dictionary<string, string>? removedFromGraph = null;
+            if (variableOwner is not null)
             {
-                string? target = (string?)call[BtsmtlGraphDocumentNode.CalleeMember];
-                if (target is not null && shared.Contains(target))
-                    throw new ArgumentException($"共享子图「{target}」仍由「{owner.DocumentPath}/{file}」的节点「{call["UID"]}」调用。");
+                if (previousOwners.ContainsKey(variableOwner))
+                    throw new ArgumentException($"变量声明「{variableOwner}」仍由「{owner.DocumentPath}/{file}」使用。");
+                removedVariables.TryGetValue(variableOwner, out removedFromGraph);
+            }
+            if (shared.Count == 0 && removedFromGraph is null)
+                continue;
+
+            foreach (JObject node in (JArray)graph["allNodes"]!)
+            {
+                string type = (string)node["type"]!;
+                if (shared.Count != 0 && StandaloneSharedGraphs.IsCallNodeType(type) &&
+                    (string?)node[BtsmtlGraphDocumentNode.CalleeMember] is { } target && shared.Contains(target))
+                    throw new ArgumentException($"共享子图「{target}」仍由「{owner.DocumentPath}/{file}」的节点「{node["UID"]}」调用。");
+                if (removedFromGraph is not null && StandaloneVariableNodeType.All.TryGetValue(type, out var variable) &&
+                    variable.Binding(node) is (string referencedOwner, string variableId) && referencedOwner == variableOwner &&
+                    removedFromGraph.TryGetValue(variableId, out var name))
+                    throw new ArgumentException($"变量「{name}」仍被「{owner.DocumentPath}/{file}」的节点「{node["UID"]}」引用。");
             }
         }
     }

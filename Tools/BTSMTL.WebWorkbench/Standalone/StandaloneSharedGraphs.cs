@@ -17,9 +17,11 @@ sealed class StandaloneSharedGraphs(IReadOnlyList<AuthoringDocumentSnapshot> wor
         document.Kind == AuthoringDocumentKind.Graph && document.ContentDomain == "macro" &&
         (string?)document.Root["Ownership"] == "Shared";
 
+    public static bool IsCallNodeType(string type) =>
+        BtsmtlGraphDocumentViews.MacroNodeRole(type) == CompileNodeRole.MacroCall;
+
     public static IEnumerable<JObject> CallNodes(JObject graph) =>
-        ((JArray)graph["allNodes"]!).Cast<JObject>().Where(node =>
-            BtsmtlGraphDocumentViews.MacroNodeRole((string)node["type"]!) == CompileNodeRole.MacroCall);
+        ((JArray)graph["allNodes"]!).Cast<JObject>().Where(node => IsCallNodeType((string)node["type"]!));
 
     public IEnumerable<AuthoringDocumentSnapshot> Documents => m_Owners.Values;
 
@@ -68,7 +70,7 @@ sealed class StandaloneSharedGraphs(IReadOnlyList<AuthoringDocumentSnapshot> wor
         var pending = new Stack<BtsmtlGraphDocument>(roots);
         while (pending.TryPop(out var graph))
             foreach (BtsmtlGraphDocumentNode node in graph.Nodes)
-                if (BtsmtlGraphDocumentViews.MacroNodeRole(node.TypeName) == CompileNodeRole.MacroCall &&
+                if (IsCallNodeType(node.TypeName) &&
                     Owner(node.CalleeId) is { } callee && seen.Add(callee.Identity))
                 {
                     yield return callee;
