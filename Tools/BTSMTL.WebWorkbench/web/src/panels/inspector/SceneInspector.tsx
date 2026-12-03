@@ -97,7 +97,7 @@ function NewScenario({ onCreated }: { onCreated(): void }) {
 function LocalInputChoices() {
   const { scene, catalog, choices, limit, limitValue, error } = useWorkbench(useShallow(state => ({
     scene: selectedScene(state), catalog: state.inputCatalog, limit: state.host?.inputLimit,
-    choices: state.inputChoices, limitValue: state.localInputLimit, error: state.inputCatalogFailure,
+    choices: state.inputSelections, limitValue: state.localInputLimit, error: state.inputCatalogFailure,
   })));
   if (!scene) return <Empty text="先选择场景" />;
   if (error !== null) return <ErrorLine text="输入方案读取失败" entryId={error} />;
@@ -106,21 +106,21 @@ function LocalInputChoices() {
     {catalog.players.map(player => {
       const selected = choices.find(choice => choice.actorId === player.actorId);
       const options = player.localPlans.flatMap(plan => plan.schemes.map(scheme => ({
-        value: JSON.stringify([plan.path, scheme.index]), label: `${plan.name} / ${scheme.name}`,
-        choice: { actorId: player.actorId, inputPlanRoot: plan.path, inputPlanRevision: plan.revision, schemeIndex: scheme.index },
-        plan,
+        value: JSON.stringify([plan.path, scheme.id]), label: `${plan.name} / ${scheme.name}`,
+        choice: { actorId: player.actorId, inputPlanRoot: plan.path, schemeId: scheme.id },
+        plan, scheme,
       })));
       const current = selected ? options.find(option => option.choice.inputPlanRoot === selected.inputPlanRoot &&
-        option.choice.schemeIndex === selected.schemeIndex) : null;
+        option.choice.schemeId === selected.schemeId) : null;
       return <div key={player.actorId} className={styles.list}>
         <Select label={`${player.actorId} 输入方案`} placeholder={`${player.actorId} 输入方案`}
           value={current?.value ?? null} options={options} disabled={!options.length}
           onChange={value => contentActions.selectInputPlan(options.find(option => option.value === value)!.choice)} />
         <Button disabled={!current}
           onClick={() => {
-            const { plan, choice } = current!;
+            const { plan, scheme, choice } = current!;
             void authoringActions.openInput(authoringOwner(plan.documentPath),
-              `inputs/${plan.id}.json`, choice.schemeIndex, choice.actorId).then(() => openPanel('timeline'));
+              `inputs/${plan.id}.json`, scheme.index, choice.actorId).then(() => openPanel('timeline'));
           }}>编辑所选方案</Button>
       </div>;
     })}

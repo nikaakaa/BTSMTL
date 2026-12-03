@@ -10,7 +10,7 @@ import { authoringActions, authoringDocument, isDocumentDirty, useAuthoring } fr
 import { projectActions } from '../../state/project';
 import { edgeSelectId } from '../../state/graphModel';
 import { consoleActions, contentActions, selectionActions, useWorkbench } from '../../state/store';
-import { quickRunInputChoice } from '../../state/quickInput';
+import { localPlayerInputs, quickRunInputSelection } from '../../state/inputPlans';
 import { session } from '../../state/session';
 import { playerService } from '../../state/player';
 import { Facts, Fold, IdentityFold, PanelBar } from '../../ui/blocks';
@@ -132,7 +132,7 @@ async function runInput(selection: PreviewQuickInputSource) {
   const current = useWorkbench.getState();
   if (quickTargetKey(current.quickPreview.target) !== targetKey || quickInputSourceKey(current.quickPreview.scheme) !== schemeKey)
     throw new Error('场景、入口或输入选择已变化，本次真实运行准备已取消');
-  const choice = quickRunInputChoice(current.inputCatalog!, reply.data.actorId, source);
+  const choice = quickRunInputSelection(current.inputCatalog!, reply.data.actorId, source);
   contentActions.selectInputSource({ kind: 'local' });
   contentActions.selectInputPlan(choice);
   const mode = current.host!.modes.find(item => item.createsRun)!;
@@ -144,8 +144,11 @@ async function runInput(selection: PreviewQuickInputSource) {
   const owner = authoringOwner(root.authoring.documentPath);
   if (await authoringActions.open(owner) !== 'opened') throw new Error('预览入口文档尚未打开，未提交真实运行');
   const prepared = useWorkbench.getState();
+  if (prepared.inputCatalog === null) throw new Error('当前场景尚未读取输入方案');
+  const inputs = localPlayerInputs(prepared.inputCatalog, prepared.inputSelections);
+  if (inputs.kind === 'unavailable') throw new Error(inputs.reason);
   await authoringActions.save('apply', { kind: 'local', [prepared.host!.inputLimit.name]: prepared.localInputLimit,
-    players: prepared.inputChoices });
+    players: inputs.players });
   const outcome = authoringDocument(useAuthoring.getState(), owner).lastSave;
   if (outcome?.preview === null || outcome?.preview === undefined || !outcome.ok)
     throw new Error(outcome?.message ?? '入口内容尚未应用，未提交真实运行');

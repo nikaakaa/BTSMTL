@@ -1,12 +1,14 @@
 import { ApiError } from '../api/http';
 import { playerApi } from '../api/player';
 import { previewApi } from '../api/preview';
+import type { SourceFile } from '../api/types';
 import {
   newPlayerJobId, readPlayerJobId, readPlayerJobRequest,
   type PlayerCreationRequest, type PlayerJobId, type PlayerJobReceipt, type PlayerJobStage, type PlayerPreviewMode,
   type PlayerPreviewTarget, type PlayerSceneContent,
 } from '../api/playerRecords';
 import { archive, type ArchiveStart } from './archive';
+import { localPlayerInputs } from './inputPlans';
 import {
   connectionActions, consoleActions, contentActions, getState, isCurrent, runActions, selectedPreviewScene, selectedScene, useWorkbench,
 } from './store';
@@ -53,11 +55,10 @@ let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let heartbeat: ReturnType<typeof setInterval> | null = null;
 let controller: AbortController | null = null;
 
-function selectedStart(modeId = getState().previewMode) {
-  const state = getState();
+function selectedStart(modeId?: PlayerPreviewMode, state = getState()) {
   const { host } = state;
   if (!state.hostAvailable || host === null) return { kind: 'unavailable', reason: '宿主不可用' } as const;
-  const mode = host.modes.find(item => item.id === modeId);
+  const mode = host.modes.find(item => item.id === (modeId ?? state.previewMode));
   if (!mode) return { kind: 'unavailable', reason: '先选择预览档位' } as const;
   if (!mode.available || !mode.createsRun) return { kind: 'unavailable', reason: mode.reason } as const;
   if (!host.player.available) return { kind: 'unavailable', reason: host.player.reason ?? '当前没有可录制的 Player 构建' } as const;
@@ -75,15 +76,19 @@ function selectedStart(modeId = getState().previewMode) {
     return { ...recording, source: replay.source };
   }
   if (!state.inputCatalog) return { kind: 'unavailable', reason: '先读取当前场景的输入方案' } as const;
-  for (const player of state.inputCatalog.players) {
-    if (!player.localPlans.length) return { kind: 'unavailable', reason: `${player.actorId} 没有可用的本地输入方案` } as const;
-    if (!state.inputChoices.some(choice => choice.actorId === player.actorId))
-      return { kind: 'unavailable', reason: `先为 ${player.actorId} 选择输入方案` } as const;
-  }
+  const inputs = localPlayerInputs(state.inputCatalog, state.inputSelections);
+  if (inputs.kind === 'unavailable') return inputs;
   const limit = host.inputLimit;
   if (state.localInputLimit === null) return { kind: 'unavailable', reason: `填写${limit.displayName}` } as const;
   return { ...recording,
-    source: { kind: 'local', [limit.name]: state.localInputLimit, players: state.inputChoices } } as const;
+    source: { kind: 'local', [limit.name]: state.localInputLimit, players: inputs.players } } as const;
+}
+
+async function readSceneInputs(scene: SourceFile, signal?: AbortSignal) {
+  const catalog = await previewApi.inputs(scene.path, scene.revision, signal);
+  signal?.throwIfAborted();
+  contentActions.setInputCatalog(scene.path, catalog);
+  return catalog;
 }
 
 function recordingRequest({ scene, source, viewport }: {
@@ -159,7 +164,10 @@ useWorkbench.subscribe((state, previous) => {
 
 export const session = {
   async prepareRun(input: RunPreparation, signal?: AbortSignal) {
-    const selected = input.kind === 'selection' ? selectedStart(input.mode) : {
+    const state = getState();
+    const inputScene = input.kind === 'selection' && state.inputSource?.kind === 'local' ? selectedScene(state) : undefined;
+    const selectionState = inputScene === undefined ? state : { ...state, inputCatalog: await readSceneInputs(inputScene, signal) };
+    const selected = input.kind === 'selection' ? selectedStart(input.mode, selectionState) : {
       kind: 'adopted' as const, playerBuildId: input.target.playerBuildId, source: input.target.content.source, viewport: input.viewport,
       scene: { path: input.target.content.scene, revision: input.target.content.revision },
     };
@@ -278,7 +286,7 @@ export const session = {
     useWorkbench.setState({ inputCatalogReading: true, inputCatalogFailure: null });
     let failure: number | null = null;
     try {
-      contentActions.setInputCatalog(scene.path, await previewApi.inputs(scene.path, scene.revision, signal));
+      await readSceneInputs(scene, signal);
     } catch (error) {
       failure = consoleActions.error('content', error);
     }

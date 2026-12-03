@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { ApiError, isAbort } from '../api/http';
 import type {
   ArchiveLogicRecord, ArchivePresentationRecord, AuthorTimeline, Availability, ExecutionCall, Frame, FrozenInputTimeline, HostDescription, ImageSourceAvailability,
-  InputCatalog, InputTimeline, LiveCommandResult, LivePlayer, PlayerBuild, PlayerInputChoice, RouteFrame,
+  InputCatalog, InputTimeline, LiveCommandResult, LivePlayer, PlayerBuild, RouteFrame,
   SourceFile, Sources, ViewerLive,
 } from '../api/types';
 import type { AuthoringGraph } from '../api/authoring';
@@ -13,6 +13,8 @@ import type {
   PlayerDataCurve, PlayerCurveSample,
   PlayerJobReceipt, PlayerPreviewMode, PlayerSummary, PlayerUnavailablePage, PreviewPosition, PreviewSampleSource,
 } from '../api/playerRecords';
+
+import { resolveInputScheme, type InputPlanSelection } from './inputPlans';
 
 // ── connection ──
 export interface ConnectionSlice {
@@ -38,7 +40,7 @@ export interface ContentSlice {
   // 所选场景的输入声明由 session 自动读取；失败时为控制台条目。
   inputCatalogReading: boolean;
   inputCatalogFailure: number | null;
-  inputChoices: PlayerInputChoice[];
+  inputSelections: InputPlanSelection[];
   quickPreview: QuickPreviewState;
 }
 
@@ -248,7 +250,7 @@ export const useWorkbench = create<WorkbenchState>()(() => ({
 
   sources: null, previewMode: null, contentSelection: null, scenePreview: null,
   inputSource: { kind: 'local' }, localInputLimit: null, inputCatalog: null,
-  inputCatalogReading: false, inputCatalogFailure: null, inputChoices: [],
+  inputCatalogReading: false, inputCatalogFailure: null, inputSelections: [],
   quickPreview: { target: null, description: { kind: 'idle' }, scheme: null, job: { kind: 'idle' }, accepted: null, route: null, seconds: 0, playback: null,
     picture: { frame: null, request: { kind: 'idle' } }, outputDirectory: '', documents: [] },
 
@@ -322,12 +324,12 @@ export const contentActions = {
     const before = selectedScene(state)?.revision;
     const after = selectedScene({ sources, contentSelection })?.revision;
     set({ sources, contentSelection, ...(before === after ? {} : {
-      scenePreview: null, inputCatalog: null, inputCatalogFailure: null, inputChoices: [],
+      scenePreview: null, inputCatalog: null, inputCatalogFailure: null, inputSelections: [],
     }) });
   },
   selectContent(contentSelection: ContentSelection | null) {
     if (contentSelectionKey(getState().contentSelection) === contentSelectionKey(contentSelection)) return;
-    set({ contentSelection, scenePreview: null, inputCatalog: null, inputCatalogFailure: null, inputChoices: [] });
+    set({ contentSelection, scenePreview: null, inputCatalog: null, inputCatalogFailure: null, inputSelections: [] });
   },
   applyScenePreview(scenePreview: ContentSlice['scenePreview']) {
     const base = selectedScene(getState());
@@ -346,17 +348,16 @@ export const contentActions = {
     const scene = selectedScene(state);
     if (scene?.path !== scenePath || scene.revision !== inputCatalog.revision) return;
     // 保留仍有效的选择；没有选择的角色默认用第一个本地输入方案的第一套方案，打开即可新建运行。
-    const inputChoices = inputCatalog.players.flatMap(player => {
-      const choice = state.inputChoices.find(item => item.actorId === player.actorId);
-      const plan = choice && player.localPlans.find(item => item.path === choice.inputPlanRoot && item.schemes.some(scheme => scheme.index === choice.schemeIndex));
-      if (choice && plan) return [{ ...choice, inputPlanRevision: plan.revision }];
+    const inputSelections = inputCatalog.players.flatMap(player => {
+      const selection = state.inputSelections.find(item => item.actorId === player.actorId);
+      if (selection !== undefined && resolveInputScheme(player, selection) !== null) return [selection];
       const first = player.localPlans.find(item => item.schemes.length > 0);
-      return first ? [{ actorId: player.actorId, inputPlanRoot: first.path, inputPlanRevision: first.revision, schemeIndex: first.schemes[0].index }] : [];
+      return first ? [{ actorId: player.actorId, inputPlanRoot: first.path, schemeId: first.schemes[0].id }] : [];
     });
-    set({ inputCatalog, inputChoices });
+    set({ inputCatalog, inputSelections });
   },
-  selectInputPlan(choice: PlayerInputChoice) {
-    set({ inputChoices: [...getState().inputChoices.filter(item => item.actorId !== choice.actorId), choice] });
+  selectInputPlan(selection: InputPlanSelection) {
+    set({ inputSelections: [...getState().inputSelections.filter(item => item.actorId !== selection.actorId), selection] });
   },
 };
 
