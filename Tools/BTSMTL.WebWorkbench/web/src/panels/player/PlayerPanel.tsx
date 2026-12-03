@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import { useShallow } from 'zustand/react/shallow';
 import type { CameraCommand, PlayerState, VideoFrame } from '../../api/types';
 import { clockPosition, positionValue, samePreviewLoad, type LivePlayer } from '../../api/playerRecords';
-import type { PreviewQuickFrame } from '../../api/previewQuickRecords';
+import type { PreviewQuickFrame, PreviewQuickJobId } from '../../api/previewQuickRecords';
 import { isRestoringRunAddress } from '../../shell/address';
 import { usePanelAnimationFrame, usePanelId, usePanelParams, usePanelVisible, usePanelWindow } from '../../shell/panel';
 import { clearRendered, reportRendered } from '../../shell/readiness';
@@ -10,7 +10,7 @@ import { liveSurface, playerService, sceneLoadContent } from '../../state/player
 import { sharedSurfaceAvailable, surfaceFrame } from '../../shell/sharedSurface';
 import { authoringDocument, useAuthoring, useDocumentObservationNotice } from '../../state/authoring';
 import { session } from '../../state/session';
-import { quickJobCancellable, quickJobFailure, quickJobProgress, quickPictureCurrent, quickPreview, quickSurface, type QuickPreviewState } from '../../state/quickPreview';
+import { quickJobCancellable, quickJobFailure, quickJobProgress, quickPictureJobId, quickPreview, quickSurface, type QuickPreviewState } from '../../state/quickPreview';
 import { openPanel } from '../../shell/layout';
 import { consoleActions, getState, isQuickPreviewActive, selectedPreviewScene, selectionActions, useWorkbench, type ArchiveFrame, type ArchiveImage } from '../../state/store';
 import { Empty, PanelBar } from '../../ui/blocks';
@@ -67,32 +67,31 @@ function QuickPreviewPicture() {
   const root = useRef<HTMLDivElement>(null);
   useViewportMeasure(root);
   const state = useWorkbench(current => current.quickPreview);
-  const pictureCurrent = useWorkbench(quickPictureCurrent);
+  const jobId = useWorkbench(quickPictureJobId);
   const job = state.job;
   const progress = quickJobProgress(job);
   const reason = state.description.kind === 'failed' || state.description.kind === 'stale' ? state.description.reason
     : quickPreview.sourceUnavailableReason();
-  const accepted = pictureCurrent ? state.accepted : null;
   return <div className={styles.root}>
     <PanelBar wrap><strong>快速预览</strong>
       <Button onClick={() => openPanel('timeline')}>打开 Timeline</Button>
       {quickJobCancellable(job) &&
-        <Button onClick={() => void quickPreview.cancel()}>{job.kind === 'settled' ? '结束预览' : '取消预览'}</Button>}
+        <Button onClick={() => void quickPreview.cancel()}>{job.kind === 'ready' || job.kind === 'settled' ? '结束预览' : '取消预览'}</Button>}
     </PanelBar>
     <div ref={root} className={styles.root}>
       {reason !== null && <Empty text={reason} />}
       {quickJobFailure(job) !== null && <Empty text={quickJobFailure(job)!} />}
       {state.description.kind === 'loading' && <Empty text="正在读取当前作者来源与输入方案" />}
       {progress !== null && <div role="status">{progress}</div>}
-      {accepted === null ? reason === null && state.description.kind !== 'loading' && progress === null && quickJobFailure(job) === null &&
+      {jobId === null ? reason === null && state.description.kind !== 'loading' && progress === null && quickJobFailure(job) === null &&
         <Empty text="在 Timeline 输入轨编辑按键，快速预览自动出画面；拖动游标查看对应画面。" />
-        : <QuickPreviewStage key={accepted.jobId} result={accepted} seconds={state.seconds} picture={state.picture} />}
+        : <QuickPreviewStage key={jobId} jobId={jobId} seconds={state.seconds} picture={state.picture} />}
     </div>
   </div>;
 }
 
-function QuickPreviewStage({ result, seconds, picture }: {
-  result: NonNullable<QuickPreviewState['accepted']>; seconds: number; picture: QuickPreviewState['picture'];
+function QuickPreviewStage({ jobId, seconds, picture }: {
+  jobId: PreviewQuickJobId; seconds: number; picture: QuickPreviewState['picture'];
 }) {
   const video = useRef<HTMLCanvasElement>(null);
   const panelWindow = usePanelWindow();
@@ -113,7 +112,7 @@ function QuickPreviewStage({ result, seconds, picture }: {
     const frame = snapshot.value;
     const ownsFrame = () => {
       const state = getState().quickPreview;
-      return active && state.picture.frame === snapshot && quickPictureCurrent();
+      return active && state.picture.frame === snapshot && quickPictureJobId() === frame.jobId;
     };
     // 播放器已把该帧写进快预览共享画面区；按回执的帧槽序号取像素，帧槽已被更新的定位覆盖就等那次的回执重画。
     const surface = surfaceFrame(quickSurface, frame.surfaceSequence);
@@ -146,7 +145,7 @@ function QuickPreviewStage({ result, seconds, picture }: {
     return () => { active = false; };
   }, [snapshot, visible, panelWindow]);
   const request = picture.request;
-  return <div className={styles.stage} data-quick-job-id={result.jobId} data-quick-target-seconds={seconds}
+  return <div className={styles.stage} data-quick-job-id={jobId} data-quick-target-seconds={seconds}
     data-quick-frame-request-id={drawn?.requestId} data-quick-sampled-seconds={drawn?.sampledSeconds}
     data-quick-sampled-revision={drawn?.sampledRevision} data-quick-source-revision={drawn?.sourceRevision}
     data-quick-input-revision={drawn?.inputRevision}>

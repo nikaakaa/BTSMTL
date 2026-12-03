@@ -2,7 +2,7 @@ import { previewApi } from '../api/preview';
 import type {
   PreviewQuickDescription, PreviewQuickDescriptionReply, PreviewQuickRequest,
   PreviewQuickStatusReply, PreviewQuickTarget, PreviewQuickPlan, PreviewQuickJobId,
-  PreviewQuickAuthoringTarget, PreviewQuickInputSource,
+  PreviewQuickAuthoringTarget, PreviewQuickInputSource, PreviewQuickStatus, PreviewQuickSource,
   PreviewQuickFrame, PreviewQuickPlayer, PreviewQuickSeekRequest, PreviewQuickRetimeRequest,
 } from '../api/previewQuickRecords';
 import { playerApi } from '../api/player';
@@ -15,10 +15,15 @@ import { consoleActions, getState, isQuickPreviewActive, selectedScene, useWorkb
 type Description = { kind: 'idle' } | { kind: 'loading' } | { kind: 'stale'; reason: string }
   | { kind: 'ready'; target: PreviewQuickTarget; reply: PreviewQuickDescriptionReply & { data: PreviewQuickDescription } }
   | { kind: 'failed'; reason: string; reply: PreviewQuickDescriptionReply | null };
-type ActiveReply = PreviewQuickStatusReply & { data: NonNullable<PreviewQuickStatusReply['data']> };
+type ActiveReply = PreviewQuickStatusReply & { data: PreviewQuickStatus };
+type ReadyStatus = PreviewQuickStatus & { stage: 'ready'; source: PreviewQuickSource; plan: PreviewQuickPlan } &
+  ({ player: null } | { player: PreviewQuickPlayer });
+type PictureStatus = ReadyStatus & { player: PreviewQuickPlayer };
+type ReadyReply = PreviewQuickStatusReply & { data: ReadyStatus };
 type Job = { kind: 'idle' }
   | { kind: 'starting' | 'starting-cancelled'; request: PreviewQuickRequest }
   | { kind: 'running' | 'cancelling'; request: PreviewQuickRequest; reply: ActiveReply }
+  | { kind: 'ready'; request: PreviewQuickRequest; reply: ReadyReply }
   | { kind: 'settled'; request: PreviewQuickRequest; reply: PreviewQuickStatusReply }
   | { kind: 'failed' | 'cancel-failed'; request: PreviewQuickRequest; reply: ActiveReply | null; reason: string };
 type QuickPlayback = { origin: number; startedAt: number };
@@ -30,8 +35,6 @@ export interface QuickPreviewState {
   description: Description;
   scheme: PreviewQuickInputSource | null;
   job: Job;
-  accepted: { request: PreviewQuickRequest; jobId: PreviewQuickJobId; plan: PreviewQuickPlan; sourceRevision: string;
-    player: PreviewQuickPlayer } | null;
   // Host 静态推导的路线：作业状态一带计划就采用，不等播放器画面；画面准备失败时仍显示输入推出的 Timeline。
   route: { request: PreviewQuickRequest; plan: PreviewQuickPlan } | null;
   seconds: number;
@@ -46,6 +49,7 @@ export interface QuickPreviewState {
 
 export const quickJobCancellable = (job: Job) => {
   if (job.kind === 'starting' || job.kind === 'running') return true;
+  if (job.kind === 'ready') return job.reply.data.player !== null;
   if (job.kind !== 'settled' && job.kind !== 'failed' && job.kind !== 'cancel-failed') return false;
   const status = job.reply?.data;
   return status != null &&
@@ -61,6 +65,7 @@ export function quickJobProgress(job: Job): string | null {
     case 'running': return `${quickStageText[job.reply.data.stage] ?? job.reply.data.stage} · ${job.reply.data.samplesDone}/${job.reply.data.samplesTotal}`;
     case 'cancelling': return `取消与清理中 · ${job.reply.data.samplesDone}/${job.reply.data.samplesTotal}`;
     case 'idle':
+    case 'ready':
     case 'settled':
     case 'failed':
     case 'cancel-failed': return null;
@@ -79,9 +84,8 @@ let descriptionController: AbortController | null = null;
 let jobController: AbortController | null = null;
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let playbackFrame: number | null = null;
-type Accepted = NonNullable<QuickPreviewState['accepted']>;
 interface PictureRequest {
-  accepted: Accepted;
+  status: PictureStatus;
   target: PreviewQuickSeekRequest;
   playback: QuickPreviewState['playback'];
   controller: AbortController;
@@ -317,10 +321,10 @@ function schedulePoll(request: PreviewQuickRequest) {
   pollTimer = setTimeout(() => { pollTimer = null; void readJob(request, false); }, 0);
 }
 
-function receiveFrame(frame: PreviewQuickFrame | null, accepted: Accepted, requestId: string, seconds: number) {
+function receiveFrame(frame: PreviewQuickFrame | null, status: ReadyStatus, requestId: string, seconds: number) {
   if (frame === null) throw new Error('原快预览未返回本次时间请求的实际画面');
-  if (frame.jobId !== accepted.jobId || frame.requestId !== requestId || frame.sourceRevision !== accepted.sourceRevision ||
-    frame.inputRevision !== accepted.plan.inputRevision || frame.requestedSeconds !== seconds)
+  if (frame.jobId !== status.jobId || frame.requestId !== requestId || frame.sourceRevision !== status.source.revision ||
+    frame.inputRevision !== status.plan.inputRevision || frame.requestedSeconds !== seconds)
     throw new Error('快预览画面的作业、来源、输入或时间请求身份与当前请求不一致');
   return frame;
 }
@@ -342,14 +346,14 @@ function clearPicture() {
 
 function pictureRequestCurrent(request: PictureRequest) {
   const state = current();
-  return state.accepted === request.accepted && quickPictureCurrent() &&
+  return currentPictureStatus() === request.status &&
     (state.seconds === request.target.seconds || request.playback !== null && state.playback === request.playback);
 }
 
 function requestPicture(force = false) {
   const state = current();
-  const accepted = state.accepted;
-  if (accepted === null || !quickPictureCurrent()) { clearPicture(); return; }
+  const status = currentPictureStatus();
+  if (status === null) { clearPicture(); return; }
   if (pictureRequest !== null) {
     if (pictureRequestCurrent(pictureRequest)) return;
     const wait = pictureRequest.startedAt + PictureSupersedeMs - performance.now();
@@ -363,9 +367,9 @@ function requestPicture(force = false) {
     force = true;
   }
   if (!force && state.picture.frame?.value.requestedSeconds === state.seconds) return;
-  const target: PreviewQuickSeekRequest = { requestId: crypto.randomUUID(), sourceRevision: accepted.sourceRevision,
-    inputRevision: accepted.plan.inputRevision, seconds: state.seconds };
-  const request: PictureRequest = { accepted, target, playback: state.playback, controller: new AbortController(), timer: null,
+  const target: PreviewQuickSeekRequest = { requestId: crypto.randomUUID(), sourceRevision: status.source.revision,
+    inputRevision: status.plan.inputRevision, seconds: state.seconds };
+  const request: PictureRequest = { status, target, playback: state.playback, controller: new AbortController(), timer: null,
     startedAt: performance.now() };
   pictureRequest = request;
   set({ picture: { ...state.picture, request: { kind: 'pending', target } } });
@@ -377,21 +381,21 @@ async function readPicture(request: PictureRequest, submit: boolean) {
   if (!pictureRequestCurrent(request)) { pictureRequest = null; requestPicture(true); return; }
   try {
     if (submit) {
-      await connectSurface(request.accepted.player);
+      await connectSurface(request.status.player);
       if (pictureRequest !== request || request.controller.signal.aborted) return;
     }
-    const reply = await (submit ? previewApi.seekQuick(request.accepted.jobId, request.target, request.controller.signal)
-      : previewApi.quickStatus(request.accepted.jobId, request.controller.signal));
+    const reply = await (submit ? previewApi.seekQuick(request.status.jobId, request.target, request.controller.signal)
+      : previewApi.quickStatus(request.status.jobId, request.controller.signal));
     if (pictureRequest !== request || request.controller.signal.aborted) return;
     // 拖动中目标已经移走：画面仍属当前作业就先采用画出，再按最新位置继续取帧，画面边拖边跟。
-    if (current().accepted !== request.accepted || !quickPictureCurrent()) { pictureRequest = null; requestPicture(true); return; }
+    if (currentPictureStatus() !== request.status) { pictureRequest = null; requestPicture(true); return; }
     if (!reply.success && !pictureRequestCurrent(request)) { pictureRequest = null; requestPicture(true); return; }
     if (!reply.success) throw new Error(reply.message ?? reply.code ?? reply.data?.error ?? '快预览取帧失败');
     if (reply.pending) {
       request.timer = setTimeout(() => { request.timer = null; void readPicture(request, false); }, 500);
       return;
     }
-    const frame = receiveFrame(reply.data === null ? null : reply.data.frame, request.accepted, request.target.requestId, request.target.seconds);
+    const frame = receiveFrame(reply.data === null ? null : reply.data.frame, request.status, request.target.requestId, request.target.seconds);
     set({ picture: { frame: { value: frame, playback: request.playback }, request: { kind: 'idle' } } });
     pictureRequest = null;
     requestPicture();
@@ -406,16 +410,14 @@ async function readPicture(request: PictureRequest, submit: boolean) {
   }
 }
 
-// 拖动片段时的时间候选：同一时刻只有一个请求在途，在途期间只留最新一次，回来后接着发；
-// 播放器按候选改时间、追到游标单点取姿态写出临时画面，网页像定位一样显示。
-// 候选发完后再按同一时刻定位一次：播放器补画面存入该时刻的正式画面时回这次定位，临时画面随之换掉；新候选发出前撤下这次定位。
+// 候选串行提交，等待期间只留最新一次。只有播放器画面需要在候选结束后按同一时刻补烘。
 type RetimeTarget = { jobId: PreviewQuickJobId; documentId: string; clips: ClipTimeRaw[]; key: string };
 let retimeLatest: RetimeTarget | null = null;
 let retimeSent: RetimeTarget | null = null;
 let retimeBusy = false;
 
-function showRetimeFailure(target: RetimeTarget, reason: string) {
-  if (retimeLatest === target) set({ retime: { kind: 'failed', jobId: target.jobId, reason } });
+function showRetimeFailure(jobId: PreviewQuickJobId, reason: string) {
+  set({ retime: { kind: 'failed', jobId, reason } });
 }
 
 async function sendRetime() {
@@ -424,34 +426,31 @@ async function sendRetime() {
   try {
     while (retimeLatest !== null && retimeLatest !== retimeSent) {
       const target = retimeLatest;
-      const state = current();
-      const accepted = state.accepted;
-      if (accepted === null || accepted.jobId !== target.jobId || !quickPictureCurrent()) break;
-      abortPictureRequest();
+      const job = currentReadyJob();
+      if (job === null || job.reply.data.jobId !== target.jobId) break;
+      const status = job.reply.data;
+      if (status.player !== null) abortPictureRequest();
       retimeSent = target;
-      const request: PreviewQuickRetimeRequest = { requestId: crypto.randomUUID(), sourceRevision: accepted.sourceRevision,
-        inputRevision: accepted.plan.inputRevision, seconds: state.seconds, timelineId: target.documentId, clips: target.clips };
-      const stillCurrent = () => current().accepted === accepted && quickPictureCurrent();
+      const request: PreviewQuickRetimeRequest = { requestId: crypto.randomUUID(), sourceRevision: status.source.revision,
+        inputRevision: status.plan.inputRevision, seconds: current().seconds, timelineId: target.documentId, clips: target.clips };
+      const latest = () => retimeLatest === target && currentReadyJob() === job;
       try {
-        const reply = await previewApi.retimeQuick(accepted.jobId, request);
-        if (!stillCurrent()) continue;
+        const reply = await previewApi.retimeQuick(status.jobId, request);
+        if (!latest()) continue;
         if (!reply.success) {
           const reason = reply.message ?? reply.data?.error ?? reply.code ?? '宿主未采用片段时间';
-          showRetimeFailure(target, reason);
+          showRetimeFailure(status.jobId, reason);
           consoleActions.log('warn', '快预览', reason, reply.rawJson);
           continue;
         }
-        const data = reply.data;
-        if (data === null || data.plan === null) throw new Error('片段改时回执缺少预览路线');
-        const frame = receiveFrame(data.frame, accepted, request.requestId, request.seconds);
-        const plan = data.plan;
-        set({ route: { request: accepted.request, plan }, accepted: { ...accepted, plan },
-          retime: retimeLatest === target ? { kind: 'idle' } : current().retime,
-          picture: { frame: { value: frame, playback: null }, request: { kind: 'idle' } } });
-        shown = true;
+        if (!isReadyReply(reply)) throw new Error('片段改时回执缺少已就绪的预览路线');
+        const frame = status.player === null ? null : receiveFrame(reply.data.frame, status, request.requestId, request.seconds);
+        set({ job: { ...job, reply }, route: { request: job.request, plan: reply.data.plan }, retime: { kind: 'idle' },
+          ...(frame === null ? {} : { picture: { frame: { value: frame, playback: null }, request: { kind: 'idle' } } }) });
+        shown = frame !== null;
       } catch (error) {
-        if (!stillCurrent()) continue;
-        showRetimeFailure(target, error instanceof Error ? error.message : String(error));
+        if (!latest()) continue;
+        showRetimeFailure(status.jobId, error instanceof Error ? error.message : String(error));
         consoleActions.error('快预览片段时间', error);
       }
     }
@@ -459,6 +458,11 @@ async function sendRetime() {
   } finally {
     retimeBusy = false;
   }
+}
+
+function isReadyReply(reply: PreviewQuickStatusReply): reply is ReadyReply {
+  const status = reply.data;
+  return reply.success && status?.stage === 'ready' && status.plan !== null && status.source !== null;
 }
 
 function accept(request: PreviewQuickRequest, reply: PreviewQuickStatusReply, cancelling: boolean) {
@@ -487,12 +491,9 @@ function accept(request: PreviewQuickRequest, reply: PreviewQuickStatusReply, ca
     const selected = selectedRequest(request) && !cancelling && !status?.cancellationRequested;
     if (cancelling && status !== null && status.cleanupErrors.length > 0) {
       set({ job: { kind: 'cancel-failed', request, reply: { ...reply, data: status }, reason: status.cleanupErrors.join('\n') } });
-    } else if (selected && reply.success && status?.plan && status.source !== null && status.player !== null) {
-      // 就绪只表示播放器开始烘焙；游标保持在原时刻，画面按时刻定位，由采用触发的取帧接入画面区后请求。
-      set({ job: { kind: 'settled', request, reply },
-        accepted: { request, jobId: status.jobId, plan: status.plan, sourceRevision: status.source.revision, player: status.player },
-        retime: { kind: 'idle' },
-        picture: { frame: null, request: { kind: 'idle' } } });
+    } else if (selected && isReadyReply(reply)) {
+      set({ job: { kind: 'ready', request, reply }, retime: { kind: 'idle' },
+        route: { request, plan: reply.data.plan }, picture: { frame: null, request: { kind: 'idle' } } });
     } else set({ job: selected ? { kind: 'settled', request, reply } : { kind: 'idle' } });
   }
   if (!reply.success && !(cancelling && status?.stage === 'cancelled' && status.cleanupErrors.length === 0))
@@ -506,7 +507,7 @@ function accept(request: PreviewQuickRequest, reply: PreviewQuickStatusReply, ca
 
 async function readJob(request: PreviewQuickRequest, cancel: boolean) {
   const job = current().job;
-  if (!ownsRequest(request) || (job.kind !== 'running' && job.kind !== 'cancelling' && job.kind !== 'failed' && job.kind !== 'cancel-failed' && job.kind !== 'settled') || job.reply === null || job.reply.data === null) return;
+  if (!ownsRequest(request) || !('reply' in job) || job.reply?.data == null) return;
   const receipt = { ...job.reply, data: job.reply.data };
   const status = receipt.data;
   stopPoll();
@@ -531,7 +532,7 @@ function invalidateJob() {
   // 只有失败的身份不自动重试；因内容变化被撤下的作业不算尝试过，读完来源后照常自动重新生成。
   if (job.kind !== 'failed' && job.kind !== 'cancel-failed') autoAttempt = null;
   if (quickJobCancellable(job)) void quickPreview.cancel();
-  else if (job.kind === 'settled' || job.kind === 'failed' || job.kind === 'cancel-failed') set({ job: { kind: 'idle' } });
+  else if (job.kind === 'ready' || job.kind === 'settled' || job.kind === 'failed' || job.kind === 'cancel-failed') set({ job: { kind: 'idle' } });
 }
 
 export function quickPlan() {
@@ -549,11 +550,17 @@ export function quickPlanStale() {
     state.job.kind === 'idle' || state.job.request !== state.route.request);
 }
 
-// 画面只认与当前路线同一请求、已拿到首帧的作业；路线先到而画面未到或失败时不显示旧画面。
-export function quickPictureCurrent() {
-  const state = current();
-  return state.accepted !== null && !quickPlanStale() && state.accepted.request === state.route?.request;
+function currentReadyJob() {
+  const { job, route } = current();
+  return job.kind === 'ready' && route !== null && !quickPlanStale() ? job : null;
 }
+
+function currentPictureStatus(): PictureStatus | null {
+  const status = currentReadyJob()?.reply.data;
+  return status?.player != null ? status : null;
+}
+
+export const quickPictureJobId = () => currentPictureStatus()?.jobId ?? null;
 
 export function quickBounds(plan: PreviewQuickPlan) {
   return plan.segments.reduce((range, segment) => ({ first: Math.min(range.first, segment.start), last: Math.max(range.last, segment.end) }),
@@ -668,7 +675,7 @@ export const quickPreview = {
       target = { ...target, root: document === undefined
         ? { kind: 'authoringDocument', authoring: chosen }
         : { kind: 'webEditingView', authoring: { ...chosen, savedRevision: document.revision ?? '' }, editingView: authoringActions.editingView() } };
-      if (quickTargetKey(target) !== quickTargetKey(current().target)) set({ accepted: null, route: null, seconds: 0 });
+      if (quickTargetKey(target) !== quickTargetKey(current().target)) set({ route: null, seconds: 0 });
       set({ target });
       const reply = await previewApi.describeQuick(target, controller.signal);
       if (controller.signal.aborted) return;
@@ -697,7 +704,7 @@ export const quickPreview = {
     }
   },
   selectScheme(scheme: PreviewQuickInputSource) {
-    set({ scheme, accepted: null, route: null, seconds: 0 });
+    set({ scheme, route: null, seconds: 0 });
     invalidateJob();
   },
   // 手动重推：清掉失败记忆，来源可用时直接推导，否则先重读来源。
@@ -747,7 +754,7 @@ export const quickPreview = {
     clearPicture();
     const job = current().job;
     if (job.kind === 'starting') { set({ job: { kind: 'starting-cancelled', request: job.request } }); return; }
-    if (job.kind === 'running' || job.kind === 'failed' || job.kind === 'cancel-failed' || job.kind === 'settled') await readJob(job.request, true);
+    if (job.kind !== 'cancelling' && 'reply' in job) await readJob(job.request, true);
   },
   async readStatus() {
     const job = current().job;
@@ -762,11 +769,11 @@ export const quickPreview = {
     requestPicture();
   },
   retryPicture() { requestPicture(true); },
-  // 拖动或拉伸文档 Timeline 片段时交给播放器的时间候选：clips 为该 Timeline 全部片段的起止（原始定点值）。
   retime(documentId: string, clips: ClipTimeRaw[]) {
-    const { accepted, retime } = current();
-    if (accepted === null || !quickPictureCurrent()) return false;
-    const jobId = accepted.jobId;
+    const job = currentReadyJob();
+    if (job === null || job.reply.data.plan.sourceType === 'graphExecution') return false;
+    const { retime } = current();
+    const { jobId } = job.reply.data;
     const key = JSON.stringify([documentId, clips]);
     if (retimeLatest?.jobId === jobId && retimeLatest.key === key) return true;
     retimeLatest = { jobId, documentId, clips, key };
@@ -782,16 +789,17 @@ export const quickPreview = {
     invalidateJob();
   },
   clearTarget(reason: string) {
-    set({ target: null, accepted: null, route: null, seconds: 0 });
+    set({ target: null, route: null, seconds: 0 });
     quickPreview.invalidate(reason);
   },
 };
 
 useWorkbench.subscribe((state, previous) => {
   if (state.quickPreview.playback !== null && quickPlanStale()) quickPreview.pause();
+  const quick = state.quickPreview, before = previous.quickPreview;
   if (quickPlanStale()) clearPicture();
-  else if (state.quickPreview.accepted !== previous.quickPreview.accepted || state.quickPreview.seconds !== previous.quickPreview.seconds ||
-    state.quickPreview.playback !== previous.quickPreview.playback) requestPicture();
+  else if ((quick.job !== before.job && quick.job.kind === 'ready' && quick.job.reply.data.player !== null) ||
+    quick.seconds !== before.seconds || quick.playback !== before.playback) requestPicture();
   const contentChanged = selectionKey(state) !== selectionKey(previous);
   const active = isQuickPreviewActive(state);
   const activeChanged = active !== isQuickPreviewActive(previous);
@@ -802,7 +810,6 @@ useWorkbench.subscribe((state, previous) => {
       else invalidateJob();
     }
   }
-  const quick = state.quickPreview, before = previous.quickPreview;
   if (active && (activeChanged || contentChanged || state.host !== previous.host ||
     quick.description !== before.description || quick.job !== before.job || quick.scheme !== before.scheme || quick.target !== before.target))
     scheduleFollow();
@@ -821,7 +828,7 @@ function followActiveDocument(): boolean {
   if (state.target.root?.authoring.documentPath === key) return false;
   const selected = defaultRoot(state.description.reply.data);
   if (selected?.documentPath !== key) return false;
-  set({ target: { ...state.target, root: null }, accepted: null, route: null, seconds: 0 });
+  set({ target: { ...state.target, root: null }, route: null, seconds: 0 });
   void quickPreview.readSource(selected);
   return true;
 }
@@ -836,7 +843,7 @@ useAuthoring.subscribe((authoring, previous) => {
   if (removedRoot !== undefined && authoring.directory !== previous.directory && authoring.directory !== null
       && previous.directory?.some(document => document.documentPath === removedRoot)
       && !authoring.directory.some(document => document.documentPath === removedRoot)) {
-    set({ target: { ...current().target!, root: null }, accepted: null, route: null, seconds: 0 });
+    set({ target: { ...current().target!, root: null }, route: null, seconds: 0 });
     followPending = true;
     void quickPreview.readSource();
     return;

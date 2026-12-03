@@ -182,7 +182,8 @@ export function QuickBar() {
   const reason = state.description.kind === 'failed' || state.description.kind === 'stale' ? state.description.reason
     : sourceReason ?? (progress === null ? quickPreview.unavailableReason() : null);
   const failure = quickJobFailure(job);
-  const retime = !stale && state.retime.kind !== 'idle' && state.retime.jobId === state.accepted?.jobId ? state.retime : null;
+  const retime = !stale && job.kind === 'ready' && state.retime.kind !== 'idle' &&
+    state.retime.jobId === job.reply.data.jobId ? state.retime : null;
   const instantGraph = plan?.sourceType === 'graphExecution' && plan.duration === 0;
   const summary = plan === null ? null : instantGraph
     ? plan.graphExecution?.kind === 'completed' ? '入口已执行' : null
@@ -238,7 +239,7 @@ export function QuickBar() {
           if (scheme !== undefined) quickPreview.selectScheme(scheme.source);
         }} />}
       <span className={styles.grow} />
-      {quickJobCancellable(job) && job.kind !== 'settled'
+      {quickJobCancellable(job) && job.kind !== 'ready' && job.kind !== 'settled'
         ? <Button variant="ghost" onClick={() => void quickPreview.cancel()}>{job.kind === 'cancel-failed' ? '重试取消' : '取消'}</Button>
         : <Button variant="ghost" disabled={sourceReason !== null || busy} tip={sourceReason ?? '按当前作者内容与输入轨重新生成预览'}
           onClick={() => quickPreview.rederive()}>重新生成</Button>}
