@@ -35,7 +35,7 @@ function Add-SourceFile([string]$SourcePath) {
 }
 
 try {
-    git -C $repository archive --format=zip "--output=$snapshotZip" $commit
+    git -c core.autocrlf=false -c core.eol=lf -C $repository archive --format=zip "--output=$snapshotZip" $commit
     if ($LASTEXITCODE -ne 0) { throw "无法读取源码修订 $commit。" }
     [IO.Compression.ZipFile]::ExtractToDirectory($snapshotZip, $snapshot)
     $workbench = Join-Path $snapshot 'Tools/BTSMTL.WebWorkbench'
