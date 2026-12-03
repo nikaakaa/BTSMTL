@@ -3,7 +3,8 @@ using System.Text.Json.Nodes;
 
 namespace BTSMTL.WebWorkbench;
 
-public sealed record PlayerJobParameters(JsonElement Value, string FrameRangeBasis);
+public sealed record PlayerJobParameters(JsonElement Value, string FrameRangeBasis,
+    IReadOnlyList<PlayerObservationChannel> DefaultChannels);
 public sealed record PlayerArchiveResult(bool Completed, string? AdoptedMode);
 public sealed record PlayerMessageProjection(JsonObject Json, PreviewContentIdentity? Content, PreviewClock? Clock);
 

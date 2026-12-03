@@ -261,14 +261,11 @@ public sealed partial class PlayerPreviewJobs
                 starting.CancelAfter(TimeSpan.FromMinutes(2));
                 await queued.Live.Ready(id, starting.Token);
             }
-            PlayerLiveIdentity identity = queued.Live.Identity(id);
-            if (identity.ObservationProtocol != m_Adapter.ObservationProtocol ||
-                !identity.ExecutionModes.Contains(receipt.Resume == null ? "batch" : "interactive") ||
-                identity.ImageEncoding != "image/jpeg" || request.Channels!.Any(channel =>
-                    !identity.Channels.Contains(JsonNamingPolicy.CamelCase.ConvertName(channel.ToString()), StringComparer.Ordinal)))
+            string executionMode = receipt.Resume == null ? "batch" : "interactive";
+            if (RecordingUnavailableReason(queued.Live.Identity(id), executionMode, request.Channels!) is { } unavailable)
             {
                 receipt = SaveJob(receipt with { Stage = "unavailable", FinishedAt = DateTimeOffset.UtcNow,
-                    Error = "选中Player未声明正式观察协议、本次执行方式、image/jpeg或请求的全部通道，需要采用对应正常构建基包。" });
+                    Error = unavailable });
                 return;
             }
             PlayerCommandReceipt load = receipt.Resume is { } checkpoint
@@ -310,6 +307,24 @@ public sealed partial class PlayerPreviewJobs
             EndRunning(cacheKey, running);
             await Finish(queued, receipt.LiveId);
         }
+    }
+
+    string? RecordingUnavailableReason(PlayerLiveIdentity identity, string executionMode, PlayerObservationChannel[] channels)
+    {
+        string protocol = m_Adapter.ObservationProtocol;
+        if (identity.ObservationProtocol != protocol)
+            return $"Player 的观察协议为 '{identity.ObservationProtocol ?? "未声明"}'，本次需要 '{protocol}'。";
+        if (!identity.ExecutionModes.Contains(executionMode, StringComparer.Ordinal))
+            return $"Player 未声明录制执行方式 '{executionMode}'。";
+        foreach (PlayerObservationChannel channel in channels)
+        {
+            string name = JsonNamingPolicy.CamelCase.ConvertName(channel.ToString());
+            if (!identity.Channels.Contains(name, StringComparer.Ordinal))
+                return $"Player 未声明录制通道 '{name}'。";
+            if (channel == PlayerObservationChannel.Images && identity.ImageEncoding != "image/jpeg")
+                return $"Player 的图像编码为 '{identity.ImageEncoding ?? "未声明"}'，录制 'images' 通道需要 'image/jpeg'。";
+        }
+        return null;
     }
 
     PlayerPreviewJobReceipt SaveFailure(PlayerPreviewJobReceipt receipt, Exception failure, CancellationToken cancellation) =>

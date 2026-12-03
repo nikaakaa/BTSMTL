@@ -29,7 +29,7 @@ public sealed partial class PlayerPreviewJobs
         PlayerJobParameters parameters = m_Adapter.CreationParameters(input.ProjectParameters);
         return new(input.RequestId, parameters.Value,
             Path.Combine(m_Runs, "PlayerArchives", input.RequestId.ToString("N")), input.Width, input.Height, 75,
-            parameters.FrameRangeBasis, Enum.GetValues<PlayerObservationChannel>(), PlayerPreviewMode.Real);
+            parameters.FrameRangeBasis, parameters.DefaultChannels.ToArray(), PlayerPreviewMode.Real);
     }
 
     public string? UnavailableReason => PublishedBuilds().Any()

@@ -264,7 +264,7 @@ HTTP Live 与 WS `status.live` 共用同一完整读取器，均解码 `player.s
 
 | 方法与路径 | 请求／用途 | 响应合同 |
 | --- | --- | --- |
-| `POST /api/preview/player-jobs/creation-options` | `{requestId,projectParameters,width,height}`；先取得项目正式默认范围及输出目录 | `requestId,projectParameters,outputDirectory,width,height,quality,channels,mode,frameRangeBasis` |
+| `POST /api/preview/player-jobs/creation-options` | `{requestId,projectParameters,width,height}`，取得项目默认范围、录制通道和输出目录 | `requestId,projectParameters,outputDirectory,width,height,quality,channels,mode,frameRangeBasis` |
 | `POST /api/preview/player-jobs` | 完整 `StartPlayerJobRequest` | `PlayerJobReceipt`，包含原请求、job/build 身份、stage 和 `statusPath` |
 | `GET /api/preview/player-jobs` | 作业列表与队列情况 | `capacity,concurrency,queued,archiveCacheCapacity,items` |
 | `GET /api/preview/player-jobs/{id}` | 当前作业及可用档案 | `{receipt,archive}` |
@@ -273,7 +273,9 @@ HTTP Live 与 WS `status.live` 共用同一完整读取器，均解码 `player.s
 | `GET /api/preview/player-jobs/{id}/files/{path}` | 清单内的原文件路径 | 原文件正文 |
 | `GET /api/preview/player-jobs/{id}/summary` | 档案概况 | `PlayerSummary`，含实际帧范围、场景／输入／内容修订及通道可用性 |
 
-作业请求包含 `requestId,playerBuildId,projectParameters,outputDirectory,width,height,quality,channels,mode`。新作业使用 `real`，网页把 `creation-options` 返回的 `projectParameters` 和 `outputDirectory` 原样送回。适配器解释项目参数，并用 `ResolveOutputDirectory` 返回符合项目约定的本机绝对目录。录制载入、复用档案和快预览发布使用这一目录约定。请求、Live、构建和档案身份分别保存。
+作业请求包含 `requestId,playerBuildId,projectParameters,outputDirectory,width,height,quality,channels,mode`。新作业使用 `real`。适配器的 `CreationParameters` 解释项目参数，并通过 `PlayerJobParameters.DefaultChannels` 指定默认录制通道。网页新建运行使用 `creation-options` 返回的项目参数、通道和输出目录。 `ResolveOutputDirectory` 返回符合项目约定的本机绝对目录，录制载入、档案复用和快预览发布使用这一约定。请求、Live、构建和档案身份分别保存。
+
+宿主在发出录制载入命令前核对 Player 实际声明的观察协议、执行方式和本次请求的通道。请求 `images` 时，Player 需声明 `image/jpeg`。只采集逻辑等数据的作业可以使用无图像编码的 Player。出现能力差异时，作业进入 `unavailable`，回执给出具体缺项。
 
 工作台优先复用空闲 Player。达到适配器的 `PoolLimit` 之前，服务把已测得的 Player 峰值工作集字节数交给 `CanStartAdditionalPlayer`，由项目宿主决定是否允许并行增加一个进程。
 
