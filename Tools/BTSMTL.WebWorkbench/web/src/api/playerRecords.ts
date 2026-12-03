@@ -199,15 +199,7 @@ const playerJobRequest = {
 };
 export const readPlayerJobRequest = hosted({ ...playerJobRequest, channels: array(observationChannel), mode: previewMode });
 const readArchivedPlayerJobRequest = hosted({ ...playerJobRequest, channels: nullable(array(observationChannel)), mode: nullable(previewMode) });
-export const readPlayerJobReceipt = object({
-  request: readArchivedPlayerJobRequest,
-  stage: jobStage,
-  acceptedAt: text, finishedAt: nullable(text), liveId: nullable(liveId), archivePath: nullable(text),
-  load: opaque, result: opaque, error: nullable(text), cachedFrom: nullable(jobId),
-  jobId, playerBuildId: buildId, statusPath: text,
-  adoptedMode: nullable(text),
-});
-export const readPlayerCommandReceipt = object({
+export const readPlayerCommandReceipt = hosted({
   stage: choice('sent', 'submitted', 'applied', 'rejected', 'not-applied'), commandId: nullable(text), ack: opaque,
   adoptedMode: nullable(text), content: nullable(readPreviewContentIdentity), clock: nullable(readPreviewClock),
   milliseconds: nullable(number),
@@ -224,6 +216,14 @@ export function readPlayerCommandResult(value: unknown, path = 'Player.command')
   if (receipt.ack === null) return { ...receipt, ack: null };
   return { ...receipt, ack: readPlayerAck(receipt.ack, `${path}.ack`) };
 }
+export const readPlayerJobReceipt = hosted({
+  request: readArchivedPlayerJobRequest,
+  stage: jobStage,
+  acceptedAt: text, finishedAt: nullable(text), liveId: nullable(liveId), archivePath: nullable(text),
+  load: nullable(readPlayerCommandReceipt), result: opaque, error: nullable(text), cachedFrom: nullable(jobId),
+  jobId, playerBuildId: buildId, statusPath: text,
+  adoptedMode: nullable(text),
+});
 export const readPlayerJobs = object({
   capacity: number, concurrency: number, queued: number, archiveCacheCapacity: number,
   items: array(readPlayerJobReceipt),

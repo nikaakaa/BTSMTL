@@ -31,8 +31,23 @@ export const stageNames: Record<PlayerJobStage, string> = {
   queued: '排队中', running: '运行中', completed: '已封存', failed: '执行失败',
   cancelled: '已取消', rejected: '被拒绝', unavailable: '不可用',
 };
+const runStageName = (job: PlayerJobReceipt) =>
+  job.stage === 'failed' && job.load?.stage === 'rejected' ? 'Player 拒绝采用' : stageNames[job.stage];
+
 export const runLabel = (job: PlayerJobReceipt) =>
-  `${new Date(job.acceptedAt).toLocaleString()} · ${stageNames[job.stage]}`;
+  `${new Date(job.acceptedAt).toLocaleString()} · ${runStageName(job)}`;
+
+export function runReceiptDetails(job: PlayerJobReceipt): string {
+  const lines = [`作业 ${job.jobId}`, `Player 构建 ${job.playerBuildId}`, runStageName(job)];
+  const load = job.load;
+  if (load?.stage === 'applied') {
+    lines.push(load.content === null ? 'Player 已确认采用，回执未记录内容版本' : `已采用内容 ${load.content.revision}`);
+  } else lines.push('Player 尚未确认采用内容');
+  if (job.adoptedMode !== null) lines.push(`实际采用档位 ${job.adoptedMode}`);
+  if (job.archivePath !== null) lines.push(`录制档案 ${job.archivePath}`);
+  if (job.error !== null) lines.push(job.error);
+  return [...lines, '', JSON.stringify(job, null, 2)].join('\n');
+}
 
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let heartbeat: ReturnType<typeof setInterval> | null = null;
@@ -118,8 +133,8 @@ async function updateRun(jobId: PlayerJobId, generation: number, signal: AbortSi
       return;
     }
     if (receipt.stage !== 'completed') {
-      const reason = receipt.error ?? stageNames[receipt.stage];
-      const entryId = consoleActions.log(receipt.stage === 'failed' ? 'error' : 'warn', source, reason);
+      const reason = receipt.error ?? runStageName(receipt);
+      const entryId = consoleActions.log(receipt.stage === 'failed' ? 'error' : 'warn', source, reason, runReceiptDetails(receipt));
       const hasFrames = manifest !== null && manifest.frameCount > 0;
       runActions.setData(generation, {
         failure: { reason, entryId },
