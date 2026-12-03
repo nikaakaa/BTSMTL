@@ -205,7 +205,7 @@
 
 独立宿主在作者类型目录声明 `features.sharedGraphReferrers`。对共享子图调用 `POST /api/authoring/documents/queries/referrers?documentPath=…`，提交该子图的 `identity` 和当前 `editingView`，即可取得各调用方的文档、文件、节点身份及引用字段位置。节点字段查询从同一编辑视图读取共享子图调用关系。能沿调用回到当前共享子图的候选带有 conflict，查看器显示原因并禁止选择。删除使用原来的文档保存入口。作者库持写锁核对提交后的完整视图，发现仍在使用待删的共享子图或变量声明时拒绝整次提交。
 
-独立宿主的图投影随 `relations` 返回去重后的 `dependencyReads`，每项包含 `documentPath` 和 `revision`。这些修订来自本次图投影实际读取的共享子图。编辑视图有子图草稿时，使用其 `expectedRevision`。网页在同一 `documents/changes` 请求中跟踪这些修订。未打开的共享子图只返回修订，调用方随后通过原图投影和字段接口重读端口名称与检查器。
+独立宿主的图投影随 `relations` 返回去重后的 `dependencyReads`，每项包含 `documentPath` 和 `revision`。这些修订来自本次图投影读取的共享子图与当前图的变量声明。编辑视图已有相应草稿时，使用草稿的 `expectedRevision`。网页在同一 `documents/changes` 请求中跟踪这些修订，按原图投影、字段和黑板交互读取更新。同一 Timeline 的多张图共用一份变量声明时，只登记该文档一次。
 
 ## Live 生命周期、载入与控制
 

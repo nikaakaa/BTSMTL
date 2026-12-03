@@ -192,14 +192,17 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         BtsmtlGraphVariableKinds variableKinds = VariableKinds(captured);
         var sharedGraphs = new StandaloneSharedGraphs(captured);
         var relations = new List<object>();
-        var callees = new HashSet<AuthoringDocumentSnapshot>();
+        var dependencies = new HashSet<AuthoringDocumentSnapshot>();
         AuthoringGraphProjection[] graphs = GraphFiles(document.Kind, document.Files.Keys)
-            .Select(file => ProjectGraph(document, file, layout, variableKinds, sharedGraphs, relations, callees)).ToArray();
+            .Select(file => ProjectGraph(document, file, layout, variableKinds, sharedGraphs, relations, dependencies)).ToArray();
+        var variableOwners = graphs.Select(graph => graph.VariableOwnerId).ToHashSet(StringComparer.Ordinal);
+        dependencies.UnionWith(captured.Where(candidate => candidate.Kind == AuthoringDocumentKind.Variables &&
+            variableOwners.Contains(candidate.Identity)));
         var draftRevisions = (input.EditingView?.Writes ?? []).ToDictionary(write => write.DocumentPath,
             write => write.ExpectedRevision, StringComparer.Ordinal);
-        AuthoringDocumentReadRevision[] dependencyReads = callees.OrderBy(callee => callee.DocumentPath, StringComparer.Ordinal)
-            .Select(callee => new AuthoringDocumentReadRevision(callee.DocumentPath,
-                draftRevisions.GetValueOrDefault(callee.DocumentPath, callee.Revision))).ToArray();
+        AuthoringDocumentReadRevision[] dependencyReads = dependencies.OrderBy(dependency => dependency.DocumentPath, StringComparer.Ordinal)
+            .Select(dependency => new AuthoringDocumentReadRevision(dependency.DocumentPath,
+                draftRevisions.GetValueOrDefault(dependency.DocumentPath, dependency.Revision))).ToArray();
         SkillAuthoringFile[] files = document.Files.OrderBy(file => file.Key, StringComparer.Ordinal)
             .Select(file => new SkillAuthoringFile(file.Key, file.Value)).ToArray();
         var source = new SkillAuthoringSnapshot(document.DocumentPath, document.Revision, files, files,
@@ -435,7 +438,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
 
     static AuthoringGraphProjection ProjectGraph(AuthoringDocumentSnapshot document, string file, JObject? layout,
         BtsmtlGraphVariableKinds variableKinds, StandaloneSharedGraphs sharedGraphs, List<object> relations,
-        HashSet<AuthoringDocumentSnapshot> callees)
+        HashSet<AuthoringDocumentSnapshot> dependencies)
     {
         JObject stored = document.Read(file);
         BtsmtlGraphDocument graph = BtsmtlGraphDocumentJson.Read(stored);
@@ -466,7 +469,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             if (callee is not null)
             {
                 relations.Add(StandaloneMacroAuthoring.Relation(projection, result, callee));
-                callees.Add(callee);
+                dependencies.Add(callee);
             }
             return result;
         }, node => NodePorts((string)node["type"]!, node, variableKinds, graph, sharedGraphs).Select(port => new AuthoringGraphPort((string)node["UID"]!,
