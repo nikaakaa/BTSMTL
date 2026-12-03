@@ -179,23 +179,25 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
         try
         {
             PreviewQuickStatus status = job.Status;
-            if (job.CancelSource.IsCancellationRequested || status.Stage != "ready" || job.Retiming == null)
+            if (job.CancelSource.IsCancellationRequested || status.Stage != "ready" || job.Retiming is not { } retiming)
                 return QuickReply(false, false, "preview_not_ready", "当前快预览作业没有可以修改片段时间的路线。", status);
             if (status.Source!.Revision != request.SourceRevision || status.Plan!.InputRevision != request.InputRevision)
                 return QuickReply(false, false, "preview_revision_changed", "片段时间候选的作者或输入修订已变化。", status);
+            using var deadline = job.Deadline();
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, cancellation);
             var clock = System.Diagnostics.Stopwatch.StartNew();
             QuickRetime retime;
             try
             {
-                retime = job.Retiming.Retime(request);
+                retime = retiming.Retime(request, wait.Token);
             }
             catch (InvalidDataException error)
             {
                 return QuickReply(false, false, "preview_request_invalid", error.Message, status);
             }
-            double routeMs = clock.Elapsed.TotalMilliseconds;
+            wait.Token.ThrowIfCancellationRequested();
             var (start, end) = (retime.Route.RootStart.RawValue, retime.Route.End.RawValue);
-            if (job.Player == null)
+            if (job.Player is not { } player)
             {
                 job.TimeRangeRaw = (start, end);
                 job.Update(value => value with { Plan = retime.Plan });
@@ -204,12 +206,13 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
             long cursor = request.Seconds <= start / (double)OrchestrationTime.Scale ? start
                 : request.Seconds >= end / (double)OrchestrationTime.Scale ? end
                 : OrchestrationTime.FromSeconds(request.Seconds).RawValue;
-            retime.Payload["cursor"] = cursor;
-            using var deadline = job.Deadline();
-            using var wait = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, cancellation);
-            PlayerCommandReceipt receipt = await Complete(job.Player!.Value, m_Live!.Command(job.Player.Value, new JsonObject
+            long writing = System.Diagnostics.Stopwatch.GetTimestamp();
+            JsonObject payload = retiming.PlayerPayload(retime, cursor);
+            double writeMs = System.Diagnostics.Stopwatch.GetElapsedTime(writing).TotalMilliseconds;
+            double routeMs = clock.Elapsed.TotalMilliseconds;
+            PlayerCommandReceipt receipt = await Complete(player, m_Live!.Command(player, new JsonObject
             {
-                ["type"] = "retime", ["commandId"] = Guid.NewGuid().ToString(), ["retime"] = retime.Payload
+                ["type"] = "retime", ["commandId"] = Guid.NewGuid().ToString(), ["retime"] = payload
             }), wait.Token);
             if (receipt.Stage != "applied")
                 return QuickReply(false, false, "preview_retime_rejected",
@@ -218,7 +221,7 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
             PreviewQuickFrame frame = Frame(job, receipt.Ack!, retime.Plan, request.RequestId, request.Seconds);
             string note = $"片段时间候选 路线 {routeMs.ToString("0.0", CultureInfo.InvariantCulture)} ms（读 " +
                 $"{retime.ReadMs.ToString("0.0", CultureInfo.InvariantCulture)} · 推 {retime.RouteMs.ToString("0.0", CultureInfo.InvariantCulture)} · 写 " +
-                $"{retime.WriteMs.ToString("0.0", CultureInfo.InvariantCulture)}）· 至画面 " +
+                $"{writeMs.ToString("0.0", CultureInfo.InvariantCulture)}）· 至画面 " +
                 $"{clock.Elapsed.TotalMilliseconds.ToString("0.0", CultureInfo.InvariantCulture)} ms";
             job.Update(value => value with { Plan = retime.Plan, Frame = frame, SamplesDone = value.SamplesDone + 1, SamplesTotal = value.SamplesTotal + 1,
                 Notes = [.. value.Notes.Where(item => !item.StartsWith("片段时间候选 ", StringComparison.Ordinal)), note] });
@@ -236,7 +239,7 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
         {
             if (error is not OperationCanceledException)
                 Console.Error.WriteLine($"[Workbench.QuickRetime] {error}");
-            await FailQuick(job, error is OperationCanceledException ? "等待播放器按片段时间候选写出画面超时。" : error.Message);
+            await FailQuick(job, error is OperationCanceledException ? "计算片段时间候选或等待播放器画面超时。" : error.Message);
             return QuickStatusReply(job.Status);
         }
         finally { job.SeekGate.Release(); }

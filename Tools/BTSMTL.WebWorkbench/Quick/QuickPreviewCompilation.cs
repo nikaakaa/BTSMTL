@@ -53,12 +53,12 @@ sealed record QuickPreviewCompilation(IPreviewQuickCompiledContent Content,
         var execution = Content as IQuickPreviewGraphExecution;
         if (IsGraphEntrypoint)
         {
-            var observation = execution!.Observe(entry, end, cancellation);
+            var observation = execution!.Observe(entry, null, end, cancellation);
             return (TimelineStaticRoute.WithoutPlayback(observation.End), observation.Result);
         }
         var route = Query == null ? TimelineStaticRoute.BuildStandalone(Standalone!, end)
             : TimelineStaticRoute.Build(Query, Machine, end, input.Intervals);
-        return (route, execution?.Observe(entry, route.End, cancellation).Result);
+        return (route, execution?.Observe(entry, Standalone, route.End, cancellation).Result);
     }
 
     public TimelineStaticRoute Route(QuickPreviewInputSchedule input, string? graphId,

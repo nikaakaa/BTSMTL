@@ -84,5 +84,6 @@ public readonly record struct QuickPreviewGraphObservation(OrchestrationTime End
 
 public interface IQuickPreviewGraphExecution
 {
-    QuickPreviewGraphObservation Observe(PreviewQuickEntry entry, OrchestrationTime end, CancellationToken cancellation);
+    QuickPreviewGraphObservation Observe(PreviewQuickEntry entry, TimelineContentUnit? timeline,
+        OrchestrationTime end, CancellationToken cancellation);
 }

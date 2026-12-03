@@ -163,7 +163,7 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
                 GraphSource graph = graphs[0];
                 var execution = new Lazy<StandaloneGraphExecution>(() =>
                     new(CreateCompiler().Compile(graph.Document, graph.Revision, identity.Revision), TickRate, GraphOwner));
-                return new CompiledContent([], (entry, end, cancellation) =>
+                return new CompiledContent([], (entry, _, end, cancellation) =>
                     execution.Value.Sample(((PreviewQuickGraphEntrypoint)entry).EntryId, end, cancellation));
             }
 
@@ -180,8 +180,8 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
                 var programs = graphs.Select(graph => compiler.Compile(graph.Document, graph.Revision, identity.Revision)).ToArray();
                 return new(content, identity.Revision, programs, TickRate, GraphOwner);
             });
-            return new CompiledContent([content], (_, end, cancellation) =>
-                new(end, new PreviewQuickGraphCompleted(timelineExecution.Value.Sample(end, cancellation))));
+            return new CompiledContent([content], (_, selected, end, cancellation) =>
+                new(end, new PreviewQuickGraphCompleted(timelineExecution.Value.Sample(selected!, end, cancellation))));
         }
     }
 
@@ -210,7 +210,7 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
     }
 
     sealed record CompiledContent(IReadOnlyList<TimelineContentUnit> Timelines,
-        Func<PreviewQuickEntry, OrchestrationTime, CancellationToken, QuickPreviewGraphObservation> Execute)
+        Func<PreviewQuickEntry, TimelineContentUnit?, OrchestrationTime, CancellationToken, QuickPreviewGraphObservation> Execute)
         : IPreviewQuickCompiledContent, IQuickPreviewGraphExecution
     {
         public IReadOnlyDictionary<string, OrchestrationStaticQueryInput> Graphs { get; } = new Dictionary<string, OrchestrationStaticQueryInput>();
@@ -218,11 +218,12 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
         public PreviewQuickPublication Publish(PreviewQuickPublishRequest request) =>
             throw new NotSupportedException("作者路线预览无需发布播放器内容。");
 
-        public QuickPreviewGraphObservation Observe(PreviewQuickEntry entry, OrchestrationTime end, CancellationToken cancellation)
+        public QuickPreviewGraphObservation Observe(PreviewQuickEntry entry, TimelineContentUnit? timeline,
+            OrchestrationTime end, CancellationToken cancellation)
         {
             try
             {
-                return Execute(entry, end, cancellation);
+                return Execute(entry, timeline, end, cancellation);
             }
             catch (Exception error) when (error is ArgumentException or InvalidOperationException or InvalidDataException)
             {

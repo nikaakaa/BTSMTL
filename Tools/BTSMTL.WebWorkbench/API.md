@@ -82,7 +82,7 @@
 | `POST /api/preview/quick/plans` | `PreviewQuickRequest{mode:"quick",target,sourceRevision?,input,outputDirectory,rangeEndSeconds?,timeoutSeconds?,initialSeconds?}`；创建同一公共作业，推导并准备快档 Player。 |
 | `GET /api/preview/quick/plans/{jobId}` | 读取作业、来源修订、计划、实际采用档位和播放器；可带 `stage` 等待阶段变化，最长 10 秒。 |
 | `POST /api/preview/quick/plans/{jobId}/seek` | `{requestId,sourceRevision,inputRevision,seconds}`；返回同一作业的新采样和实际画面槽序号。 |
-| `POST /api/preview/quick/plans/{jobId}/retime` | `{requestId,sourceRevision,inputRevision,timelineId,clips:[{clipId,startRaw,endRaw,clipInRaw?}],seconds}`；用完整时间候选在内存改时并返回更新后的 plan；有播放器时同时定位，不保存作者文档。 |
+| `POST /api/preview/quick/plans/{jobId}/retime` | `{requestId,sourceRevision,inputRevision,timelineId,clips:[{clipId,startRaw,endRaw,clipInRaw?}],seconds}`。用完整时间候选更新内存中的路线。独立宿主用同一份已编译节点图按候选时间取样，返回 `plan.graphExecution`。有播放器时同时定位并返回画面槽。正式作者文件由保存接口写入。 |
 | `POST /api/preview/quick/plans/{jobId}/cancel` | 取消该作业并报告释放结果；请求已发不表示取消已完成。 |
 
 `root` 分为 `nativeDocument`、`webEditingView`、`authoringDocument`，均携带 `authoring{documentPath,savedRevision,entry}`；网页来源另带同一正式文档的 `editingView`。入口是 `graph{graphId,machine}`、`timeline{timelineId}` 或 `graphEntry{graphId,entryId}`，分别对应项目状态机连看、单独 Timeline 和独立宿主的普通图入口。目录条目使用 `isDefault` 声明默认入口。独立宿主创建普通图和 Timeline 时在草稿回执的 `previewEntry` 中给出同型的默认入口，网页可在首次保存前直接使用。共享子图通过调用方执行。场景选择以 publication.path＋revision 精确关联 quickScenes，quick 使用其 SceneAsset 身份，真实档继续使用原正式场景包。

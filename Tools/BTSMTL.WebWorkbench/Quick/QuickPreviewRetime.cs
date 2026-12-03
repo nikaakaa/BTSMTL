@@ -2,13 +2,12 @@ using System.Text.Json.Nodes;
 using BTSMTL.Compilation.Analysis;
 using BTSMTL.Orchestration;
 using BTSMTL.Timeline;
-using BTSMTL.WebWorkbench;
 using Newtonsoft.Json.Linq;
 
 namespace BTSMTL.WebWorkbench;
 
-// ReadMs／RouteMs／WriteMs：改时间并经正式读取器取片段范围、重推路线、写路线负载各自的耗时。
-sealed record QuickRetime(TimelineStaticRoute Route, PreviewQuickPlan Plan, JsonObject Payload, double ReadMs, double RouteMs, double WriteMs);
+sealed record QuickRetime(TimelineContentUnit Timeline, TimelineStaticRoute Route, PreviewQuickPlan Plan,
+    double ReadMs, double RouteMs);
 
 // 快预览作业的片段时间候选：作业保留本次捕获的作者文档与编译结果。每个 Timeline 第一次候选时经正式读取器读一次，
 // 留住作者模型与各片段捕获时的时间范围；每次候选先把片段时间还原到捕获值，再按网页给的起止与 ClipIn 改，
@@ -22,7 +21,7 @@ sealed class QuickRetimeSource(IPreviewQuickCapture capture, IPreviewQuickEnviro
     sealed record AuthoredTimeline(TimelineData Timeline, Dictionary<string, Clip> Clips,
         Dictionary<string, TimelineClipTimeRange> Captured);
 
-    public QuickRetime Retime(PreviewQuickRetimeRequest request)
+    public QuickRetime Retime(PreviewQuickRetimeRequest request, CancellationToken cancellation)
     {
         long started = System.Diagnostics.Stopwatch.GetTimestamp();
         TimelineContentUnit published = compiled.Content.Timelines.SingleOrDefault(content =>
@@ -70,13 +69,24 @@ sealed class QuickRetimeSource(IPreviewQuickCapture capture, IPreviewQuickEnviro
         candidate.UpdateTimeRangeCandidate(ranges, timeline.DurationTime, published.SourceRevision, published.Revision);
         long read = System.Diagnostics.Stopwatch.GetTimestamp();
         TimelineStaticRoute route = compiled.Route(input, graphId, m_Candidates);
+        var graphExecution = (compiled.Content as IQuickPreviewGraphExecution)
+            ?.Observe(capture.Identity.Authoring.Entry, candidate, route.End, cancellation).Result;
+        PreviewQuickPlan plan = QuickPreviewPlanProjection.Describe(capture, actor, compiled, input, route, instances)
+            with { GraphExecution = graphExecution };
         long routed = System.Diagnostics.Stopwatch.GetTimestamp();
-        JObject routeJson = capture.RoutePayload(route);
-        var payload = new JsonObject
+        double Ms(long from, long to) => (to - from) * 1000d / System.Diagnostics.Stopwatch.Frequency;
+        return new(candidate, route, plan, Ms(started, read), Ms(read, routed));
+    }
+
+    public JsonObject PlayerPayload(QuickRetime retime, long cursor)
+    {
+        JObject routeJson = capture.RoutePayload(retime.Route);
+        return new JsonObject
         {
-            ["contentIdentity"] = published.Identity,
-            ["duration"] = timeline.DurationTime.RawValue,
-            ["ranges"] = new JsonArray(ranges.Select(range => (JsonNode)new JsonObject
+            ["contentIdentity"] = retime.Timeline.Identity,
+            ["duration"] = retime.Timeline.Duration.RawValue,
+            ["cursor"] = cursor,
+            ["ranges"] = new JsonArray(retime.Timeline.Clips.Select(clip => clip.TimeRange).Select(range => (JsonNode)new JsonObject
             {
                 ["start"] = range.Start.RawValue, ["end"] = range.End.RawValue,
                 ["easeIn"] = range.EaseIn.RawValue, ["easeOut"] = range.EaseOut.RawValue, ["clipIn"] = range.ClipIn.RawValue,
@@ -86,8 +96,5 @@ sealed class QuickRetimeSource(IPreviewQuickCapture capture, IPreviewQuickEnviro
             }).ToArray()),
             ["route"] = JsonNode.Parse(routeJson.ToString(Newtonsoft.Json.Formatting.None))
         };
-        long written = System.Diagnostics.Stopwatch.GetTimestamp();
-        double Ms(long from, long to) => (to - from) * 1000d / System.Diagnostics.Stopwatch.Frequency;
-        return new QuickRetime(route, QuickPreviewPlanProjection.Describe(capture, actor, compiled, input, route, instances), payload, Ms(started, read), Ms(read, routed), Ms(routed, written));
     }
 }
