@@ -55,7 +55,14 @@ export async function postJson<T>(path: string, body: unknown, signal?: AbortSig
     body: JSON.stringify(body),
     signal,
   }, acceptedStatuses);
-  return response.json() as Promise<T>;
+  try {
+    return await response.json();
+  } catch (error) {
+    if (error instanceof TypeError && !signal?.aborted) {
+      throw new ApiError(path, 0, '宿主回执未读完', error.message);
+    }
+    throw error;
+  }
 }
 
 export async function putJson<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
