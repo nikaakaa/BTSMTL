@@ -118,6 +118,8 @@ const allTimelines = '*';
 const routeTimelines = '@route';
 
 function TimelineWindow() {
+  const panelId = usePanelId();
+  const editingTime = useClipEditing(state => state.drag?.panelId === panelId || state.resize?.panelId === panelId);
   const [params, setParams] = usePanelParams<Params>(defaults);
   const elements = useAuthoringElements(useAuthoring(state => state.target !== null));
   const schemes = useInputSchemes();
@@ -162,8 +164,10 @@ function TimelineWindow() {
   const step = snapStep(params.snap, frameStep);
   const clipGrid = useClipGrid(params.snap ?? defaults.snap, frameStep, elements);
   const bounds = useMemo(() => ({ start: 0, end: Math.max(minSpan, documentLength) }), [documentLength]);
-  const range = params.range && params.range.end > bounds.start && params.range.start < bounds.end ? params.range : fitRange(bounds);
-  const rangeRef = useRef(range);
+  const rangeRef = useRef<Range>(bounds);
+  // 改时回执可以改变总时长。手势结束前沿用当前标尺，避免在指针没动时算出新时间。
+  const range = editingTime ? rangeRef.current
+    : params.range && params.range.end > bounds.start && params.range.start < bounds.end ? params.range : fitRange(bounds);
   rangeRef.current = range;
 
   const onRangeChanged = useCallback((update: (previous: Range) => Range) => {
@@ -212,7 +216,7 @@ function TimelineWindow() {
 interface DropGhost { box: string; row: string; start: number; end: number; label: string; kind: TrackKind }
 const useClipEditing = create<{
   drag: { panelId: string; ghosts: DropGhost[]; markers: string[]; shift: number; invalid: boolean; tip: string } | null;
-  resize: { panelId: string; box: string } | null;
+  resize: { panelId: string; box: string; invalid: boolean } | null;
 }>(() => ({ drag: null, resize: null }));
 
 interface DragSession {
@@ -399,7 +403,7 @@ function ClipEditing({ elements, rows, offsets, scroller, step, mover }: {
       clip.id === edit.clipId ? { start, end } : { start: clip.startSeconds, end: clip.endSeconds }));
     const source = elements && start !== originalStart ? clipSnapSource(elements, edit.documentId, edit.clipId) : null;
     const clipIn = source?.template.clipInable ? Math.max(0, source.clipIn + start - originalStart) : undefined;
-    return { edit, box: String(event.active.id), start, end, clipIn, issue, changed: delta !== 0 };
+    return { edit, start, end, clipIn, issue, changed: delta !== 0 };
   };
   useTimelineMonitor({
     onDragStart(event) {
@@ -432,11 +436,14 @@ function ClipEditing({ elements, rows, offsets, scroller, step, mover }: {
     onDragEnd(event) {
       if (session.current) finish(session.current, event.delta);
     },
+    onResizeStart(event) {
+      useClipEditing.setState({ resize: { panelId, box: String(event.active.id), invalid: false } });
+    },
     onResizeMove(event: ResizeMoveEvent) {
       const result = resized(event);
-      const invalid = result?.issue ? { panelId, box: result.box } : null;
-      const previous = useClipEditing.getState().resize;
-      if (previous?.box !== invalid?.box || previous?.panelId !== invalid?.panelId) useClipEditing.setState({ resize: invalid });
+      const invalid = result?.issue != null;
+      const resize = useClipEditing.getState().resize;
+      if (resize?.panelId === panelId && resize.invalid !== invalid) useClipEditing.setState({ resize: { ...resize, invalid } });
       if (result && !result.issue) {
         const { documentId, clipId } = result.edit;
         if (followQuick(documentId, clipTimes(documentId).map(time => time.clipId !== clipId ? time
@@ -1821,7 +1828,7 @@ function ClipBox({ boxKey, selectId, owner, kind, label, start, end, enter = -In
   const panelId = usePanelId();
   // 拖动中由虚影代替；拖端不合规时原地变红。
   const moving = useClipEditing(state => state.drag?.panelId === panelId && state.drag.ghosts.some(ghost => ghost.box === boxKey));
-  const invalid = useClipEditing(state => state.resize?.panelId === panelId && state.resize.box === boxKey);
+  const invalid = useClipEditing(state => state.resize?.panelId === panelId && state.resize.box === boxKey && state.resize.invalid);
   const boxed = useContext(BoxedContext).has(boxKey);
   const selected = useSelected(selectId, 'clip') || boxed;
   const [easeDraft, setEaseDraft] = useState<EaseDraft | null>(null);
