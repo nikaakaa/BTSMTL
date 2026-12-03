@@ -296,6 +296,10 @@ namespace BTSMTL.Authoring.Workspace
         public Task<IReadOnlyList<AuthoringDocumentSnapshot>> Read(CancellationToken cancellation) =>
             Commits.Read(() => Task.FromResult(Capture(cancellation)));
 
+        public Task<IReadOnlyList<AuthoringDocumentSnapshot>> ReadWithJsonFilesIn(string relativeDirectory,
+            CancellationToken cancellation = default) =>
+            Commits.Read(() => Task.FromResult(Capture(cancellation, relativeDirectory)));
+
         public Task<AuthoringDocumentSnapshot> Open(string identityOrPath) => Commits.Read(() =>
             Task.FromResult(Path.IsPathRooted(identityOrPath) || AuthoringDocumentKind.All.Any(kind =>
                     identityOrPath.Replace('\\', '/').StartsWith(kind.Directory + "/", StringComparison.OrdinalIgnoreCase))
@@ -511,7 +515,7 @@ namespace BTSMTL.Authoring.Workspace
                         .Select(element => (element.ContentDomain, element.SourceIdentity)).ToArray());
             });
 
-        IReadOnlyList<AuthoringDocumentSnapshot> Capture(CancellationToken cancellation = default)
+        IReadOnlyList<AuthoringDocumentSnapshot> Capture(CancellationToken cancellation = default, string withJsonFilesIn = null)
         {
             var documents = new List<AuthoringDocumentSnapshot>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -543,8 +547,14 @@ namespace BTSMTL.Authoring.Workspace
                 foreach (var document in owned.OrderBy(pair => pair.Key, StringComparer.Ordinal))
                 {
                     cancellation.ThrowIfCancellationRequested();
-                    documents.Add(m_Cache.Read(kind, Workspace, document.Key, document.Value));
                     seen.Add(document.Key);
+                    if (withJsonFilesIn != null)
+                    {
+                        string directory = Path.Combine(document.Key, withJsonFilesIn);
+                        if (!document.Value.Exists(file => file.DirectoryName == directory && file.Extension == ".json"))
+                            continue;
+                    }
+                    documents.Add(m_Cache.Read(kind, Workspace, document.Key, document.Value));
                 }
             }
             m_Cache.Retain(seen);
