@@ -76,6 +76,7 @@ public sealed record PreviewRoutePlayback(string DocumentId, double CursorSecond
     public PreviewExecutionCall? Call { get; init; }
     public string? Domain { get; init; }
 }
+public readonly record struct PreviewRoutePlaybackFrame(double Seconds, PreviewRoutePlayback[] Playbacks);
 public sealed record PreviewRouteFrame(string HostFrame, double Seconds, PreviewRoutePlayback[] Playbacks,
     PreviewAuthoringLocation[] Active)
 {

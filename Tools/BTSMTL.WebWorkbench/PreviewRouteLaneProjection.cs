@@ -24,13 +24,13 @@ public static class PreviewRouteLaneProjection
         public double LocalLast { get; set; } = localStart;
     }
 
-    public static PreviewRouteLanes Project(IReadOnlyList<PreviewRouteFrame> frames)
+    public static PreviewRouteLanes Project(IReadOnlyList<PreviewRoutePlaybackFrame> frames)
     {
         var lanes = new Dictionary<string, Lane>(StringComparer.Ordinal);
         var open = new Dictionary<string, Open>(StringComparer.Ordinal);
         var segments = new List<PreviewRouteSegment>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (PreviewRouteFrame frame in frames)
+        foreach (PreviewRoutePlaybackFrame frame in frames)
         {
             seen.Clear();
             foreach (PreviewRoutePlayback playback in frame.Playbacks)

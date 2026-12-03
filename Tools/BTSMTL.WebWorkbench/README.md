@@ -194,7 +194,7 @@ pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1
 
 从「画面 → 播放器」更新代码失败时，面板保留失败提示。点「查看原因」会打开控制台并定位到本次更新记录。
 
-支持档案的宿主可从「运行」选择已封存作业，或用带 `run` 和 `panel=timeline` 的地址直接打开。只打开档案时，Timeline 显示「运行路线」。已打开作者文档时，可从「选择 Timeline」切换到此视图。播放条按档案秒数排列，悬停可查全局与局部区间及完整 Timeline 身份，点击定位到该段的首个录制帧。打开对应的作者文档后，行名可以进入当前作者 Timeline。
+支持档案的宿主可从「运行」选择已封存作业，或用带 `run` 和 `panel=timeline` 的地址直接打开。只打开档案时，Timeline 显示「运行路线」。已打开作者文档时，可从「选择 Timeline」切换到此视图。播放条按档案秒数排列，悬停可查全局与局部区间及完整 Timeline 身份，点击定位到该段的首个录制帧。打开对应的作者文档后，行名可以进入当前作者 Timeline。宿主通过 `IPreviewArchive.PlaybackFrames` 提供每个录制帧的时钟和 Timeline 播放。 [路线与档案接口](API.md#快速路线与快档画面)
 
 ## 外观与文字
 

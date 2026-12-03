@@ -28,7 +28,7 @@
 | `IPlayerAdapter` | `Authoring` | 包体、启动参数、输出目录、进程容量、项目参数、原生位置与时钟解释、归档合同和消息投影 | `MapPlayerApi(adapter, options)`：作业、Live、代码更新与内容刷新；返回 `Jobs/Live/Refreshes` 供组合 |
 | `IPreviewQuickAdapter` | `Authoring` | 文档入口的语义 IR、声明默认值、Timeline、状态键、按键换算和快档运行包 | `MapPreviewQuickApi(adapter, players?)`：推导、作业、定位、改时、条件发布与播放器调度 |
 | `IPreviewHost` | Host 库 | 宿主描述、来源、输入声明 | `MapPreviewApi(host, players?, archive?)` 返回项目模式、可启动的 Player 和档案能力 |
-| `IPreviewArchive` | Host 库 | 归档读取，项目专有内容以 `PreviewField` 给出 | `MapPreviewApi(host, players, archive)` 挂载 `/api/preview/player-jobs/{id}/` 下的 archive、summary、geometry、source-map、frames、observations、logic、pose-layout、presentation、camera、input、curves、unavailable、frame-images |
+| `IPreviewArchive` | Host 库 | 归档读取，项目专有内容以 `PreviewField` 给出 | `MapPreviewApi(host, players, archive)` 挂载 `/api/preview/player-jobs/{id}/` 下的 archive、summary、geometry、source-map、frames、route/lanes、observations、logic、pose-layout、presentation、camera、input、curves、unavailable、frame-images |
 
 上述接口按文档、合同查询、资源、编译发布、预览五组职责接入。规范 JSON 文本由 `BTSMTL.Authoring.Workspace.AuthoringJsonText` 提供，播放器的项目参数、内容身份与请求据此判等和存档。Project 文件浏览由 `MapProjectFolderApi(roots)` 挂载，项目仅提供正式根目录、挂载和文件身份。3C 专有的能力运行配置、扶墙和 MCP 诊断接口仍由项目 Host 挂载，网页专有界面由项目扩展入口登记。
 
@@ -99,7 +99,9 @@
 
 `root.inputSchemes` 同时包含当前入口的根方案和适配声明属于当前场景、角色的场景方案。根方案只有一份时提供默认选择；同一入口存在多份根方案时，`root.currentInputScheme=null`，网页要求作者明确选择，不按目录顺序代选。场景方案仍只允许原正式按键写入。网页编辑图进入输入目录前，必须沿所属文档适配收集为同次捕获的正式图形状。
 
-结果 `plan.sourceType=staticInference`，clock 使用秒和正式来源身份。路线按执行实例分道：`plan.instances[]` 为 `{id,parent,carrier,root,documentPath,start,end,endReason,command}`，一个实例是运行一份根图的对象，子实例记父实例编号与生成它的指令位置；`segments[].instance` 指向所属实例。入口实例为 0；适配器经 `IPreviewQuickCapture.Spawns` 声明生成点（生成节点的图/节点、被生成对象的载体名与根图文档），路线经过生成点时，被生成对象按自己的根图从生成时刻另起实例（运行条件取默认值，最多 3 层、32 个实例），`command` 为生成节点位置。BTSMTL 核心只收集 Timeline 回调图里立即执行的动作扩展调用及其时刻，不解释扩展语义。真实运行档案由 `GET /api/preview/player-jobs/{id}/route/lanes` 交出同一张实例表：`{instances,segments,frameSeconds}`，项目只实现 `IPreviewArchive.Route` 给出整份档案逐帧路线（序号与 `/frames` 一致），BTSMTL 按调用的对象身份（`objectHandle`，其次 `actorId`、`objectSlot`）分道，同一对象同一播放身份在连续帧上合成一段；调用链上首个属于其它对象的父调用即父实例。真实档案尚无生成指令位置，`command` 为 null。`segments[].conditionDependencies` 回报该段实际推导所读取的条件，每项为 `{key,label,written}`；`written=true` 表示本次路线依赖输入方案中的条件写入，默认读取也保留并标为 false。未知谓词键使用所在图与节点的稳定身份；过期条件写入会报出输入 Timeline 的元素位置。
+结果 `plan.sourceType=staticInference`，clock 使用秒和正式来源身份。路线按执行实例分道：`plan.instances[]` 为 `{id,parent,carrier,root,documentPath,start,end,endReason,command}`，一个实例是运行一份根图的对象，子实例记父实例编号与生成它的指令位置；`segments[].instance` 指向所属实例。入口实例为 0；适配器经 `IPreviewQuickCapture.Spawns` 声明生成点（生成节点的图/节点、被生成对象的载体名与根图文档），路线经过生成点时，被生成对象按自己的根图从生成时刻另起实例（运行条件取默认值，最多 3 层、32 个实例），`command` 为生成节点位置。BTSMTL 核心只收集 Timeline 回调图里立即执行的动作扩展调用及其时刻，不解释扩展语义。`segments[].conditionDependencies` 回报该段实际推导所读取的条件，每项为 `{key,label,written}`；`written=true` 表示本次路线依赖输入方案中的条件写入，默认读取也保留并标为 false。未知谓词键使用所在图与节点的稳定身份；过期条件写入会报出输入 Timeline 的元素位置。
+
+真实运行档案由 `GET /api/preview/player-jobs/{id}/route/lanes` 返回 `{instances,segments,frameSeconds}`。项目在 `IPreviewArchive.PlaybackFrames` 中按 `/frames` 的序号提供每帧相对秒数和实际 Timeline 播放，包括没有播放事件的帧。播放携带录制时的实际调用及父调用。BTSMTL 按调用的对象身份（`objectHandle`，其次 `actorId`、`objectSlot`）分道，同一对象同一播放身份在连续帧上合成一段。调用链上首个属于其它对象的父调用即父实例。真实档案的生成指令位置 `command` 为 null。需要节点、端口或其它逐帧诊断时，按对应帧请求 `frames` 或 `observations`。
 
 预览条件字段按 `pickerKind=preview-condition` 消费 `root.conditions`，候选和条件写入的归属检查使用同一次入口编译。未由 Timeline 片段提供的状态读取按正式 `EffectiveRead` 规则作为运行数据候选，片段已经提供的状态仍由实际区间决定。网页只采用与当前入口请求配对的描述；来源变化后重新读取，不能沿用旧入口候选。输入片段草稿的 `graph` 必须是可立即编辑的 `allNodes/outConnections` 形状，节点与连线均带身份；正式存盘转换仍由所属文档适配完成。
 
