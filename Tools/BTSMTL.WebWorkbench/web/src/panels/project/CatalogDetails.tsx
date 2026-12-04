@@ -21,11 +21,16 @@ export function CatalogDetails({ items, domains }: { items: AdapterCatalogItem[]
       { displayName: '可用范围', value: context === '' ? '所有角色' : `只属于 ${scopes.get(context) ?? context}` },
       { displayName: '类型', value: items.map(item => item.domain).join('、') },
     ]} /></Fold>
-    {items.map(item => <CatalogUse key={JSON.stringify([item.domain, item.value, item.context])} item={item} domains={domains} />)}
+    {items.map(item => <CatalogUse key={JSON.stringify([item.domain, item.value, item.context])}
+      item={item} domains={domains} scopeNames={scopes} />)}
   </>;
 }
 
-function CatalogUse({ item, domains }: { item: AdapterCatalogItem; domains: readonly AdapterCatalogDomain[] }) {
+function CatalogUse({ item, domains, scopeNames }: {
+  item: AdapterCatalogItem;
+  domains: readonly AdapterCatalogDomain[];
+  scopeNames: ReadonlyMap<string, string>;
+}) {
   const authoring = useAuthoring();
   const animation = useAnimationLibrary(item.domain === animationReferenceKind);
   const clips = animation.kind === 'ready' ? animation.library.clips.filter(clip => clip.value === item.value) : [];
@@ -39,7 +44,7 @@ function CatalogUse({ item, domains }: { item: AdapterCatalogItem; domains: read
         : <div className={styles.note}>动画素材库里有 {clips.length} 段对应这个引用，无法确定预览哪一段。</div>
       : <div className={styles.note}>{animation.kind === 'loading' ? '正在读取动画素材库。' : animation.reason}</div>}</Fold>}
     <TargetReferrersFold target={target} />
-    <ResourceReferenceReplacement source={item} candidates={candidates} currentContext={target.context}
+    <ResourceReferenceReplacement source={item} candidates={candidates} currentContext={target.context} scopeNames={scopeNames}
       conflicts={plan => referenceReplacementConflicts(plan, authoring)} onPrepare={authoringApi.prepareReferenceReplacement}
       onCommit={authoringActions.commitReferenceReplacement} onRefresh={authoringActions.refreshReferenceReplacement}
       onOpenSkill={openSkill} />

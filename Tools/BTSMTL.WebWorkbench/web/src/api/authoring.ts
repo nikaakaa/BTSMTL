@@ -61,7 +61,8 @@ export function readAdapterCatalog(value: unknown): AdapterCatalogResponse {
 
 const readReferenceReplacementPlan = object({
   revision: text, domain: text, oldValue: text, newValue: text, context: nullable(text),
-  files: array(object({ path: text, members: array(text), readRevision: text, writeRevision: text })),
+  files: array(object({ path: text, documentPath: text, relativePath: text,
+    members: array(text), contexts: array(text), readRevision: text, writeRevision: text })),
   readFiles: array(object({ path: text, revision: text })), affectedDocuments: array(text),
   runtimeState: choice('pending', 'not-required'),
 });

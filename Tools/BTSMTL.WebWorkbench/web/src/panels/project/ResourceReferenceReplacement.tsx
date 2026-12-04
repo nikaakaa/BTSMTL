@@ -19,8 +19,11 @@ type Stage = { kind: 'closed' | 'editing' | 'preparing' | 'committing' }
   | { kind: 'saved'; result: ReferenceReplacementCompleted; refresh: ReferenceReplacementRefresh }
   | { kind: 'failed'; failure: Failure; raw: string | null };
 
-export function ResourceReferenceReplacement({ source, candidates, currentContext, conflicts, onPrepare, onCommit, onRefresh, onOpenSkill }: {
-  source: Pick<AdapterCatalogItem, 'domain' | 'value' | 'display'>; candidates: AdapterCatalogItem[]; currentContext: string | null;
+export function ResourceReferenceReplacement({ source, candidates, currentContext, scopeNames, conflicts, onPrepare, onCommit, onRefresh, onOpenSkill }: {
+  source: Pick<AdapterCatalogItem, 'domain' | 'value' | 'display'>;
+  candidates: AdapterCatalogItem[];
+  currentContext: string | null;
+  scopeNames: ReadonlyMap<string, string>;
   conflicts(plan: ReferenceReplacementPrepared): ReferenceReplacementConflict[];
   onPrepare(input: ReferenceReplacementInput, signal: AbortSignal): Promise<ReferenceReplacementPrepared>;
   onCommit(plan: ReferenceReplacementPrepared, onSaved: (result: ReferenceReplacementCompleted) => void):
@@ -72,15 +75,15 @@ export function ResourceReferenceReplacement({ source, candidates, currentContex
   };
   const result = stage.kind === 'prepared' ? stage.plan : stage.kind === 'saved' || stage.kind === 'refreshing' ? stage.result : null;
   const saved = stage.kind === 'saved' || stage.kind === 'refreshing';
-  return <Fold title={`替换所有引用（${source.domain}）`}>
+  return <Fold title={`批量替换引用（${source.domain}）`}>
     {stage.kind === 'closed'
-      ? <Button variant="ghost" tip="把所有用到这个资源的地方，统一换成另一个同类资源" onClick={edit}>开始替换</Button>
+      ? <Button variant="ghost" onClick={edit}>开始替换</Button>
       : <div className={styles.facts}>
         {!saved && <>
-          <strong>把「{source.display}」的所有引用换成：</strong>
-          <Select<'current' | 'all'> label="替换范围" value={scope} disabled={busy} options={[
-            ...(currentContext === null ? [] : [{ value: 'current' as const, label: '只替换当前角色里的引用' }]),
-            { value: 'all', label: '替换所有角色里的引用' },
+          <strong>将命中的「{source.display}」引用替换为</strong>
+          <Select<'current' | 'all'> label="查找范围" value={scope} disabled={busy} options={[
+            ...(currentContext === null ? [] : [{ value: 'current' as const, label: '从当前角色查找' }]),
+            { value: 'all', label: '从所有角色查找' },
           ]} onChange={value => { setScope(value); setSelectedKey(null); edit(); }} />
           <Select label="替换为" value={selected === undefined ? null : selectedKey} placeholder="选择同类资源" disabled={busy}
             options={choices.map(item => ({ value: catalogItemKey(item), label: `${item.display}（${item.value}）` }))}
@@ -89,7 +92,7 @@ export function ResourceReferenceReplacement({ source, candidates, currentContex
             {stage.kind === 'preparing' ? '正在检查影响范围' : '检查影响范围'}</Button>
             <Button variant="ghost" disabled={busy} onClick={close}>取消</Button></PanelBar>
         </>}
-        {result !== null && <ReferenceReplacementImpact plan={result} onOpenSkill={onOpenSkill} />}
+        {result !== null && <ReferenceReplacementImpact plan={result} scopeNames={scopeNames} onOpenSkill={onOpenSkill} />}
         {issues.map(item => <div key={JSON.stringify([item.owner, item.path])} className={styles.issue}>
           {item.owner}{item.path === null ? '' : `/${item.path}`}：{item.reason}，请先按原保存或还原流程处理。
         </div>)}
@@ -113,15 +116,25 @@ export function ResourceReferenceReplacement({ source, candidates, currentContex
   </Fold>;
 }
 
-function ReferenceReplacementImpact({ plan, onOpenSkill }: { plan: ReferenceReplacementResult; onOpenSkill(skill: string): void }) {
+function ReferenceReplacementImpact({ plan, scopeNames, onOpenSkill }: {
+  plan: ReferenceReplacementResult;
+  scopeNames: ReadonlyMap<string, string>;
+  onOpenSkill(skill: string): void;
+}) {
+  const hasSharedFields = plan.context !== null && plan.files.some(file => file.contexts.some(scope => scope !== plan.context));
   return <div className={styles.facts}>
     <strong>{plan.oldValue} → {plan.newValue}</strong>
     <span>{plan.saved ? '作者引用已替换。' : '引用替换计划已准备，尚未写入作者文件。'}</span>
+    {hasSharedFields && !plan.saved && <span role="status" className={styles.note}>共用字段会同时更新下方列出的角色。</span>}
     <span>{plan.runtimeState === 'pending' ? '运行内容待应用，请通过原发布和采用入口继续。' : '本次没有需要应用运行内容的文档。'}</span>
     <details><summary>引用替换修订</summary><code>{plan.revision}</code></details>
     <details open><summary>{plan.saved ? '已修改' : '会修改'}的文件 · {plan.files.length}</summary>
       {plan.files.map(file => <div className={styles.facts} key={file.path}>
         <code>{file.path}</code><span>字段位置：{file.members.join('、')}</span>
+        {file.contexts.length > 0 && <div>
+          <span>使用这些字段的角色</span>
+          <ul>{file.contexts.map(scope => <li key={scope} title={scope}>{scopeNames.get(scope) ?? scope}</li>)}</ul>
+        </div>}
         <small>读取修订：{file.readRevision}</small><small>写入修订：{file.writeRevision}</small>
       </div>)}
     </details>

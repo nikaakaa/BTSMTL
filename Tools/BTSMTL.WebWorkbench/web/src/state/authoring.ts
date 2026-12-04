@@ -1506,15 +1506,9 @@ export const isDocumentDirty = (document: Parameters<typeof authoringChangedFile
 export const hasChanges = (target = get().target) => isDocumentDirty(authoringDocument(useAuthoring.getState(), target));
 
 function referenceReplacementOwners(plan: ReferenceReplacementResult) {
-  return plan.affectedDocuments.map(documentPath => {
-    const marker = `/${documentPath}/`;
-    const root = plan.readFiles.find(file => file.path.replaceAll('\\', '/').includes(marker))!;
-    const path = root.path.replaceAll('\\', '/');
-    const prefix = path.slice(0, path.lastIndexOf(marker) + marker.length);
-    return { target: authoringOwner(documentPath),
-      paths: new Set(plan.files.map(file => file.path.replaceAll('\\', '/')).filter(path => path.startsWith(prefix))
-        .map(path => path.slice(prefix.length))) };
-  });
+  const pathsByOwner = new Map(plan.affectedDocuments.map(documentPath => [documentPath, new Set<string>()]));
+  for (const file of plan.files) pathsByOwner.get(file.documentPath)!.add(file.relativePath);
+  return Array.from(pathsByOwner, ([documentPath, paths]) => ({ target: authoringOwner(documentPath), paths }));
 }
 
 export function referenceReplacementConflicts(plan: ReferenceReplacementResult, state = useAuthoring.getState(),

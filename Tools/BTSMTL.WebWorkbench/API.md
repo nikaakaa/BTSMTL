@@ -142,7 +142,7 @@ Timeline 作业在 `ready` 后继续持有改时所需的作者快照与编译�
 | `POST /api/authoring/documents/exports/{kind}?documentPath=` | 对应导出请求 | `CompilationReport` 或导出产物回执 |
 | `GET /api/authoring/documents/exports/files/{kind}/{key}/{path}?documentPath=` | 可选下载名 | 原导出文件 |
 | `GET /api/authoring/publication/scopes` | 无 | 适配提供的发布范围目录（载体）；产品由项目适配自行确定，编辑器不选择 |
-| `POST /api/authoring/references/replace` | `{action,domain,oldValue,newValue,context?,expectedRevision?}` | 文件差量、读修订及 affectedDocuments 完整文档路径。适配者通过 RequiresMappedContext 标记必须解析到执行范围内映射的字段。筛选到共用字段时，新值必须满足该字段的全部已登记执行范围 |
+| `POST /api/authoring/references/replace` | `{action,domain,oldValue,newValue,context?,expectedRevision?}` | 文件差量、读修订及 `affectedDocuments` 完整文档路径。`files` 每项包含作者文档路径 `documentPath`、文档内路径 `relativePath` 和命中字段的已登记执行范围 `contexts`。`context` 用于查找匹配字段，共用字段的全部已登记范围均须满足映射合同。适配者通过 `RequiresMappedContext` 标记必须解析到执行范围内映射的字段 |
 | `POST /api/preview/inputs/plans?documentPath=` | `{scene,sceneRevision,actorId,schemeName,rangeEndSeconds}` | 新方案、Timeline 与布局草稿，随后经通用文档保存 |
 | `POST /api/preview/inputs/recordings?documentPath=` | `{archive,scene,actorId,planId?}` | 从已封存归档导入方案并返回内容、输入修订及文档回执 |
 | `POST /api/preview/inputs/fragments` | `{scene,sceneRevision,actorId,key,operation,startSeconds,endSeconds}` | 正式轨道、片段、图和变量草稿 |

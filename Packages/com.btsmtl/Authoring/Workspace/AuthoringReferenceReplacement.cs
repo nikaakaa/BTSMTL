@@ -21,6 +21,7 @@ namespace BTSMTL.Authoring.Workspace
     public sealed class AuthoringReferenceDocument
     {
         public string Path { get; set; }
+        public string RelativePath { get; set; }
         public string Text { get; set; }
         public string Owner { get; set; }
         public string[] Identities { get; set; }
@@ -97,18 +98,23 @@ namespace BTSMTL.Authoring.Workspace
                     .Where(group => request.Context == null || group.Any(reference => reference.Context == request.Context))
                     .ToArray();
                 if (members.Length == 0) continue;
-                if (!adapterReportedMove)
-                    foreach (AuthoringResourceReference reference in members.SelectMany(group => group))
-                        if (checkedContexts.Add((reference.Context, reference.RequiresMappedContext)))
-                            catalog.Require(request.Domain, request.NewValue, reference.Context, document.Path, reference.Pointer,
-                                allowGlobal: !reference.RequiresMappedContext);
+                var contexts = new SortedSet<string>(StringComparer.Ordinal);
+                foreach (AuthoringResourceReference reference in members.SelectMany(group => group))
+                {
+                    if (!string.IsNullOrEmpty(reference.Context))
+                        contexts.Add(reference.Context);
+                    if (!adapterReportedMove && checkedContexts.Add((reference.Context, reference.RequiresMappedContext)))
+                        catalog.Require(request.Domain, request.NewValue, reference.Context, document.Path, reference.Pointer,
+                            allowGlobal: !reference.RequiresMappedContext);
+                }
                 string[] pointers = members.Select(group => group.Key).ToArray();
                 string after = AuthoringJsonPointer.ReplaceStrings(document.Text, pointers, request.NewValue);
                 string readRevision = AuthoringCommits.Revision(document.Text);
                 changes.Add(new AuthoringFileChange(document.Path, after, readRevision));
                 files.Add(new JObject
                 {
-                    ["path"] = document.Path, ["members"] = new JArray(pointers),
+                    ["path"] = document.Path, ["documentPath"] = document.Owner, ["relativePath"] = document.RelativePath,
+                    ["members"] = new JArray(pointers), ["contexts"] = new JArray(contexts),
                     ["readRevision"] = readRevision, ["writeRevision"] = AuthoringCommits.Revision(after)
                 });
                 affected.Add(document.Owner);
