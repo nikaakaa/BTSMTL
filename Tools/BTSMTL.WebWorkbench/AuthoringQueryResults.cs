@@ -12,6 +12,13 @@ public static class AuthoringQueryResults
         .Select(document => JsonSerializer.Deserialize<JsonElement>(AuthoringJsonText.Text(service.Describe(document, true))))
         .ToArray();
 
+    public static AuthoringDocumentProjectionSource ProjectionSource(AuthoringDocumentService service, AuthoringDocumentSnapshot document,
+        IReadOnlySet<AuthoringDocumentReadRevision> readSources, IEnumerable<SkillAuthoringFile> projections) => new(
+            JsonSerializer.Deserialize<JsonElement>(AuthoringJsonText.Compact(service.Describe(document, false))),
+            readSources.Contains(new(document.DocumentPath, document.Revision)) ? null : document.Files
+                .OrderBy(file => file.Key, StringComparer.Ordinal).Select(file => new SkillAuthoringFile(file.Key, file.Value)).ToArray(),
+            projections.Where(file => document.Files.TryGetValue(file.Path, out string? content) && content != file.Content).ToArray());
+
     public static IResult Read<T>(HttpContext context, object? selector, Func<T> query)
     {
         try

@@ -32,7 +32,7 @@ public static partial class AuthoringApi
     }
 
     public static void MapAuthoringEditorApi(this WebApplication app,
-        Func<string, SkillAuthoringPageQuery, Task<AuthoringQueryResult>> document,
+        Func<string, AuthoringDocumentProjectionQuery, Task<AuthoringQueryResult>> document,
         Func<string, string?, SkillAuthoringPageQuery, Task<AuthoringQueryResult>> types,
         Func<string, SkillAuthoringTypeQuery, Task<AuthoringQueryResult>> type,
         Func<string, SkillAuthoringNodeQuery, Task<AuthoringQueryResult>> fields,
@@ -40,7 +40,7 @@ public static partial class AuthoringApi
         Func<SkillAuthoringConfigurationQuery, Task<AuthoringQueryResult>> configuration,
         Func<string, AuthoringElementsQuery, Task<AuthoringQueryResult>> elements)
     {
-        app.MapPost("/api/authoring/documents/document", (string documentPath, SkillAuthoringPageQuery input, HttpContext context) =>
+        app.MapPost("/api/authoring/documents/document", (string documentPath, AuthoringDocumentProjectionQuery input, HttpContext context) =>
             AuthoringQueryResults.ReadAsync(context, new { documentPath, input.GraphId }, () => document(documentPath, input)));
         app.MapPost("/api/authoring/documents/queries/types", (string documentPath, string? search, SkillAuthoringPageQuery input, HttpContext context) =>
             AuthoringQueryResults.ReadAsync(context, new { search, input.Offset, input.Limit }, () => types(documentPath, search, input)));

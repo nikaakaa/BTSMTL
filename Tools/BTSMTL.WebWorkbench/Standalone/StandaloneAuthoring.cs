@@ -150,7 +150,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
 
     public JToken VariableTypeChoices() => AuthoringVariableChoices.Describe([], []);
 
-    public async Task<AuthoringQueryResult> Document(string path, SkillAuthoringPageQuery input)
+    public async Task<AuthoringQueryResult> Document(string path, AuthoringDocumentProjectionQuery input)
     {
         IReadOnlyList<AuthoringDocumentSnapshot> captured = await Documents.Capture(input.EditingView);
         AuthoringDocumentSnapshot document = FindDocument(captured, path);
@@ -163,10 +163,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             .Select(file => ProjectGraph(document, file, layout, variableKinds, sharedGraphs, relations, dependencies)).ToArray();
         AuthoringDocumentReadRevision[] dependencyReads = AuthoringDocumentService.GraphDependencies(captured,
             graphs.Select(graph => graph.VariableOwnerId), dependencies, input.EditingView);
-        SkillAuthoringFile[] files = document.Files.OrderBy(file => file.Key, StringComparer.Ordinal)
-            .Select(file => new SkillAuthoringFile(file.Key, file.Value)).ToArray();
-        var source = new SkillAuthoringSnapshot(document.DocumentPath, document.Revision, files, files,
-            AuthoringQueryResults.Documents(Documents, [document])[0]);
+        var source = AuthoringQueryResults.ProjectionSource(Documents, document, input.ReadSources(), []);
         return new(new
         {
             skill = document.DocumentPath, programId = DefaultEntry(document),

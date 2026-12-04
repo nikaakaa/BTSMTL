@@ -5,7 +5,7 @@ import {
   authoringApi, authoringOwner, authoringRootFiles, authoringTarget, authoringTargetKey, type AuthoringTarget, type ReferenceReplacementCompleted, type ReferenceReplacementPrepared, type ReferenceReplacementResult, type ElementTemplate,
   type GraphTemplate, type InputPlanContext, type InputRevision, type InputSaveResult, type PlayerContentRefreshReceipt, type PlayerContentRefreshTarget,
   type ScenarioDraftRequest, type DocumentCreationRequest, type AuthoringGraph, type AuthoringGraphRelation, type AuthoringEditingView, type AuthoringElements,
-  type DocumentDeleteResult, type AuthoringFormatError, type DocumentSaveResult, type AuthoringSnapshot,
+  type DocumentDeleteResult, type AuthoringFormatError, type DocumentSaveResult,
 } from '../api/authoring';
 import { ApiError, isAbort } from '../api/http';
 import { workspaceDocumentsApi, WorkspaceDocumentSaveConflict, type DocumentType, type MacroInterfaceEdit, type StorageRoles, type WorkspaceDocumentChange, type WorkspaceDocumentElement, type WorkspaceDocumentInfo, type WorkspaceDocumentRead, type WorkspaceDocumentRevisionConflict, type WorkspaceDocumentSnapshot, type WorkspaceDocumentWrite, type WorkspaceFeatures } from '../api/workspaceDocuments';
@@ -606,35 +606,37 @@ async function readDocument(target: AuthoringTarget, signal: AbortSignal) {
     signal.throwIfAborted();
     if (!isCurrentRequest()) return;
     const documents = { ...useAuthoring.getState().documents };
-    for (const source of document.sources) {
-      const owner = authoringOwner(source.skill);
+    for (const { document: owner, sourceFiles, projectedFiles } of document.sources) {
       const key = owner.documentPath;
       const current = documents[key];
+      if (sourceFiles === null && current?.revision !== owner.revision)
+        throw new Error(`作者图投影引用了未读取的原文修订：${key} · ${owner.revision}`);
+      const original = sourceFiles ?? current.sourceFiles;
+      const files = { ...original, ...projectedFiles };
       if (current === undefined) {
-        documents[key] = { ...newDocument(), kind: owner.kind, rootFile: source.document.rootFile,
-          identity: source.document.identity, sourceIdentity: source.document.sourceIdentity, contentDomain: source.document.contentDomain,
-          authoringType: source.document.authoringType ?? null, name: source.document.name, roles: source.document.roles,
-          revision: source.revision, execution: editingView.execution,
-          sourceFiles: source.sourceFiles, files: source.files };
+        documents[key] = { ...newDocument(), kind: owner.kind, rootFile: owner.rootFile,
+          identity: owner.identity, sourceIdentity: owner.sourceIdentity, contentDomain: owner.contentDomain,
+          authoringType: owner.authoringType ?? null, name: owner.name, roles: owner.roles,
+          revision: owner.revision, execution: editingView.execution, sourceFiles: original, files };
       } else {
         const edited = { ...current.edited };
-        const files = { ...source.files };
-        for (const [path, content] of Object.entries(source.files)) {
-          if (!isTimelineFile(path) && Object.hasOwn(edited, path)) edited[path] = parseSkillJson(content);
+        for (const path of Object.keys(edited)) {
+          const content = files[path];
+          if (content !== undefined && !isTimelineFile(path)) edited[path] = parseSkillJson(content);
         }
         for (const path of [...Object.keys(edited), ...current.removed]) {
           if (current.files[path] === undefined) delete files[path];
           else files[path] = current.files[path];
         }
-        documents[key] = { ...current, files, edited, name: source.document.name, roles: source.document.roles,
-          sourceIdentity: source.document.sourceIdentity, contentDomain: source.document.contentDomain,
-          authoringType: source.document.authoringType ?? null };
+        documents[key] = { ...current, files, edited, name: owner.name, roles: owner.roles,
+          sourceIdentity: owner.sourceIdentity, contentDomain: owner.contentDomain,
+          authoringType: owner.authoringType ?? null };
       }
     }
     const key = authoringTargetKey(target);
     documents[key] = { ...documents[key], documentGraphs: document.graphs, documentRelations: document.relations,
       dependencyReads: document.dependencyReads,
-      documentSources: document.sources.map(source => source.skill),
+      documentSources: document.sources.map(source => source.document.documentPath),
       sourceRevision: document.sourceRevision, documentRevision: document.inputRevision,
       documentError: null, tickRate: document.tickRate, programId: document.programId };
     set({ documents, elementCatalog: { kind: 'ready', items: document.elements } });
@@ -994,7 +996,7 @@ export const authoringActions = {
       if (conflicts.length !== 0) authoringActions.acceptExternalChanges(
         conflicts.map(({ documentPath, actualRevision }) => ({ documentPath, revision: actualRevision, document: undefined })), documents);
     };
-    const accept = (receipts: WorkspaceDocumentSnapshot[], content: Pick<AuthoringSnapshot, 'files'> | null, lastSave: SaveOutcome) => {
+    const accept = (receipts: WorkspaceDocumentSnapshot[], content: DocumentSaveResult['content'], lastSave: SaveOutcome) => {
       const received = new Map(receipts.map(document => [document.documentPath, document]));
       const missing = editingView.writes.find(write => !write.deleted && !received.has(write.documentPath));
       if (missing !== undefined) throw new Error(`保存回执没有返回文档 ${missing.documentPath}。`);

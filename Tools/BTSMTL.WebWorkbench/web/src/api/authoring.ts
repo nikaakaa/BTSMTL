@@ -25,10 +25,9 @@ const readCreatedVariables = nullable(readVariablesValue);
 const readAuthoringFiles = array(readAuthoringFile);
 const readAuthoringFileMap = (value: unknown, path?: string) =>
   Object.fromEntries(readAuthoringFiles(value, path).map(file => [file.path, file.content]));
-const readAuthoringSnapshot = object({ skill: text, revision: text,
-  files: readAuthoringFileMap, sourceFiles: readAuthoringFileMap, document: readWorkspaceDocumentInfo });
+const readProjectionSources = array(object({ document: readWorkspaceDocumentInfo,
+  sourceFiles: nullable(readAuthoringFileMap), projectedFiles: readAuthoringFileMap }));
 const readProjectionDependencies = optional(readWorkspaceDocumentReads);
-export type AuthoringSnapshot = ReturnType<typeof readAuthoringSnapshot>;
 
 export type AuthoringTarget = Pick<WorkspaceDocumentInfo, 'kind' | 'documentPath'>;
 const authoringDirectories = { skill: 'Skills', timeline: 'Timelines', curve: 'Curves', profile: 'Profiles', scenario: 'Scenarios', variables: 'Variables', graph: 'Graphs' };
@@ -483,7 +482,7 @@ export type DocumentExportKind = DocumentExport['kind'];
 export interface CompiledDocumentSaveResult {
   saved: true;
   compilationState: 'succeeded';
-  content: Pick<AuthoringSnapshot, 'files'> | null;
+  content: ReturnType<typeof readSaveProjection> | null;
   documents: WorkspaceDocumentSnapshot[];
   compilation: CompilationReport;
   preview: PlayerContentRefreshReceipt | null;
@@ -683,7 +682,7 @@ export interface AuthoringDocumentProjection {
   graphs: AuthoringGraph[];
   relations: AuthoringGraphRelation[];
   dependencyReads: WorkspaceDocumentRead[];
-  sources: AuthoringSnapshot[];
+  sources: ReturnType<typeof readProjectionSources>;
   elements: WorkspaceDocumentElement[];
 }
 
@@ -767,16 +766,16 @@ export const authoringApi = {
       .then(draft => ({ ...draft, variables: array(readVariablesValue)(draft.variables, 'ScenarioDraft.variables') })),
   deleteSkill: (documentPath: string, request: { expectedRevision: string; editingView: AuthoringEditingView }) =>
     postJson<DocumentDeleteResult>(documentQueryPath(documentPath, 'delete'), request, undefined, [409]),
-  document: (target: AuthoringTarget, editingView: AuthoringEditingView, signal?: AbortSignal, graphId?: string) =>
+  document: (target: AuthoringTarget, editingView: AuthoringEditingView, signal?: AbortSignal) =>
     postJson<Omit<AuthoringDocumentProjection, 'sources' | 'elements' | 'dependencyReads'> & {
-      sources: unknown[]; elements: unknown; dependencyReads?: unknown;
+      sources: unknown; elements: unknown; dependencyReads?: unknown;
     }>(
-      documentQueryPath(target.documentPath, 'document'), { offset: 0, limit: 128, editingView, graphId }, signal)
+      documentQueryPath(target.documentPath, 'document'), { editingView, reuseReadSources: true }, signal)
       .then(document => ({ ...document,
         graphs: target.kind === 'graph' ? document.graphs.map(graph =>
           graph.id === document.programId && graph.contentDomain !== 'macro'
             ? { ...graph, programRevision: document.sourceRevision } : graph) : document.graphs,
-        sources: document.sources.map(source => readAuthoringSnapshot(source)),
+        sources: readProjectionSources(document.sources, 'Document.sources'),
         dependencyReads: readProjectionDependencies(document.dependencyReads, 'Document.dependencyReads') ?? [],
         elements: readWorkspaceDocumentElements(document.elements) })),
   save: async (target: AuthoringTarget, request: DocumentSaveRequest): Promise<DocumentSaveResponse> => {

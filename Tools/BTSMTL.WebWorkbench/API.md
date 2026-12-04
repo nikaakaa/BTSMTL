@@ -134,7 +134,7 @@ Timeline 作业在 `ready` 后继续持有改时所需的作者快照与编译�
 | `POST /api/authoring/documents/editing-view` | `editingView` | 按编辑视图解析后的文档快照，不写盘 |
 | `PUT /api/authoring/documents` | `editingView` | 保存作者文档，返回 `{success,documents}`。修订冲突以 409 返回 `documentConflicts` |
 | `POST /api/authoring/documents/apply?documentPath=` | `{editingView,preview?,job?}` | 保存并调用对应内容的编译，按需刷新 Live 或提交作业，见下文 |
-| `POST /api/authoring/documents/document?documentPath=` | `{offset?,limit?,graphId?,editingView?}` | 文档的图与引用关系，不要求先创建运行 |
+| `POST /api/authoring/documents/document?documentPath=` | `{graphId?,editingView?,reuseReadSources?}` | 文档的图、引用关系及作者来源，无需先创建运行 |
 | `GET /api/authoring/documents/creation-options` | 无 | 创建类型、根类型、正式初始 configuration 与语义角色 |
 | `POST /api/authoring/documents/create` | `{type,parameters:{configuration,entryGraph}}` | 未保存草稿，含 documentPath/rootFile/identity/name/files；名称取根合同的 displayName 字段 |
 | `POST /api/authoring/documents/delete?documentPath=` | `{expectedRevision,editingView}` | 宿主的专用文档删除回执。宿主可以按自身领域检查授予、外部引用和共享内容 |
@@ -157,7 +157,9 @@ Timeline 作业在 `ready` 后继续持有改时所需的作者快照与编译�
 
 `inputs/fragments.operation` 仅为 `hold` 或 `press`。`hold` 使用给定起止秒数，`press` 的终点由宿主取起点加一个正式 tick。前端沿返回的身份、节点类型和完整片段写入，不另造按键位映射。
 
-文档修订是文件内容的修订；技能文档的 `sourceRevision` 是正式作者内容闭包修订，两者职责不同。运行图是否可叠加还需对应 `programId/programRevision` 及实际调用。未保存内容不能继续显示旧运行值为当前结果。
+图响应的 `sources` 每项以 `document` 声明文档路径和修订。`sourceFiles` 装载该修订的原文，`projectedFiles` 只列出需要以图投影替换的文件。客户端仍持有 `editingView.reads` 中的原文时，可以请求 `reuseReadSources:true`。宿主按文档路径和相同修订将 `sourceFiles` 设为 `null`。该修订由请求中的草稿改变时，宿主返回实际捕获的原文。把 `projectedFiles` 按路径覆盖到对应原文即可得到编辑视图的文件内容。
+
+文档修订对应文件内容，技能文档的 `sourceRevision` 对应正式作者内容闭包。运行图叠加需要匹配 `programId/programRevision` 及实际调用。未保存内容改变后，工作台标记旧运行值已经过期。
 
 文档 `relations` 从节点正式字段合同读取引用：`source` 给出原 owner、文件、graphId、nodeId、fieldId 与 serializedMemberPath；`target` 给出 `kind=graph|timeline`、id、displayName、owner、ownerName、file。图目标保留 role 与 ownership；Timeline 目标的这两项为 null。节点标题按钮、双击与检查器引用入口消费同一关系，先打开目标 owner，再按 kind 打开节点图或 Timeline；不从节点名称猜目标，也不要求先运行到该节点。
 

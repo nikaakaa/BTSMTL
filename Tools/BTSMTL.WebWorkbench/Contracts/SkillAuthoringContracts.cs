@@ -29,6 +29,14 @@ public sealed record AuthoringDocumentWatch([property: JsonRequired] string Docu
 public sealed record AuthoringDocumentEditingView([property: JsonRequired, JsonPropertyName("writes")] AuthoringDocumentEdit[] Writes,
     [property: JsonRequired, JsonPropertyName("reads")] AuthoringDocumentReadRevision[] Reads,
     GraphAuthoringExecutionScopeSelection? Execution = null, PreviewSourceFile? Scene = null);
+public sealed record AuthoringDocumentProjectionQuery(string? GraphId = null, AuthoringDocumentEditingView? EditingView = null,
+    bool ReuseReadSources = false)
+{
+    public HashSet<AuthoringDocumentReadRevision> ReadSources() =>
+        ReuseReadSources && EditingView is not null ? EditingView.Reads.ToHashSet() : [];
+}
+public sealed record AuthoringDocumentProjectionSource(JsonElement Document, SkillAuthoringFile[]? SourceFiles,
+    SkillAuthoringFile[] ProjectedFiles);
 public sealed record SkillAuthoringTypeQuery([property: JsonRequired] string Type,
     JsonElement? Configuration = null, string? GraphId = null, int Offset = 0, int Limit = 128,
     AuthoringDocumentEditingView? EditingView = null);
