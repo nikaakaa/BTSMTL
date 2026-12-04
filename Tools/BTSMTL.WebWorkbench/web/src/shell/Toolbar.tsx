@@ -4,7 +4,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { clockPosition, type PlayerJobReceipt } from '../api/playerRecords';
 import { workspaceDocumentsApi } from '../api/workspaceDocuments';
 import { documentLabel, projectActions } from '../state/project';
-import { authoringActions, authoringDependencyRevisions, authoringDocument, documentDeleted, scopeDocument, useAuthoring, watchAuthoringChanges } from '../state/authoring';
+import { authoringActions, authoringChangedFileCount, authoringDependencyRevisions, authoringDocument, documentDeleted, scopeDocument, useAuthoring, watchAuthoringChanges } from '../state/authoring';
 import { runLabel, runStageName, runSubmittingLabel, session } from '../state/session';
 import { canUsePlayerView, consoleActions, contentActions, contentSelectionKey, inputRootKey, isQuickPreviewActive, previewContentChoices, runActions, useWorkbench } from '../state/store';
 import { transport } from '../state/transport';
@@ -119,22 +119,23 @@ function DocumentAuthoringStatus() {
     const document = authoringDocument(current);
     let dirty = 0, removed = 0;
     let variablesWriting = false, saving = false;
+    let rejectedInterface = null;
     const conflicts: [documentPath: string, hasDraft: boolean][] = [];
     for (const [path, owner] of Object.entries(current.documents)) {
-      const removedFiles = owner.removed.length;
-      const changedFiles = Object.keys(owner.edited).length + removedFiles;
+      const changedFiles = authoringChangedFileCount(owner);
       dirty += changedFiles;
-      removed += removedFiles;
+      removed += owner.removed.length;
       variablesWriting ||= owner.variablesWriting;
       saving ||= owner.saving;
       if (owner.externalChange) conflicts.push([path, changedFiles > 0]);
+      if (owner.macroInterfaceDraft !== null && owner.lastSave?.ok === false) rejectedInterface ??= owner.lastSave;
     }
     return { open: current.author && current.target !== null, documentPath: current.target?.documentPath, revision: document.revision,
       ready: document.documentGraphs !== null && !document.loading,
       deleting: documentDeleted(document),
       dirty, removed, variablesWriting, saving,
       externalConflicts: conflicts.length === 0 ? null : JSON.stringify(conflicts),
-      lastSave: document.lastSave, saveRunId: document.saveRunId,
+      lastSave: rejectedInterface ?? document.lastSave, saveRunId: rejectedInterface === null ? document.saveRunId : null,
       undoDepth: document.undo.length, redoDepth: document.redo.length };
   }));
   useEffect(() => {

@@ -53,6 +53,9 @@ export interface AuthoringState {
 export interface ScopeDocument {
   source: AuthoringScope;
 }
+
+type MacroInterfaceParameters = Pick<MacroInterfaceEdit, 'inputs' | 'outputs'>;
+
 export const scopeDocument = (state: AuthoringState, target = state.resourceTarget?.kind === 'scope' ? state.resourceTarget.query : null) =>
   target === null ? undefined : state.scopes[scopeQueryKey(target)];
 
@@ -82,6 +85,7 @@ export interface AuthoringDocument {
   edited: Record<string, JsonValue>;
   // 待删除的原文件（删除状态、节点或片段后不再被引用的专属图与 Timeline）。
   removed: string[];
+  macroInterfaceDraft: MacroInterfaceParameters | null;
   version: number;
   undo: Snapshot[];
   redo: Snapshot[];
@@ -134,7 +138,7 @@ export const newDocument = (): Omit<AuthoringDocument, 'kind'> => ({
   rootFile: null, identity: null, sourceIdentity: null, contentDomain: null, authoringType: null, name: '', roles: {}, variables: null, variablesWriting: false, documentSources: [],
   programId: null, inputActorId: null,
   inputRevision: { kind: 'catalog' }, saveRunId: null, revision: null, sourceRevision: null, documentRevision: null,
-  files: {}, sourceFiles: {}, edited: {}, removed: [], version: 0, undo: [], redo: [],
+  files: {}, sourceFiles: {}, edited: {}, removed: [], macroInterfaceDraft: null, version: 0, undo: [], redo: [],
   loading: false, externalChange: false, addedPorts: {},
   saving: false, lastSave: null,
   documentGraphs: null, documentRelations: [], dependencyReads: [], documentError: null, tickRate: null, execution: { previewScope: null, runtimeScope: null },
@@ -183,9 +187,8 @@ export function useDocumentObservationBinding(): DocumentObservationBinding {
     const document = authoringDocument(state);
     const owners = new Set(document.documentGraphs?.map(graph => graph.owner));
     if (state.target !== null) owners.add(state.target.documentPath);
-    return { graphs: document.documentError === null && document.sourceRevision !== null ? document.documentGraphs : null, dirty: Object.entries(state.documents).some(([key, owner]) =>
-      owners.has(key) &&
-      (Object.keys(owner.edited).length > 0 || owner.removed.length > 0)) };
+    return { graphs: document.documentError === null && document.sourceRevision !== null ? document.documentGraphs : null,
+      dirty: Object.entries(state.documents).some(([key, owner]) => owners.has(key) && isDocumentDirty(owner)) };
   }));
   return useMemo(() => ({ programs: graphs === null ? null : new Map(graphs.map(graph => [graph.programId, graph.programRevision])), dirty }),
     [graphs, dirty]);
@@ -910,6 +913,10 @@ export const authoringActions = {
 
   refreshReferenceReplacement,
 
+  editMacroInterface(documentPath: string, draft: MacroInterfaceParameters | null) {
+    setDocument({ macroInterfaceDraft: draft, lastSave: null }, authoringOwner(documentPath));
+  },
+
   revert() {
     const state = get();
     const close = state.target !== null && state.revision === null && isDocumentDirty(state);
@@ -919,7 +926,7 @@ export const authoringActions = {
     }
     const documents = Object.fromEntries(Object.entries(state.documents).filter(([, document]) =>
       document.revision !== null || !isDocumentDirty(document)).map(([key, document]) => [key, {
-      ...document, edited: {}, removed: [], version: document.version + 1, externalChange: false,
+      ...document, edited: {}, removed: [], macroInterfaceDraft: null, version: document.version + 1, externalChange: false,
       addedPorts: {}, undo: [], redo: [], variables: null,
     }]));
     set({ documents, ...(close ? { target: null } : {}) });
@@ -951,22 +958,18 @@ export const authoringActions = {
     return editingViewFor(state, pendingDrafts(state.documents));
   },
 
-  async save(request: 'save' | 'compile' | 'apply' | 'inputs' | MacroInterfaceEdit = 'save', inputSource?: RunSource,
-             parameters?: Readonly<Record<string, unknown>>) {
-    const operation = typeof request === 'string' ? request : 'save';
-    const macroInterface = typeof request === 'string' ? null : request;
-    const state = get();
-    const active = state.target;
-    if (macroInterface !== null && active?.documentPath !== macroInterface.documentPath) return;
-    const dirtyPath = active === null && operation === 'save'
-      ? Object.keys(state.documents).find(path => isDocumentDirty(state.documents[path])) : undefined;
-    const target = dirtyPath === undefined ? active : authoringOwner(dirtyPath);
-    if (target === null) return;
+  async save(operation: 'save' | 'compile' | 'apply' | 'inputs' = 'save', inputSource?: RunSource,
+             parameters?: Readonly<Record<string, unknown>>): Promise<boolean | undefined> {
+    const active = get().target;
     const variableResults = await Promise.allSettled(variableRequests.values());
     const current = get();
     const { documents } = current;
-    if (current.target !== active || (operation !== 'save' && (current.resourceTarget !== null || documentDeleted(documents[target.documentPath]))) ||
-      Object.values(documents).some(document => document.saving)) return;
+    if (current.target !== active || Object.values(documents).some(document => document.saving)) return;
+    const macroInterface = operation === 'save' ? pendingMacroInterface(current) : null;
+    const owner = macroInterface?.documentPath ?? (active === null && operation === 'save'
+      ? Object.keys(documents).find(path => isDocumentDirty(documents[path])) : undefined);
+    const target = owner === undefined || owner === active?.documentPath ? active : authoringOwner(owner);
+    if (target === null || (operation !== 'save' && (current.resourceTarget !== null || documentDeleted(documents[target.documentPath])))) return;
     const variableFailure = variableResults.find(result => result.status === 'rejected');
     if (variableFailure?.status === 'rejected') {
       const error: unknown = variableFailure.reason;
@@ -1039,6 +1042,8 @@ export const authoringActions = {
           sourceIdentity: receipt.sourceIdentity, contentDomain: receipt.contentDomain, roles: receipt.roles, name: receipt.name,
           draftPreviewEntry: undefined, sourceRevision: null, documentRevision: null, files, sourceFiles: receipt.files, variables: null,
           ...rebaseSavedEdits(current.files, submitted, files, current, current.rootFile), externalChange: false,
+          macroInterfaceDraft: path === macroInterface?.documentPath && current.macroInterfaceDraft === before.macroInterfaceDraft
+            ? null : current.macroInterfaceDraft,
           undo, redo, version: current.version + 1, lastSave: null, saveRunId: null,
         };
       }
@@ -1074,6 +1079,7 @@ export const authoringActions = {
         accept(result.documents, null,
           { saved: true, compilationState: 'not-requested', runtimeState: projectTools ? 'pending' : 'unavailable', preview: null, ok: true, message, errors: [] });
         consoleActions.log('info', '作者', `${target.documentPath}：${message}`, documentSaveLog(result));
+        if (macroInterface !== null && pendingMacroInterface(useAuthoring.getState()) !== null) return authoringActions.save();
         return true;
       }
       const recording = apply ? session.captureRecording() : null;
@@ -1494,8 +1500,17 @@ export function markersCollide(document: JsonValue, ids: ReadonlySet<string>, sh
 }
 
 
-export const isDocumentDirty = (document: Pick<AuthoringDocument, 'edited' | 'removed'>) =>
-  Object.keys(document.edited).length > 0 || document.removed.length > 0;
+const fileChangeCount = (document: Pick<AuthoringDocument, 'edited' | 'removed'>) =>
+  Object.keys(document.edited).length + document.removed.length;
+
+export function authoringChangedFileCount(document: Pick<AuthoringDocument, 'edited' | 'removed' | 'rootFile' | 'macroInterfaceDraft'>) {
+  const files = fileChangeCount(document);
+  if (document.macroInterfaceDraft === null) return files;
+  const root = document.rootFile;
+  return root !== null && (Object.hasOwn(document.edited, root) || document.removed.includes(root)) ? files : files + 1;
+}
+
+export const isDocumentDirty = (document: Parameters<typeof authoringChangedFileCount>[0]) => authoringChangedFileCount(document) > 0;
 
 export const hasChanges = (target = get().target) => isDocumentDirty(authoringDocument(useAuthoring.getState(), target));
 
@@ -1524,7 +1539,8 @@ export function referenceReplacementConflicts(plan: ReferenceReplacementResult, 
       continue;
     }
     for (const path of paths) {
-      if (Object.hasOwn(document.edited, path) || document.removed.includes(path))
+      if (Object.hasOwn(document.edited, path) || document.removed.includes(path) ||
+        path === document.rootFile && document.macroInterfaceDraft !== null)
         conflicts.push({ owner: target.documentPath, path, reason: '有未保存修改' });
     }
   }
@@ -1625,8 +1641,14 @@ function savedTimelineFiles(projected: Record<string, string>, saved: Record<str
 export const documentDeleted = (document: Pick<AuthoringDocument, 'rootFile' | 'removed'>) =>
   document.rootFile !== null && document.removed.includes(document.rootFile);
 
+function pendingMacroInterface(state: AuthoringState): MacroInterfaceEdit | null {
+  const interfaces = Object.entries(state.documents).flatMap(([documentPath, document]) =>
+    document.macroInterfaceDraft === null || documentDeleted(document) ? [] : [{ documentPath, ...document.macroInterfaceDraft }]);
+  return interfaces.find(edit => edit.documentPath === state.target?.documentPath) ?? interfaces[0] ?? null;
+}
+
 function pendingDrafts(documents: Readonly<Record<string, AuthoringDocument>>) {
-  return Object.entries(documents).filter(([, document]) => document.revision === null || isDocumentDirty(document))
+  return Object.entries(documents).filter(([, document]) => document.revision === null || fileChangeCount(document) > 0)
     .map(([path, document]) => {
       const files = workingFiles(document.files, document, document.rootFile);
       return { files, write: documentWrite(path, document, files) };

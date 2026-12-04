@@ -70,8 +70,12 @@ export function AuthoringExit() {
     try {
       await authoringActions.save();
       const state = useAuthoring.getState();
-      if (unsaved(state).length > 0)
-        setFailure(authoringDocument(state).lastSave?.message ?? '仍有未保存的修改，请处理后重试。');
+      const pending = unsaved(state);
+      if (pending.length > 0) {
+        const rejected = [authoringDocument(state).lastSave, ...pending.map(path => state.documents[path].lastSave)]
+          .find(outcome => outcome?.ok === false);
+        setFailure(rejected?.message ?? '仍有未保存的修改，请处理后重试。');
+      }
     } finally {
       setSubmitting(false);
     }
