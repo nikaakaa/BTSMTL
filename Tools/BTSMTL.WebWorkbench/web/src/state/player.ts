@@ -400,9 +400,9 @@ export const playerService = {
 };
 
 // 打开工作台即接入播放器：沿用正在运行的一台，没有就按最新构建启动一台（本页只自动启动一次）。
-// 画面连上后自动载入当前所选场景，用实时设备输入试玩；同一播放器与场景修订只自动载入一次，失败留给手动“载入”。
+// 同一次播放器和场景选择已有采用确认时沿用，否则只自动载入一次，失败留给手动“载入”。
 let autoStart: 'available' | 'attempted' | 'stopped' = 'available';
-const autoLoaded = new Set<string>();
+let autoLoadSelection: string | null = null;
 
 function connectDefault(state: ReturnType<typeof getState>) {
   if (state.liveId !== null || autoStart === 'stopped' || sessionStorage.getItem(pendingStartKey)) return;
@@ -436,17 +436,16 @@ function loadDefault(state: ReturnType<typeof getState>) {
       void command('play', liveId => playerApi.command(liveId, { type: 'play', commandId: crypto.randomUUID() }));
     return;
   }
+  const key = JSON.stringify([live.liveId, scene.path, scene.revision]);
+  if (autoLoadSelection === key) return;
+  autoLoadSelection = key;
   const adoptedContent = live.previewTarget?.content;
   if (adoptedContent?.kind === 'scene' && adoptedContent.revision === scene.revision) return;
-  const key = JSON.stringify([live.liveId, scene.path, scene.revision]);
-  if (autoLoaded.has(key)) return;
-  autoLoaded.add(key);
   void playerService.loadContent(sceneLoadContent(scene));
   autoPlay = (requestedLoad as { commandId: string } | null)?.commandId ?? null;
 }
 
 useWorkbench.subscribe((state, previous) => {
-  if (state.scenePreview !== previous.scenePreview) autoLoaded.clear();
   if (state.live !== previous.live || state.viewerOpen !== previous.viewerOpen || state.contentSelection !== previous.contentSelection ||
     state.sources !== previous.sources || state.runId !== previous.runId || state.previewMode !== previous.previewMode ||
     state.scenePreview !== previous.scenePreview) loadDefault(state);
