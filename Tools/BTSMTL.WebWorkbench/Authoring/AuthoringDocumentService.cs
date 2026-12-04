@@ -106,6 +106,12 @@ public sealed class AuthoringDocumentService
         return new JObject { ["success"] = true, ["elements"] = Elements(documents, kind) };
     }
 
+    public async Task<JObject> ReferenceElements(AuthoringDocumentEditingView request, string contentDomain)
+    {
+        IReadOnlyList<AuthoringDocumentSnapshot> view = await Capture(request);
+        return new JObject { ["success"] = true, ["elements"] = Elements(view, null, contentDomain) };
+    }
+
     public async Task<IReadOnlyList<AuthoringDocumentSnapshot>> Capture(AuthoringDocumentEditingView? request) =>
         request == null ? await m_Documents.Read() : m_Documents.EditingView(await m_Documents.Read(), Writes(request));
 
@@ -188,7 +194,7 @@ public sealed class AuthoringDocumentService
         }
         AuthoringDocumentWrite[] writes = Writes(edited);
         IReadOnlyList<AuthoringDocumentSnapshot> finalView = m_Documents.EditingView(captured, writes);
-        JObject result = View(finalView, writes);
+        JObject result = DocumentReceipts(finalView, writes);
         result["document"] = Describe(finalView.Single(document => document.DocumentPath == owner.DocumentPath), false);
         result["value"] = value;
         return new AuthoringVariablesDraft(edited, result);
@@ -241,8 +247,8 @@ public sealed class AuthoringDocumentService
                 .Select(document => Describe(document, true))) };
     }
 
-    public JArray Elements(IReadOnlyList<AuthoringDocumentSnapshot> documents, string? kind) =>
-        new(m_Documents.Elements(documents).Where(element => kind == null || element.Kind == kind).Select(Describe));
+    public JArray Elements(IReadOnlyList<AuthoringDocumentSnapshot> documents, string? kind, string? contentDomain = null) =>
+        new(m_Documents.Elements(documents, contentDomain).Where(element => kind == null || element.Kind == kind).Select(Describe));
 
     public static JObject Describe(AuthoringDocumentElement element) => new()
     {

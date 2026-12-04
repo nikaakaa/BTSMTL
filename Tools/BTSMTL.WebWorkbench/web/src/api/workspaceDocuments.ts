@@ -62,8 +62,7 @@ export class WorkspaceDocumentSaveConflict extends ApiError {
 const readChanges = object({ success: boolean, changes: array(readChange) });
 const readElements = object({ success: boolean, elements: readWorkspaceDocumentElements });
 const documentReceiptFields = { success: boolean, documents: array(readWorkspaceDocumentSnapshot) };
-const readSave = object(documentReceiptFields);
-export const readWorkspaceDocumentView = object({ ...documentReceiptFields, elements: readWorkspaceDocumentElements });
+export const readWorkspaceDocumentReceipts = object(documentReceiptFields);
 const readEditingView = object({
   writes: array(object({ kind: choice(...workspaceDocumentKinds), documentPath: text, expectedRevision: text, files: readFiles,
     deleted: optional(boolean) })),
@@ -91,13 +90,14 @@ export const workspaceDocumentsApi = {
       .then(value => readChanges(value).changes),
   elements: (kind?: WorkspaceDocumentElement['kind'], signal?: AbortSignal) =>
     getJson<unknown>(`/api/authoring/documents/elements${query({ kind })}`, signal).then(value => readElements(value).elements),
-  editingView: (editingView: WorkspaceEditingView, signal?: AbortSignal) =>
-    postJson<unknown>('/api/authoring/documents/editing-view', editingView, signal).then(value => readWorkspaceDocumentView(value)),
+  referenceElements: (contentDomain: string, editingView: WorkspaceEditingView) =>
+    postJson<unknown>(`/api/authoring/documents/elements${query({ contentDomain })}`, editingView)
+      .then(value => readElements(value).elements),
   save: (editingView: Pick<WorkspaceEditingView, 'writes' | 'reads'> & Partial<Omit<WorkspaceEditingView, 'writes' | 'reads'>>,
     macroInterface: MacroInterfaceEdit | null = null) =>
     (macroInterface === null ? putJson<unknown>('/api/authoring/documents', editingView)
       : putJson<unknown>('/api/authoring/documents/macro-interface', { editingView, ...macroInterface }))
-      .then(value => readSave(value))
+      .then(value => readWorkspaceDocumentReceipts(value))
       .catch(error => {
         if (error instanceof ApiError && error.status === 409) throw new WorkspaceDocumentSaveConflict(error);
         throw error;

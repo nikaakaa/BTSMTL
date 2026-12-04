@@ -6,7 +6,7 @@ import { isAbort } from '../api/http';
 import { variablesApi, type VariableOperation, type VariablesQuery } from '../api/variables';
 import { workspaceDocumentsApi } from '../api/workspaceDocuments';
 import {
-  authoringActions, authoringDocument, captureEditingView, get, historyLimit, newDocument, set, setDocument, snapshot, useAuthoring, variableRequests,
+  authoringActions, authoringDocument, get, historyLimit, newDocument, set, setDocument, snapshot, useAuthoring, variableRequests,
   type AuthoringState,
 } from './authoring';
 import { parseSkillJson } from './skillJson';
@@ -66,11 +66,10 @@ async function applyVariableEdit(ownerId: string, operation: VariableOperation):
   const target = authoringOwner(key);
   const historyTarget = get().target!;
   const before = snapshot(target);
-  const { editingView, isCurrentRequest } = captureEditingView();
+  const editingView = authoringActions.editingView();
   setDocument({ variablesWriting: true }, target);
   try {
     const result = await variablesApi.edit(ownerId, editingView, operation);
-    const currentCatalog = isCurrentRequest();
     const document = authoringDocument(useAuthoring.getState(), target);
     const changed = result.value.m_Revision !== current.variables!.value.m_Revision;
     if (changed) {
@@ -85,8 +84,6 @@ async function applyVariableEdit(ownerId: string, operation: VariableOperation):
       setDocument({ edited, version: document.version + 1 }, target);
     }
     setDocument({ variables: { ...current.variables!, document: result.document, value: result.value, availability: result.availability } }, target);
-    if (currentCatalog) set({ elementCatalog: { kind: 'ready', items: result.elements } });
-    else void authoringActions.listDocuments();
     return result.variableId;
   } finally {
     setDocument({ variablesWriting: false }, target);

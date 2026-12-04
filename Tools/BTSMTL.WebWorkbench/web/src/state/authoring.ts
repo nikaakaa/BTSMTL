@@ -43,8 +43,6 @@ export interface AuthoringState {
   directory: WorkspaceDocumentInfo[] | null;
   documentTypes: DocumentType[];
   workspaceFeatures: WorkspaceFeatures | null;
-  elementCatalog: { kind: 'loading' | 'ready'; items: WorkspaceDocumentElement[] }
-    | { kind: 'unavailable'; items: WorkspaceDocumentElement[]; reason: string };
   carrierRevision: string | null;
   resourceTarget: { kind: 'scope'; query: ScopeQuery } | null;
   scopes: Record<string, ScopeDocument>;
@@ -71,7 +69,6 @@ export interface AuthoringDocument {
   draftPreviewEntry?: PreviewQuickEntry;
   variables: VariablesQuery | null;
   variablesWriting: boolean;
-  documentSources: string[];
   programId: string | null;
   inputActorId: string | null;
   inputRevision: { kind: 'catalog' } | { kind: 'saved'; items: InputRevision[] } | { kind: 'rejected'; reason: string };
@@ -98,6 +95,7 @@ export interface AuthoringDocument {
   lastSave: SaveOutcome | null;
   // 作者 JSON 与当前未保存修改的图投影；来源被拒时给出原因。
   documentGraphs: AuthoringGraph[] | null;
+  documentElements: WorkspaceDocumentElement[] | null;
   documentRelations: AuthoringGraphRelation[];
   dependencyReads: WorkspaceDocumentRead[];
   documentError: string | null;
@@ -134,13 +132,14 @@ export interface AddedPort {
 }
 
 export const newDocument = (): Omit<AuthoringDocument, 'kind'> => ({
-  rootFile: null, identity: null, sourceIdentity: null, contentDomain: null, authoringType: null, name: '', roles: {}, variables: null, variablesWriting: false, documentSources: [],
+  rootFile: null, identity: null, sourceIdentity: null, contentDomain: null, authoringType: null, name: '', roles: {}, variables: null, variablesWriting: false,
   programId: null, inputActorId: null,
   inputRevision: { kind: 'catalog' }, saveRunId: null, revision: null, sourceRevision: null, documentRevision: null,
   files: {}, sourceFiles: {}, edited: {}, removed: [], macroInterfaceDraft: null, version: 0, undo: [], redo: [],
   loading: false, externalChange: null, addedPorts: {},
   saving: false, lastSave: null,
-  documentGraphs: null, documentRelations: [], dependencyReads: [], documentError: null, tickRate: null, execution: { previewScope: null, runtimeScope: null },
+  documentGraphs: null, documentElements: null, documentRelations: [], dependencyReads: [], documentError: null, tickRate: null,
+  execution: { previewScope: null, runtimeScope: null },
 });
 
 export const variablesDrafts = (values: readonly VariablesValue[]): Record<string, AuthoringDocument> =>
@@ -152,7 +151,7 @@ const closedDocument = newDocument();
 
 export const useAuthoring = create<AuthoringState>()(() => ({
   available: null, unavailableReason: null, author: false, target: null, documents: {}, directory: null, documentTypes: [], workspaceFeatures: null,
-  elementCatalog: { kind: 'loading', items: [] }, carrierRevision: null,
+  carrierRevision: null,
   resourceTarget: null, scopes: {},
 }));
 
@@ -552,37 +551,22 @@ useWorkbench.subscribe((state, previous) => {
   if (state.archiveJobs.some(completed) && !previous.archiveJobs.some(completed)) session.selectRun(jobId, 'first-image');
 });
 
-let pendingListing: { isCurrentRequest(): boolean; promise: Promise<void> } | null = null;
+let pendingListing: { documents: AuthoringState['documents']; promise: Promise<void> } | null = null;
 
-async function readDocuments({ editingView, isCurrentRequest }: ReturnType<typeof captureEditingView>) {
+async function readDocuments(documents: AuthoringState['documents']) {
   try {
-    const [directory, view, types] = await Promise.allSettled([
-      workspaceDocumentsApi.list(), workspaceDocumentsApi.editingView(editingView), workspaceDocumentsApi.types(),
-    ]);
-    if (directory.status === 'rejected') throw directory.reason;
-    if (types.status === 'rejected') throw types.reason;
-    let elementCatalog: AuthoringState['elementCatalog'];
-    if (view.status === 'fulfilled') elementCatalog = { kind: 'ready', items: view.value.elements };
-    else {
-      const error: unknown = view.reason;
-      const reason = error instanceof Error ? error.message : String(error);
-      elementCatalog = { kind: 'unavailable', items: useAuthoring.getState().elementCatalog.items, reason };
-      consoleActions.error('作者元素目录', error);
-    }
-    set({ directory: directory.value, documentTypes: types.value.types, workspaceFeatures: types.value.features,
-      available: true, unavailableReason: null,
-      ...(isCurrentRequest() ? { elementCatalog } : {}),
-    });
+    const [directory, types] = await Promise.all([workspaceDocumentsApi.list(), workspaceDocumentsApi.types()]);
+    if (pendingListing?.documents !== documents) return;
+    set({ directory, documentTypes: types.types, workspaceFeatures: types.features, available: true, unavailableReason: null });
   } catch (error) {
+    if (pendingListing?.documents !== documents) return;
     const reason = error instanceof ApiError && error.status === 404
       ? '宿主尚未挂载作者文档接口' : error instanceof Error ? error.message : String(error);
-    set({ directory: [], available: false, unavailableReason: reason,
-      ...(isCurrentRequest() ? { elementCatalog: { kind: 'unavailable', items: useAuthoring.getState().elementCatalog.items, reason } as const } : {}),
-    });
+    set({ directory: [], available: false, unavailableReason: reason });
   }
 }
 
-export function captureEditingView() {
+function captureEditingView() {
   const { target, documents } = useAuthoring.getState();
   const capturedOwners = Object.entries(documents)
     .map(([key, document]) => ({ key, revision: document.revision, version: document.version }));
@@ -635,17 +619,15 @@ async function readDocument(target: AuthoringTarget, signal: AbortSignal) {
     }
     const key = authoringTargetKey(target);
     documents[key] = { ...documents[key], documentGraphs: document.graphs, documentRelations: document.relations,
-      dependencyReads: document.dependencyReads,
-      documentSources: document.sources.map(source => source.document.documentPath),
+      dependencyReads: document.dependencyReads, documentElements: document.elements,
       sourceRevision: document.sourceRevision, documentRevision: document.inputRevision,
       documentError: null, tickRate: document.tickRate, programId: document.programId };
-    set({ documents, elementCatalog: { kind: 'ready', items: document.elements } });
+    set({ documents });
   } catch (error) {
     if (isAbort(error)) throw error;
     if (!isCurrentRequest()) return;
     const reason = error instanceof ApiError ? error.reason : String(error);
     setDocument({ sourceRevision: null, documentError: reason }, target);
-    set({ elementCatalog: { kind: 'unavailable', items: useAuthoring.getState().elementCatalog.items, reason } });
     consoleActions.error('作者', error);
   }
 }
@@ -763,10 +745,9 @@ export const authoringActions = {
 
   // 多处同时要目录（启动时 Project 与顶栏）且编辑状态未变时共用同一次读取。
   listDocuments(): Promise<void> {
-    if (pendingListing !== null && pendingListing.isCurrentRequest()) return pendingListing.promise;
-    const captured = captureEditingView();
-    const listing = { isCurrentRequest: captured.isCurrentRequest,
-      promise: readDocuments(captured).finally(() => { if (pendingListing === listing) pendingListing = null; }) };
+    const { documents } = useAuthoring.getState();
+    if (pendingListing?.documents === documents) return pendingListing.promise;
+    const listing = { documents, promise: readDocuments(documents).finally(() => { if (pendingListing === listing) pendingListing = null; }) };
     pendingListing = listing;
     return listing.promise;
   },
@@ -1884,6 +1865,37 @@ export function skillElements(context?: InputPlanContext): Promise<AuthoringElem
   return authoringApi.elements(target, authoringActions.editingView(), signal, context).then(elements => { signal.throwIfAborted(); return elements; });
 }
 
+const authoringOwnersKey = ({ documents }: AuthoringState) =>
+  JSON.stringify(Object.entries(documents).map(([path, document]) => [path, document.revision, document.version]));
+
+type ReferenceElementsResult = { kind: 'ready'; items: WorkspaceDocumentElement[] } | { kind: 'unavailable'; reason: string };
+const referenceElementRequests = new Map<string, Promise<ReferenceElementsResult>>();
+
+function sharedReferenceElements(contentDomain: string, key: string) {
+  const pending = referenceElementRequests.get(key);
+  if (pending !== undefined) return pending;
+  const promise = workspaceDocumentsApi.referenceElements(contentDomain, authoringActions.editingView())
+    .then<ReferenceElementsResult, ReferenceElementsResult>(items => ({ kind: 'ready', items }), (error: unknown) => {
+      consoleActions.error('作者引用候选', error);
+      return { kind: 'unavailable', reason: error instanceof Error ? error.message : String(error) };
+    }).finally(() => { referenceElementRequests.delete(key); });
+  referenceElementRequests.set(key, promise);
+  return promise;
+}
+
+export function useAuthoringReferenceElements(contentDomain: string | null): ReferenceElementsResult | { kind: 'loading' } {
+  const owners = useAuthoring(authoringOwnersKey);
+  const key = JSON.stringify([contentDomain, owners]);
+  const [read, setRead] = useState<{ key: string; result: ReferenceElementsResult } | null>(null);
+  useEffect(() => {
+    if (contentDomain === null) return;
+    let current = true;
+    void sharedReferenceElements(contentDomain, key).then(result => { if (current) setRead({ key, result }); });
+    return () => { current = false; };
+  }, [contentDomain, key]);
+  return read?.key === key ? read.result : { kind: 'loading' };
+}
+
 // 各面板共用同一作者视图的一次元素查询；结果对应的视图已过期时丢弃，等新视图重新查询。
 let elementsRequest: { key: string; promise: Promise<AuthoringElements | null> } | null = null;
 
@@ -1904,7 +1916,7 @@ function sharedElements(key: string, target: AuthoringTarget) {
 export function useAuthoringElements(enabled: boolean): AuthoringElements | null {
   const { target, loading, owners, carrierRevision } = useAuthoring(useShallow(state => ({
     target: state.target, loading: authoringDocument(state).loading, carrierRevision: state.carrierRevision,
-    owners: JSON.stringify(Object.entries(state.documents).map(([path, document]) => [path, document.revision, document.version])),
+    owners: authoringOwnersKey(state),
   })));
   const scene = useWorkbench(state => selectedScene(state));
   const base = JSON.stringify([target === null ? null : authoringTargetKey(target), carrierRevision, scene]);

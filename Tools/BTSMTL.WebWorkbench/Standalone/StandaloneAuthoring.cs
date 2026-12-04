@@ -169,7 +169,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             skill = document.DocumentPath, programId = DefaultEntry(document),
             sourceRevision = document.Revision, inputRevision = document.Revision, tickRate = StandalonePreview.TickRate,
             graphs, relations, sources = new[] { source }, dependencyReads,
-            elements = JsonSerializer.Deserialize<JsonElement>(AuthoringJsonText.Compact(Documents.Elements(captured, null)))
+            elements = JsonSerializer.Deserialize<JsonElement>(AuthoringJsonText.Compact(Documents.Elements([document], null)))
         });
     }
 

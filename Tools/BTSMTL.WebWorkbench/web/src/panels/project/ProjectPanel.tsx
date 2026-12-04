@@ -42,8 +42,8 @@ export function ProjectPanel() {
     return () => observer.disconnect();
   }, []);
 
-  const { documents, directory, documentTypes, target, author, elementCatalog } = useAuthoring(useShallow(state => ({
-    documents: state.documents, directory: state.directory, documentTypes: state.documentTypes, target: state.target, author: state.author, elementCatalog: state.elementCatalog })));
+  const { documents, directory, documentTypes, target, author } = useAuthoring(useShallow(state => ({
+    documents: state.documents, directory: state.directory, documentTypes: state.documentTypes, target: state.target, author: state.author })));
   const features = useAuthoring(state => state.workspaceFeatures);
   const projectTools = features?.projectTools === true;
   const documentCreation = features?.documentCreation === true;
@@ -57,17 +57,6 @@ export function ProjectPanel() {
   const { tree: contents } = projectContents(documents);
   const authoring = useMemo(() => authoringRoots(directory ?? [], contents, documentTypes,
     animation.kind === 'ready' ? animation.library.clips : []), [directory, contents, documentTypes, animation]);
-  const documentReferences = useMemo(() => {
-    const references = new Map<string, { kind: string; choice: ReferenceDragChoice }>();
-    for (const element of elementCatalog.items) {
-      if (element.jsonPath !== '/' || element.contentDomain === null || element.sourceIdentity === null) continue;
-      if (element.kind === 'curve' || element.kind === 'profile') {
-        references.set(element.documentPath, { kind: element.contentDomain,
-          choice: documentElementChoice({ ...element, sourceIdentity: element.sourceIdentity }, null) });
-      }
-    }
-    return references;
-  }, [elementCatalog.items]);
   const referenceOf = (node: ProjectNode): { kind: string; choice: ReferenceDragChoice } | null => {
     const entry = node.entry;
     if (entry?.kind === 'catalog') {
@@ -79,7 +68,14 @@ export function ProjectPanel() {
       if (document.kind === 'timeline' || (document.kind === 'graph' && document.contentDomain === 'macro')) {
         return { kind: document.kind, choice: { value: document.identity, source: `${document.documentPath}/${document.rootFile}`, targets: [] } };
       }
-      return documentReferences.get(document.documentPath) ?? null;
+      if (document.kind !== 'curve' && document.kind !== 'profile') return null;
+      const projected = documents[document.documentPath]?.documentElements;
+      const root = projected == null
+        ? { ...document, relativePath: document.rootFile, jsonPath: '/' }
+        : projected.find(element => element.jsonPath === '/' && element.kind === document.kind);
+      if (root === undefined || root.relativePath === null || root.contentDomain === null || root.sourceIdentity === null) return null;
+      return { kind: root.contentDomain,
+        choice: documentElementChoice({ ...root, relativePath: root.relativePath, sourceIdentity: root.sourceIdentity }, null) };
     }
     const item = entry?.kind === 'content' && entry.node.target?.kind === 'item' ? entry.node.target.item : null;
     return item && (item.kind === 'graph' || item.kind === 'timeline')

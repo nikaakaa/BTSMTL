@@ -33,7 +33,10 @@ export function resourceReferenceChoice(item: Pick<AdapterCatalogItem, 'adapter'
 }
 
 // 作者文档元素（Profile、曲线等）作为引用候选；字段候选与 Project 拖拽共用，拖入时才能对上同一项。
-export function documentElementChoice(element: WorkspaceDocumentElement & { sourceIdentity: string }, conflict: string | null): ReferenceChoice {
+export function documentElementChoice(
+  element: Pick<WorkspaceDocumentElement, 'name' | 'documentPath' | 'relativePath' | 'jsonPath'> & { sourceIdentity: string },
+  conflict: string | null,
+): ReferenceChoice {
   return { value: element.sourceIdentity, name: element.name, detail: element.documentPath,
     source: `${element.documentPath}/${element.relativePath}#${element.jsonPath}`, conflict, targets: [], associated: [] };
 }

@@ -373,8 +373,8 @@ namespace BTSMTL.Authoring.Workspace
             return documents.Values.OrderBy(document => document.DirectoryPath, StringComparer.Ordinal).ToArray();
         }
 
-        public IReadOnlyList<AuthoringDocumentElement> Elements(IReadOnlyList<AuthoringDocumentSnapshot> documents) =>
-            EnumerateElements(documents, null, null).ToArray();
+        public IReadOnlyList<AuthoringDocumentElement> Elements(IReadOnlyList<AuthoringDocumentSnapshot> documents,
+            string contentDomain = null) => EnumerateElements(documents, contentDomain, null).ToArray();
 
         IEnumerable<AuthoringDocumentElement> EnumerateElements(IReadOnlyList<AuthoringDocumentSnapshot> documents,
             string contentDomain, string sourceIdentity)

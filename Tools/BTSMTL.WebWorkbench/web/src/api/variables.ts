@@ -1,7 +1,7 @@
 import { postText } from './http';
 import { array, boolean, hosted, nullable, number, object, optional, text, type Decoder } from './playerRecords';
 import { readAuthoringAvailability } from './authoringAvailability';
-import { readWorkspaceDocumentInfo, readWorkspaceDocumentView, readWorkspaceEditingView, type WorkspaceEditingView } from './workspaceDocuments';
+import { readWorkspaceDocumentInfo, readWorkspaceDocumentReceipts, readWorkspaceEditingView, type WorkspaceEditingView } from './workspaceDocuments';
 import { parseSkillJson, stringifySkillJson, type JsonObject, type JsonValue } from '../state/skillJson';
 
 const parsedJson: Decoder<JsonValue> = (value, path) => {
@@ -41,7 +41,7 @@ const readQuery = (value: unknown) => {
   return { ...query, typesById };
 };
 const readEdit = (value: unknown) => ({ ...object({ ...result, variableId: text, editingView: readWorkspaceEditingView })(value, 'VariablesEdit'),
-  ...readWorkspaceDocumentView(value, 'VariablesEdit') });
+  ...readWorkspaceDocumentReceipts(value, 'VariablesEdit') });
 
 export type VariablesQuery = ReturnType<typeof readQuery>;
 export type VariablesEdit = ReturnType<typeof readEdit>;

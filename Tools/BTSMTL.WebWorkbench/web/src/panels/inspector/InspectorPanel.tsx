@@ -113,7 +113,7 @@ function ContentInspector({ id, missing }: { id: string; missing: ReactNode }) {
   const documents = useAuthoring(state => state.documents);
   const target = useAuthoring(state => state.target);
   const editable = useAuthoring(state => state.author);
-  const element = useAuthoring(state => state.elementCatalog.items.find(element => documentElementKey(element) === id));
+  const element = target === null ? undefined : documents[target.documentPath].documentElements?.find(element => documentElementKey(element) === id);
   const documentName = useAuthoring(state => state.directory?.find(item => item.documentPath === element?.documentPath)?.name);
   const { items } = projectContents(documents);
   const item = items.find(item => JSON.stringify([item.owner, item.file]) === id);
