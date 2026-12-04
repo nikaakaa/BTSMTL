@@ -93,7 +93,7 @@ Timeline 作业在 `ready` 后继续持有改时所需的作者快照与编译�
 
 `input.source` 为 `rootDefaults` 或 `documentInput{documentPath,savedRevision,inputId,schemeId}`，`input.revision` 与 `sourceRevision` 为 null 时按本次捕获的正式来源推导，非 null 时须匹配本次修订。输入 Timeline 的回调时刻、同刻冲突与非法节点由公共读取器处理；条件写入在 BTSMTL 处理，预览按键经项目的 `IPreviewInputKeyAdapter` 换成输入值和动作请求。API 的显式 `points/conditions` 覆盖须成对提供；网页只提交方案来源，不另造覆盖日程。
 
-正数 rangeEndSeconds 指定快预览范围上限。省略或传 0 时，以所选输入方案的终点为准。独立宿主的非循环 Timeline 在没有输入方案终点时使用本次编译的时长，片段改时后使用候选 Timeline 的时长。循环、普通图和项目场景使用各自既有的范围规则。
+正数 rangeEndSeconds 指定快预览范围上限。省略或传 0 时，以所选输入方案的终点为准。独立宿主的非循环 Timeline 在没有输入方案终点时使用本次编译的时长，片段改时后使用候选 Timeline 的时长。其他入口在没有输入方案终点时默认使用 10 秒。
 
 `root.defaultInput` 为根默认输入实际对应的 `documentInput`，没有唯一作者默认方案时为 null；它让“编辑所选输入”和真实运行沿同一方案往返，不改变根默认选择规则。`root.sceneApplyUnavailableReason` 由项目适配声明；非 null 时快速栏显示原因并停用真实场景应用，快速预览继续可用。切换检查对象保留已选预览根，作者可用“预览此图／此 Timeline”明确更换根。路线视图按全局时间摆放输入 Timeline 与各次播放；同一 Timeline 的重复播放保留各自区段索引，跨文档区段先打开其正式 owner 再编辑。
 

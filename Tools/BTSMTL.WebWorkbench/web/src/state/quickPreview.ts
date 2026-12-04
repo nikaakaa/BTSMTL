@@ -444,7 +444,7 @@ async function sendRetime() {
         }
         if (!isReadyReply(reply)) throw new Error('片段改时回执缺少已就绪的预览路线');
         const frame = status.player === null ? null : receiveFrame(reply.data.frame, status, request.requestId, request.seconds);
-        set({ job: { ...job, reply }, route: { request: job.request, plan: reply.data.plan }, retime: { kind: 'idle' },
+        set({ ...quickRouteUpdate(job.request, reply.data.plan), job: { ...job, reply }, retime: { kind: 'idle' },
           ...(frame === null ? {} : { picture: { frame: { value: frame, playback: null }, request: { kind: 'idle' } } }) });
         shown = frame !== null;
       } catch (error) {
@@ -479,7 +479,8 @@ function accept(request: PreviewQuickRequest, reply: PreviewQuickStatusReply, ca
     consoleActions.log('error', '快预览', reason, reply.rawJson);
     return;
   }
-  if (status?.plan && selectedRequest(request) && current().route?.request !== request) set({ route: { request, plan: status.plan } });
+  if (status?.plan && selectedRequest(request) && current().route?.request !== request)
+    set(quickRouteUpdate(request, status.plan));
   if (status !== null && !status.completed && reply.pending) {
     set({ job: { kind: cancelling || status.cancellationRequested ? 'cancelling' : 'running', request, reply: { ...reply, data: status } } });
     if (!selectedRequest(request) && !cancelling && !status.cancellationRequested) void quickPreview.cancel();
@@ -492,7 +493,7 @@ function accept(request: PreviewQuickRequest, reply: PreviewQuickStatusReply, ca
       set({ job: { kind: 'cancel-failed', request, reply: { ...reply, data: status }, reason: status.cleanupErrors.join('\n') } });
     } else if (selected && isReadyReply(reply)) {
       set({ job: { kind: 'ready', request, reply }, retime: { kind: 'idle' },
-        route: { request, plan: reply.data.plan }, picture: { frame: null, request: { kind: 'idle' } } });
+        picture: { frame: null, request: { kind: 'idle' } } });
     } else set({ job: selected ? { kind: 'settled', request, reply } : { kind: 'idle' } });
   }
   if (!reply.success && !(cancelling && status?.stage === 'cancelled' && status.cleanupErrors.length === 0))
@@ -564,6 +565,18 @@ export const quickPictureJobId = () => currentPictureStatus()?.jobId ?? null;
 export function quickBounds(plan: PreviewQuickPlan) {
   return plan.segments.reduce((range, segment) => ({ first: Math.min(range.first, segment.start), last: Math.max(range.last, segment.end) }),
     { first: plan.clock.origin, last: plan.clock.origin + plan.duration });
+}
+
+function positionInRoute(plan: PreviewQuickPlan, seconds: number) {
+  const { first, last } = quickBounds(plan);
+  return Math.max(first, Math.min(last, seconds));
+}
+
+function quickRouteUpdate(request: PreviewQuickRequest, plan: PreviewQuickPlan) {
+  const state = current();
+  const seconds = positionInRoute(plan, state.seconds);
+  return { route: { request, plan }, seconds,
+    playback: state.playback !== null && seconds !== state.seconds ? { origin: seconds, startedAt: performance.now() } : state.playback };
 }
 
 function playbackReason() {
@@ -774,8 +787,7 @@ export const quickPreview = {
   seek(seconds: number) {
     const plan = quickPlan();
     if (plan === null) return;
-    const bounds = quickBounds(plan);
-    const value = Math.max(bounds.first, Math.min(bounds.last, seconds));
+    const value = positionInRoute(plan, seconds);
     set({ seconds: value, playback: current().playback === null ? null : { origin: value, startedAt: performance.now() } });
     requestPicture();
   },
