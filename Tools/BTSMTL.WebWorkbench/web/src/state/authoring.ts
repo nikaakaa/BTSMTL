@@ -224,7 +224,9 @@ export function useTimelineObservationBinding(dirty: boolean): TimelineObservati
       case 'accepted': return { kind: 'unavailable', reason: '当前 Timeline 已准备，Player 尚未确认采用，运行叠加不可用。' };
       case 'failed':
       case 'unavailable': return { kind: 'unavailable', reason: receipt.error };
-      case 'adopted': return { kind: 'ready', sceneRevision: receipt.adoptedContent.revision, programs: receipt.package.observation.programs };
+      case 'adopted': return receipt.adoptedContent.kind === 'timeline'
+        ? { kind: 'unavailable', reason: '独立 Timeline 在画面面板按自身时钟播放。' }
+        : { kind: 'ready', sceneRevision: receipt.adoptedContent.revision, programs: receipt.package.observation.programs };
     }
   }, [dirty, lastSave, sourceRevision]);
 }
@@ -270,7 +272,8 @@ type PreviewSelection =
   | { kind: 'unavailable'; reason: string };
 type SavedCompilation = Pick<Extract<DocumentSaveResult, { compilationState: 'succeeded' }>, 'saved' | 'compilationState' | 'compilation'>;
 
-export async function selectedPreview(inputSource?: RunSource, parameters?: Readonly<Record<string, unknown>>): Promise<PreviewSelection> {
+export async function selectedPreview(inputSource?: RunSource, parameters?: Readonly<Record<string, unknown>>,
+  timeline?: { scene: AuthoringEditingView['scene'] }): Promise<PreviewSelection> {
   const state = useWorkbench.getState();
   const mode = state.host?.modes.find(item => item.id === state.previewMode);
   if (!mode) return { kind: 'unavailable', reason: '未选择预览档位，运行未应用' };
@@ -278,7 +281,16 @@ export async function selectedPreview(inputSource?: RunSource, parameters?: Read
   const liveId = state.liveId;
   if (!liveId) return { kind: 'unavailable', reason: '未选择 Player，预览未刷新' };
   try {
-    const { player, previewTarget } = await playerApi.live(liveId);
+    const live = await playerApi.live(liveId);
+    if (timeline) {
+      const { scene } = timeline;
+      if (!scene) return { kind: 'unavailable', reason: '请先选择已发布的场景，再应用独立 Timeline' };
+      if (live.state !== 'connected') return { kind: 'unavailable', reason: 'Player 尚未连接，独立 Timeline 未载入' };
+      return { kind: 'selected', target: { requestId: crypto.randomUUID(), liveId: live.identity.liveId,
+        projectParameters: { kind: 'timeline', scene: scene.path, sceneRevision: scene.revision },
+        channels: live.identity.channels }, scene };
+    }
+    const { player, previewTarget } = live;
     if (previewTarget === null) {
       const error = player?.state === 'failed' ? player.error : null;
       return { kind: 'unavailable', reason: error === null
@@ -411,9 +423,15 @@ async function trackPreview(input: {
     const live = await playerApi.live(receipt.liveId, controller.signal);
     controller.signal.throwIfAborted();
     const previewTarget = live.previewTarget;
-    if (previewTarget === null || previewTarget.content.kind !== 'scene' || previewTarget.content.revision !== receipt.adoptedContent.revision)
-      throw new Error('Player 当前确认内容与本次采用回执不一致，未提交封存作业');
+    if (previewTarget === null || previewTarget.content.kind === 'quick' || previewTarget.content.kind !== receipt.adoptedContent.kind ||
+        previewTarget.content.revision !== receipt.adoptedContent.revision)
+      throw new Error('Player 当前确认内容与本次采用回执不一致');
     const content = previewTarget.content;
+    if (content.kind === 'timeline') {
+      session.selectRun(null);
+      await playerService.refresh();
+      return;
+    }
     if (previewTarget.channels === null || content.source.kind === 'device') {
       const reason = previewTarget.channels === null ? 'Player 未声明录制通道' : '设备输入没有固定修订';
       setDocument({ lastSave: { ...savedOutcome(save, receipt), message: `已保存、编译并采用；${reason}，未提交封存作业` } }, target);
@@ -1064,8 +1082,9 @@ export const authoringActions = {
         if (macroInterface !== null && pendingMacroInterface(useAuthoring.getState()) !== null) return authoringActions.save();
         return true;
       }
-      const recording = apply ? session.captureRecording() : null;
-      const selection = apply ? await selectedPreview(inputSource, parameters) : null;
+      const documentKind = documents[target.documentPath].kind;
+      const recording = apply && documentKind !== 'timeline' ? session.captureRecording() : null;
+      const selection = apply ? await selectedPreview(inputSource, parameters, documentKind === 'timeline' ? { scene } : undefined) : null;
       const job = recording?.kind === 'selected' ? recording.job : undefined;
       const reply = await authoringApi.save(target, {
         editingView,
