@@ -13,18 +13,19 @@ const useCatalogs = create<ReadonlyMap<string | null, CatalogState>>(() => new M
 
 const choicesByCatalog = new WeakMap<AdapterCatalogSnapshot, Map<string, ReferenceCatalog<ResourceReferenceChoice>>>();
 
-export function resourceCatalogChoices(snapshot: AdapterCatalogSnapshot, domain: string, context: string): ReferenceCatalog<ResourceReferenceChoice> {
+export function resourceCatalogChoices(snapshot: AdapterCatalogSnapshot, domain: string, context: string,
+  includeGlobal: boolean): ReferenceCatalog<ResourceReferenceChoice> {
   let choices = choicesByCatalog.get(snapshot);
   if (choices === undefined) {
     choices = new Map();
     choicesByCatalog.set(snapshot, choices);
   }
-  const key = JSON.stringify([domain, context]);
+  const key = JSON.stringify([domain, context, includeGlobal]);
   const cached = choices.get(key);
   if (cached !== undefined) return cached;
   const values = new Map<string, AdapterCatalogItem[]>();
   for (const group of snapshot.domains.filter(group => group.domain === domain))
-    for (const item of group.items.filter(item => item.context === context || item.context === ''))
+    for (const item of group.items.filter(item => item.context === context || (includeGlobal && item.context === '')))
       values.set(item.value, [...values.get(item.value) ?? [], { ...item, adapter: group.adapter, domain: group.domain }]);
   const items = [...values.values()].flatMap(entries => {
     const exact = entries.filter(item => item.context === context);

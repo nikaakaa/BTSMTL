@@ -53,8 +53,7 @@ function AdapterFieldPicker({ id, label, metadata, value, configuration, onChoos
   ResourceFieldPickerProps & { metadata: Extract<ResourceReferenceMetadata, { source: 'AdapterResource' }> }) {
   const inherited = useContext(ResourceScopeContext);
   const scopeValue = useEffectiveScope(inherited ?? null).value;
-  const scopeRequired = metadata.selection === 'mapped' || scopeValue !== null;
-  const { choices, scope } = useResourceChoicesForScope(scopeValue, metadata.domain, scopeRequired, metadata.availability.available);
+  const { choices, scope } = useResourceChoicesForScope(scopeValue, metadata.domain, metadata.selection, metadata.availability.available);
   const context = scope.kind === 'ready' ? scope.scope.context : '';
   const makeChoice = (item: Pick<AdapterCatalogItem, 'value' | 'display' | 'adapter' | 'context'>, conflict: string | null) =>
     resourceReferenceChoice({ ...item, domain: metadata.domain }, conflict);

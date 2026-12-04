@@ -441,6 +441,7 @@ export interface ReferenceNodeTemplate {
   fieldId: string;
   serializedMemberPath: string[];
   pickerOwnerField: string | null;
+  resourceReference: ResourceReferenceMetadata | null;
   configuration: JsonObject;
 }
 

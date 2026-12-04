@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { executionScopeDomain, resourceRegistrationApi, scopeQueryKey, type AuthoringScope, type ScopeQuery } from '../api/resourceRegistration';
+import { executionScopeDomain, resourceRegistrationApi, scopeQueryKey, type AuthoringScope, type ResourceReferenceMetadata, type ScopeQuery } from '../api/resourceRegistration';
 import { adapterCatalogCache, resourceCatalogChoices, useAdapterCatalog, type CatalogState } from './adapterCatalog';
 import { authoringDocument, timelinePath, useAuthoring, useCurrentDocument } from './authoring';
 import type { JsonObject } from './skillJson';
@@ -29,6 +29,7 @@ type UnavailableScope = { kind: 'unavailable'; reason: string };
 type ResourceScopeResult = { kind: 'ready'; scope: AuthoringScope } | UnavailableScope;
 type ResourceScopeState = ResourceScopeResult | { kind: 'loading' };
 type ResourceScopeRequest = { kind: 'request'; revision: string; query: ScopeQuery };
+type Selection = ResourceReferenceMetadata['selection'];
 const noScope = { kind: 'unavailable', reason: '还没有可用的角色：开启快速预览后按预览场景里的角色列出资源。' } satisfies UnavailableScope;
 const unreadCatalog = { kind: 'unread' } satisfies CatalogState;
 let scopeCache: { revision: string; requests: Map<string, Promise<ResourceScopeResult>> } | null = null;
@@ -77,33 +78,33 @@ function useResourceScope(value: string | null): ResourceScopeState {
 }
 
 function resourceChoicesForScope(catalog: CatalogState, scope: ResourceScopeState, domain: string,
-  scopeRequired: boolean): ReferenceCatalog<ResourceReferenceChoice> {
+  selection: Selection, scopeRequired: boolean): ReferenceCatalog<ResourceReferenceChoice> {
   if (catalog.kind === 'failed') return { kind: 'unavailable', reason: catalog.failure.text };
   if (catalog.kind !== 'ready') return { kind: 'unavailable', reason: '正在读取正式适配者资源目录。' };
-  if (scopeRequired && scope.kind !== 'ready')
+  if ((scopeRequired || selection === 'mapped') && scope.kind !== 'ready')
     return { kind: 'unavailable', reason: scope.kind === 'loading' ? '正在读取实际执行 Scope。' : scope.reason };
-  return resourceCatalogChoices(catalog.snapshot, domain, scope.kind === 'ready' ? scope.scope.context : '');
+  return resourceCatalogChoices(catalog.snapshot, domain, scope.kind === 'ready' ? scope.scope.context : '', selection !== 'mapped');
 }
 
-export async function readResourceChoicesForScope(value: string | null, domain: string, scopeRequired: boolean) {
+export async function readResourceChoicesForScope(value: string | null, domain: string, selection: Selection, scopeRequired: boolean) {
   const [catalog, scopes] = await Promise.all([
     adapterCatalogCache.ensure(domain),
     value === null ? unreadCatalog : adapterCatalogCache.ensure(executionScopeDomain),
   ]);
   const request = resourceScopeRequest(scopes, value);
   const scope = request.kind === 'request' ? await readResourceScope(request) : request;
-  return resourceChoicesForScope(catalog, scope, domain, scopeRequired);
+  return resourceChoicesForScope(catalog, scope, domain, selection, scopeRequired);
 }
 
-export function useResourceChoicesForScope(value: string | null, domain: string, scopeRequired: boolean, enabled = true) {
+export function useResourceChoicesForScope(value: string | null, domain: string, selection: Selection, enabled = true) {
   const catalog = useAdapterCatalog(domain, enabled);
   const scope = useResourceScope(enabled ? value : null);
-  const choices = useMemo(() => resourceChoicesForScope(catalog, scope, domain, scopeRequired), [catalog, scope, domain, scopeRequired]);
+  const choices = useMemo(() => resourceChoicesForScope(catalog, scope, domain, selection, value !== null), [catalog, scope, domain, selection, value]);
   return { choices, scope };
 }
 
 export function useTimelineResourceCatalog(documentId: string, domain: string, enabled: boolean): ReferenceCatalog<ResourceReferenceChoice> {
   const { document } = useCurrentDocument(enabled ? timelinePath(documentId) : null);
   const { value } = useEffectiveScope((document as JsonObject | null)?.m_AuthoringScope as string | null ?? null);
-  return useResourceChoicesForScope(value, domain, value !== null, enabled).choices;
+  return useResourceChoicesForScope(value, domain, 'asset', enabled).choices;
 }

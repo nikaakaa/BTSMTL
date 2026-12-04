@@ -395,8 +395,11 @@ function useNodeCreator(graphId: string) {
         const { template, reference } = input;
         let value = reference.value;
         if (reference.resource !== null) {
-          const { domain, context } = reference.resource;
-          const choices = await readResourceChoicesForScope(scope, domain, scope !== null || context !== '');
+          const resource = template.resourceReference;
+          if (resource?.source !== 'AdapterResource') throw new Error('当前节点的引用字段没有目录资源合同。');
+          if (!resource.availability.available) throw new Error(resource.availability.reason);
+          const choices = await readResourceChoicesForScope(scope, resource.domain, resource.selection,
+            scope !== null || reference.resource.context !== '');
           controller.signal.throwIfAborted();
           const selected = resolveReferenceDrag(reference, choices);
           if (selected.kind === 'rejected') throw new Error(selected.reason);
