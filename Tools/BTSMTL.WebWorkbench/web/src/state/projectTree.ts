@@ -41,9 +41,10 @@ function contentNode(node: ContentNode, location: string): ProjectNode {
 }
 
 function documentNode(document: WorkspaceDocumentInfo, opened: ContentNode | undefined, location: string, color: string): ProjectNode {
-  return { key: `document:${document.documentPath}`, label: opened?.label ?? document.name, detail: '', color,
+  const label = opened?.label ?? document.name;
+  return { key: `document:${document.documentPath}`, label, detail: '', color,
     entry: { kind: 'document', document }, location,
-    children: opened?.children.map(child => contentNode(child, `${location}/${document.name}`)) ?? [] };
+    children: opened?.children.map(child => contentNode(child, `${location}/${label}`)) ?? [] };
 }
 
 function byDomain(documents: WorkspaceDocumentInfo[], location: string, color: string, opened: Map<string, ContentNode>): ProjectNode[] {

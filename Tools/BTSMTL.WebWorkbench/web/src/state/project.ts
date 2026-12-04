@@ -1,5 +1,5 @@
 import { authoringApi, authoringOwner, authoringTargetKey, type ProjectItem, type ReferrersResult } from '../api/authoring';
-import { workspaceDocumentsApi, type WorkspaceDocumentElement, type WorkspaceDocumentInfo } from '../api/workspaceDocuments';
+import { workspaceDocumentsApi, type WorkspaceDocumentElement } from '../api/workspaceDocuments';
 import { authoringActions, authoringDocument, currentDocument, dropOrphans, layoutPath, referencedFiles, useAuthoring } from './authoring';
 import { graphKey, nodeSelectId, type GraphNavigationTarget, type NodeNavigationTarget } from './graphModel';
 import type { JsonObject } from './skillJson';
@@ -194,6 +194,3 @@ export const projectActions = {
     return result;
   },
 };
-
-// 顶栏可直接切换的文档种类；曲线与 Profile 在 Project 中按用途分组，变量文档属于各自的图，从黑板进入。
-export const documentLabel = (document: WorkspaceDocumentInfo) => document.name;

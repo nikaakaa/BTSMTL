@@ -157,6 +157,13 @@ export const useAuthoring = create<AuthoringState>()(() => ({
 
 export const authoringDocument = (state: AuthoringState, target = state.target): Omit<AuthoringDocument, 'kind'> =>
   target === null ? closedDocument : state.documents[authoringTargetKey(target)];
+export function authoringDocumentName({ rootFile, roles, edited, name }: Pick<AuthoringDocument, 'rootFile' | 'roles' | 'edited' | 'name'>): string {
+  const root = rootFile === null ? undefined : edited[rootFile] as JsonObject | undefined;
+  const field = roles.displayName;
+  const draftName = field === undefined ? undefined : root?.[field];
+  return typeof draftName === 'string' ? draftName : name;
+}
+
 export const authoringDependencyRevisions = (state: AuthoringState) =>
   new Map(authoringDocument(state).dependencyReads.map(({ documentPath, revision }) => [documentPath, revision]));
 
@@ -612,7 +619,7 @@ async function readDocument(target: AuthoringTarget, signal: AbortSignal) {
           if (current.files[path] === undefined) delete files[path];
           else files[path] = current.files[path];
         }
-        documents[key] = { ...current, files, edited, name: owner.name, roles: owner.roles,
+        documents[key] = { ...current, files, edited, roles: owner.roles,
           sourceIdentity: owner.sourceIdentity, contentDomain: owner.contentDomain,
           authoringType: owner.authoringType ?? null };
       }

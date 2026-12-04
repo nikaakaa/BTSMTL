@@ -1,5 +1,5 @@
 import type { ProjectItem, AuthoringGraphRelation } from '../api/authoring';
-import { savedAuthoringFile, timelineOf, type AuthoringState } from './authoring';
+import { authoringDocumentName, savedAuthoringFile, timelineOf, type AuthoringState } from './authoring';
 import { getIn, type JsonObject } from './skillJson';
 import { findNode, nodeId, nodeLabel, nodesOf } from './graphDocument';
 import { clipRangeLabel, inputTimelineName, markerTimeLabel } from './timelineModel';
@@ -54,7 +54,7 @@ function buildProjectContents(documents: AuthoringState['documents']) {
         document.edited[path] ?? savedAuthoringFile(document.files, path)]));
     const root = document.rootFile === null ? undefined : source.get(document.rootFile) as JsonObject | undefined;
     if (root === undefined) continue;
-    const ownerName = document.name || owner;
+    const ownerName = authoringDocumentName(document) || owner;
     for (const [file, value] of source) {
       const data = value as JsonObject;
       const base = { owner, ownerName, file };
@@ -62,8 +62,7 @@ function buildProjectContents(documents: AuthoringState['documents']) {
       if (file === document.rootFile && document.roles.entryGraph !== undefined) item = { ...base, kind: 'document', identity: document.identity!,
         name: ownerName, ownership: 'Private', asset: data };
       else if (file === document.rootFile && document.kind === 'graph') {
-        const name = data.name as string;
-        item = { ...base, kind: 'graph', identity: data.AuthoringId as string, name, ownerName: name,
+        item = { ...base, kind: 'graph', identity: data.AuthoringId as string, name: ownerName,
           ownership: data.Ownership === 'Shared' ? 'Shared' : 'Private',
           contentDomain: document.contentDomain!, domains: data.Domains as string[],
           variableOwnerId: data.VariableOwnerId as string | null,
@@ -77,10 +76,10 @@ function buildProjectContents(documents: AuthoringState['documents']) {
           ownership: data.Ownership === 'Shared' ? 'Shared' : 'Private' };
       }
       else if (file === 'timeline.json' || file.startsWith('timelines/')) item = { ...base, kind: 'timeline', identity: data.m_AuthoringId as string,
-        name: data.m_Name as string, ownership: 'Private' };
+        name: file === document.rootFile ? ownerName : data.m_Name as string, ownership: 'Private' };
       else if (file === document.rootFile && (document.kind === 'curve' || document.kind === 'profile' || document.kind === 'variables')) {
         if (document.identity === null) continue;
-        item = { ...base, kind: document.kind, identity: document.identity, name: (data.m_Name as string | undefined) ?? ownerName, ownership: 'Shared', asset: data };
+        item = { ...base, kind: document.kind, identity: document.identity, name: ownerName, ownership: 'Shared', asset: data };
       }
       else if (file.startsWith('inputs/')) {
         const schemes = (data.Schemes as JsonObject[]).map((scheme, index) => ({ index, name: scheme.Name as string }));

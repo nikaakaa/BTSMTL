@@ -9,7 +9,7 @@ export {
 } from './api/playerRecords';
 export type { HostLiveCommand, PlayerAck, ViewerPlayer } from './api/types';
 export { playerService } from './state/player';
-export { authoringActions, selectedPreview, useAuthoring } from './state/authoring';
+export { authoringActions, authoringDocumentName, selectedPreview, useAuthoring } from './state/authoring';
 export { consoleActions, contentActions, getState, selectedScene, selectionActions, useWorkbench } from './state/store';
 export { session } from './state/session';
 export { Empty, Facts, Fold, PanelBar } from './ui/blocks';

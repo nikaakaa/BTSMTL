@@ -1,10 +1,10 @@
 import { NumberField } from '@base-ui/react/number-field';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { clockPosition, type PlayerJobReceipt } from '../api/playerRecords';
 import { workspaceDocumentsApi } from '../api/workspaceDocuments';
-import { documentLabel, projectActions } from '../state/project';
-import { authoringActions, authoringChangedFileCount, authoringDependencyRevisions, authoringDocument, documentDeleted, scopeDocument, useAuthoring, watchAuthoringChanges } from '../state/authoring';
+import { projectActions } from '../state/project';
+import { authoringActions, authoringChangedFileCount, authoringDependencyRevisions, authoringDocument, authoringDocumentName, documentDeleted, scopeDocument, useAuthoring, watchAuthoringChanges } from '../state/authoring';
 import { runLabel, runStageName, runSubmittingLabel, session } from '../state/session';
 import { canUsePlayerView, consoleActions, contentActions, contentSelectionKey, inputRootKey, isQuickPreviewActive, previewContentChoices, runActions, useWorkbench } from '../state/store';
 import { transport } from '../state/transport';
@@ -71,6 +71,11 @@ function DocumentChoice() {
   const { directory, target, available, unavailableReason } = useAuthoring(useShallow(state => ({
     directory: state.directory, target: state.target, available: state.available, unavailableReason: state.unavailableReason,
   })));
+  const names = useAuthoring(useShallow(state => Object.fromEntries(Object.entries(state.documents)
+    .map(([path, document]) => [path, authoringDocumentName(document)]))));
+  const options = useMemo(() => (directory ?? []).map(item => ({
+    value: item.documentPath, label: names[item.documentPath] || item.name,
+  })), [directory, names]);
   useEffect(() => { if (directory === null) void authoringActions.listDocuments(); }, [directory]);
   if (available === false) return <>
     <CrumbArrow className={styles.crumbSeparator} />
@@ -81,7 +86,7 @@ function DocumentChoice() {
     <>
       <CrumbArrow className={styles.crumbSeparator} />
       <Select variant="ghost" label="作者文档" placeholder="选择文档" value={target?.documentPath ?? null} disabled={!directory?.length}
-        options={(directory ?? []).map(item => ({ value: item.documentPath, label: documentLabel(item) }))}
+        options={options}
         onChange={documentPath => void projectActions.openDocument(documentPath).catch(error => consoleActions.error('作者文档', error))} />
     </>
   );

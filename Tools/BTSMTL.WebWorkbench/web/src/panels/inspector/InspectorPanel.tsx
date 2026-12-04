@@ -13,7 +13,7 @@ import {
   type NodeNavigationTarget,
 } from '../../state/graphModel';
 import {
-  applyTimelineEdits, authoringActions, authoringDocument, findEditedGraph, graphPath, ownsAuthoringGraph, useAuthoring, useAuthorTimelines, useCurrentDocument, useInputSchemes, useAuthoringElements, useDocumentGraphHierarchy, useDocumentObservationBinding, useTimelineObservationBinding,
+  applyTimelineEdits, authoringActions, authoringDocument, authoringDocumentName, findEditedGraph, graphPath, ownsAuthoringGraph, useAuthoring, useAuthorTimelines, useCurrentDocument, useInputSchemes, useAuthoringElements, useDocumentGraphHierarchy, useDocumentObservationBinding, useTimelineObservationBinding,
 } from '../../state/authoring';
 import { edgeGraphSlots, edgeStep, slotLabel } from '../../state/graphAuthoring';
 import { documentElementKey, projectActions } from '../../state/project';
@@ -114,12 +114,12 @@ function ContentInspector({ id, missing }: { id: string; missing: ReactNode }) {
   const target = useAuthoring(state => state.target);
   const editable = useAuthoring(state => state.author);
   const element = target === null ? undefined : documents[target.documentPath].documentElements?.find(element => documentElementKey(element) === id);
-  const documentName = useAuthoring(state => state.directory?.find(item => item.documentPath === element?.documentPath)?.name);
+
   const { items } = projectContents(documents);
   const item = items.find(item => JSON.stringify([item.owner, item.file]) === id);
   const stamp = useMemo(() => JSON.stringify(Object.entries(documents).map(([key, document]) => [key, document.revision, document.version])), [documents]);
   if (element !== undefined && target !== null && element.documentPath === target.documentPath) return <>
-    <Head name={element.name} sub={`作者元素 · ${documentName ?? element.documentPath}`} />
+    <Head name={element.name} sub={`作者元素 · ${authoringDocumentName(documents[target.documentPath]) || element.documentPath}`} />
     {target.kind === 'variables' && element.jsonPath === '/' ? <Fold title="变量" defaultOpen><BlackboardFields ownerId={element.identity} editable={editable} /></Fold>
       : <DocumentFields editable={editable} location={{ kind: 'element', element }} />}
     <IdentityFold fields={[{ displayName: '作者文件', value: element.relativePath }, { displayName: 'JSON 路径', value: element.jsonPath },
@@ -268,7 +268,7 @@ function EntryDocumentSummary() {
   const { skill, typeName, plans, editable, noProgram, documentError } = useAuthoring(useShallow(state => {
     const document = authoringDocument(state);
     const path = state.target?.documentPath ?? null;
-    return { skill: state.directory?.find(item => item.documentPath === path)?.name ?? path,
+    return { skill: authoringDocumentName(document) || path,
       typeName: state.documentTypes.find(type => type.id === state.target?.kind)?.displayName,
       editable: state.author, documentError: document.documentError,
       noProgram: document.roles.entryGraph !== undefined && document.documentGraphs !== null && document.programId === null && document.documentError === null,

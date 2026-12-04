@@ -82,6 +82,8 @@ Project 首屏从工作区文档目录和已配置的动画清单展示内容。
 
 用 `Start.ps1 -Workspace <空目录>` 打开独立工作区。在 Project 中选「新建」→「作者文档」，选择「图文档」「共享子图」或「Timeline」，填写名称并创建。新建普通图自带 `start` 入口，启用「快速预览」即可运行草稿。给入口连接节点后，预览会按当前草稿重新执行。保存会同时写入图和它的变量声明。在同一工作台会话切回已打开的文档时，工作台核对保存修订并复用未变化的原文。其他窗口修改过的文档会重新读取，本地草稿会保留并提示外部修改。
 
+在 Project 选中文档根项，在检查器用「重命名」和「应用名称」修改显示名。顶栏、Project 与检查器会随草稿显示新名。可撤销改名或用「还原」恢复已保存名称。点「保存」并重开文档后可读回新名，原有的文档路径、身份和引用继续可用。
+
 右击普通图的空白画布，选择「添加图入口…」，填写 `alternate`。再从「添加节点…」添加比较节点和 `BtsmtlBranchFlowNode`，把入口的执行输出连到分支的执行输入，把比较节点的 `Value` 连到分支的条件输入。快预览的「图入口」会列出草稿里已声明的入口。删除入口节点时会同步移除声明，并保留至少一个入口。一次撤销可恢复被移除的入口、节点、连线和布局。Timeline 片段图和标记图的执行入口由各自的模板固定。
 
 在节点图工具栏打开「黑板」，创建图作用域变量。右击画布添加与变量类型相同的「读取图变量」或「写入图变量」节点，再在检查器的「变量」中选择声明。把流程连到写入节点的「执行」，把读取节点的「值」连到要消费它的节点。变量声明保存在 `Variables/<变量所有者>/variables.json`。删除变量会先修改草稿。保存时若还有读写节点引用该变量，工作台会指出变量、图和节点，已保存的文档会保留。可以先移除或改绑这些节点，再和变量删除一起保存。把「片段时间示例」的同一片段图在两个标签页打开，保持「不预览」。在一页黑板里给「分支结果」改名并保存，另一页会更新黑板和节点的变量候选。两页同时编辑同一份声明时，工作台保留本页草稿并提示外部修改。
@@ -176,7 +178,7 @@ dotnet run --project "$exampleHost/WorkbenchExampleHost.csproj" --no-launch-prof
 
 ## 接入网页扩展
 
-[文档信息面板](Examples/Extensions/DocumentInfoPanel.tsx) 使用 `@btsmtl/workbench` 读取当前作者文档，显示文档名与保存修订。要运行示例，在解压目录的 PowerShell 中执行以下命令。
+[文档信息面板](Examples/Extensions/DocumentInfoPanel.tsx) 使用 `@btsmtl/workbench` 读取当前作者文档，通过 `authoringDocumentName` 显示文档当前的作者名称，并单独显示保存修订。要运行示例，在解压目录的 PowerShell 中执行以下命令。
 
 ```powershell
 $env:BTSMTL_WORKBENCH_EXTENSIONS = (Resolve-Path './Tools/BTSMTL.WebWorkbench/Examples/Extensions/DocumentInfoPanel.tsx').Path
