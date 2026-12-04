@@ -67,16 +67,24 @@ namespace BTSMTL.Authoring.Workspace
         public IReadOnlyList<AuthoringCatalogEntry> Entries { get; }
         public IReadOnlyDictionary<string, string> Inputs { get; }
 
-        public AuthoringCatalogResolution Resolve(string domain, string value, string context)
+        public AuthoringCatalogResolution Resolve(string domain, string value, string context, bool allowGlobal = true)
         {
-            AuthoringCatalogEntry[] candidates = m_Entries.TryGetValue((domain, value), out AuthoringCatalogEntry[] available)
-                ? available.Where(item => item.Context == context || item.Context == "").ToArray() : Array.Empty<AuthoringCatalogEntry>();
-            AuthoringCatalogEntry[] exact = candidates.Where(item => item.Context == context).ToArray();
-            AuthoringCatalogEntry[] selected = exact.Length != 0 ? exact : candidates;
+            AuthoringCatalogEntry[] selected = Array.Empty<AuthoringCatalogEntry>();
+            if (m_Entries.TryGetValue((domain, value), out AuthoringCatalogEntry[] available))
+            {
+                selected = available.Where(item => item.Context == context && (allowGlobal || item.Context != "")).ToArray();
+                if (selected.Length == 0 && allowGlobal && context != "")
+                    selected = available.Where(item => item.Context == "").ToArray();
+            }
             string state = selected.Length == 1 ? "available" : selected.Length == 0 ? "missing" : "conflict";
-            string reason = state == "available" ? null : state == "missing"
-                ? $"领域 '{domain}' 的引用 '{value}' 不在上下文 '{context}' 的适配者目录中。"
-                : $"领域 '{domain}'、引用 '{value}'、上下文 '{context}' 命中多个适配者目录条目：{string.Join(", ", selected.Select(item => item.File))}。";
+            string reason = state switch
+            {
+                "available" => null,
+                "conflict" => $"领域 '{domain}'、引用 '{value}'、上下文 '{context}' 命中多个适配者目录条目：{string.Join(", ", selected.Select(item => item.File))}。",
+                _ when allowGlobal => $"领域 '{domain}' 的引用 '{value}' 不在上下文 '{context}' 的适配者目录中。",
+                _ when string.IsNullOrEmpty(context) => $"该字段需要执行范围才能验证领域 '{domain}' 的映射引用 '{value}'。",
+                _ => $"领域 '{domain}' 的引用 '{value}' 未在执行范围 '{context}' 注册为映射。"
+            };
             string revision = AuthoringCommits.Revision(domain + "\n" + value + "\n" + context + "\n" + state + "\n" +
                 string.Join("\n", selected.OrderBy(item => item.File, StringComparer.Ordinal)
                     .Select(item => item.Adapter + "\n" + item.Context + "\n" + item.Revision)));
@@ -90,9 +98,10 @@ namespace BTSMTL.Authoring.Workspace
             return resolution.Available;
         }
 
-        public AuthoringCatalogEntry Require(string domain, string value, string context, string file, string pointer)
+        public AuthoringCatalogEntry Require(string domain, string value, string context, string file, string pointer,
+            bool allowGlobal = true)
         {
-            AuthoringCatalogResolution resolution = Resolve(domain, value, context);
+            AuthoringCatalogResolution resolution = Resolve(domain, value, context, allowGlobal);
             return resolution.Available ? resolution.Entry : throw new InvalidDataException($"{file}:{pointer}: {resolution.Reason}");
         }
 

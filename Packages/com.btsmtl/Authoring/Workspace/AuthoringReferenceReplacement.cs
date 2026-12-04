@@ -9,12 +9,13 @@ namespace BTSMTL.Authoring.Workspace
 {
     public sealed class AuthoringResourceReference
     {
-        public AuthoringResourceReference(string domain, string value, string context, string pointer)
-        { Domain = domain; Value = value; Context = context; Pointer = pointer; }
+        public AuthoringResourceReference(string domain, string value, string context, string pointer, bool requiresMappedContext)
+        { Domain = domain; Value = value; Context = context; Pointer = pointer; RequiresMappedContext = requiresMappedContext; }
         public string Domain { get; }
         public string Value { get; }
         public string Context { get; }
         public string Pointer { get; }
+        public bool RequiresMappedContext { get; }
     }
 
     public sealed class AuthoringReferenceDocument
@@ -81,35 +82,41 @@ namespace BTSMTL.Authoring.Workspace
             AuthoringCatalogSnapshot catalog, IReadOnlyList<AuthoringReferenceDocument> documents,
             IReadOnlyDictionary<string, string> schemaInputs, bool adapterReportedMove = false)
         {
-            if (!adapterReportedMove && !catalog.Entries.Any(item => item.Domain == request.Domain && item.Value == request.NewValue &&
-                (request.Context == null || item.Context == request.Context || item.Context == "")))
-                throw new InvalidDataException($"领域 '{request.Domain}' 的新引用 '{request.NewValue}' 不在适配者目录中。");
             var inputs = new SortedDictionary<string, string>(StringComparer.Ordinal);
             foreach (var input in schemaInputs.Concat(catalog.Inputs)) inputs[input.Key] = input.Value;
             var changes = new List<AuthoringFileChange>();
             var files = new List<JObject>();
             var affected = new HashSet<string>(StringComparer.Ordinal);
+            var checkedContexts = new HashSet<(string Context, bool RequiresMappedContext)>();
             foreach (AuthoringReferenceDocument document in documents.OrderBy(item => item.Path, StringComparer.Ordinal))
             {
                 inputs.Add(document.Path, document.Text);
-                AuthoringResourceReference[] references = document.References.Where(reference =>
-                    reference.Domain == request.Domain && reference.Value == request.OldValue &&
-                    (request.Context == null || reference.Context == request.Context)).ToArray();
-                if (references.Length == 0) continue;
+                var members = document.References.Where(reference =>
+                        reference.Domain == request.Domain && reference.Value == request.OldValue)
+                    .GroupBy(reference => reference.Pointer, StringComparer.Ordinal)
+                    .Where(group => request.Context == null || group.Any(reference => reference.Context == request.Context))
+                    .ToArray();
+                if (members.Length == 0) continue;
                 if (!adapterReportedMove)
-                    foreach (AuthoringResourceReference reference in references)
-                        catalog.Require(request.Domain, request.NewValue, reference.Context, document.Path, reference.Pointer);
-                string after = AuthoringJsonPointer.ReplaceStrings(document.Text,
-                    references.Select(reference => reference.Pointer), request.NewValue);
+                    foreach (AuthoringResourceReference reference in members.SelectMany(group => group))
+                        if (checkedContexts.Add((reference.Context, reference.RequiresMappedContext)))
+                            catalog.Require(request.Domain, request.NewValue, reference.Context, document.Path, reference.Pointer,
+                                allowGlobal: !reference.RequiresMappedContext);
+                string[] pointers = members.Select(group => group.Key).ToArray();
+                string after = AuthoringJsonPointer.ReplaceStrings(document.Text, pointers, request.NewValue);
                 string readRevision = AuthoringCommits.Revision(document.Text);
                 changes.Add(new AuthoringFileChange(document.Path, after, readRevision));
                 files.Add(new JObject
                 {
-                    ["path"] = document.Path, ["members"] = new JArray(references.Select(reference => reference.Pointer).Distinct(StringComparer.Ordinal)),
+                    ["path"] = document.Path, ["members"] = new JArray(pointers),
                     ["readRevision"] = readRevision, ["writeRevision"] = AuthoringCommits.Revision(after)
                 });
                 affected.Add(document.Owner);
             }
+            if (!adapterReportedMove && files.Count == 0 &&
+                !catalog.Entries.Any(item => item.Domain == request.Domain && item.Value == request.NewValue &&
+                    (request.Context == null || item.Context == request.Context || item.Context == "")))
+                throw new InvalidDataException($"领域 '{request.Domain}' 的新引用 '{request.NewValue}' 不在适配者目录中。");
             var owners = documents.SelectMany(document => document.Identities.Select(identity => (identity, document.Owner)))
                 .GroupBy(item => item.identity, StringComparer.Ordinal).ToDictionary(group => group.Key,
                     group => group.Select(item => item.Owner).Distinct(StringComparer.Ordinal).ToArray(), StringComparer.Ordinal);
