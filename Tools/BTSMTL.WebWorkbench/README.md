@@ -167,6 +167,8 @@ dotnet run --project "$exampleHost/WorkbenchExampleHost.csproj" --no-launch-prof
 
 将示例移到自己的仓库时，把 `ProjectReference` 改为源码包中的 [BTSMTL.WebWorkbench.Standalone.csproj](Standalone/BTSMTL.WebWorkbench.Standalone.csproj) 路径。需要接入项目的文档、资源、编译发布或 Player 时，按业务需求挂载[对应适配接口](API.md#分层与适配接口)。
 
+项目宿主可通过 `MapAuthoringMacroInterfaceApi` 接入同一个共享子图参数事务。宿主提供可编辑的 `BtsmtlGraphDocument` 文件范围、值类型及正式端口默认值。共享子图的创建表单、参数保存和调用候选沿用工作台的公共作者逻辑。 [宿主接口](API.md#分层与适配接口)
+
 接入自己的 Player 时，由 `IPlayerAdapter` 提供构建目录、运行目录、录制和快预览输出规则。通用绝对路径可用 `PlayerInputPreparation.OutputDirectory` 规范化。 `CreationParameters` 返回项目默认录制通道，例如数据采集宿主可只返回 `logic`。Player 以实际支持的通道握手，采集图像时明确声明 JPEG。并行加开 Player 的条件由适配器根据已测峰值工作集决定。 [作业目录、通道与回执](API.md#正式作业与档案)
 
 

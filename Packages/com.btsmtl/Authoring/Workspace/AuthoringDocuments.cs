@@ -296,6 +296,9 @@ namespace BTSMTL.Authoring.Workspace
         public Task<IReadOnlyList<AuthoringDocumentSnapshot>> Read(CancellationToken cancellation) =>
             Commits.Read(() => Task.FromResult(Capture(cancellation)));
 
+        public Task<IReadOnlyList<AuthoringDocumentSnapshot>> ReadLibrary(AuthoringDocumentKind kind) =>
+            Commits.Read(() => Task.FromResult(Capture(libraryKind: kind)));
+
         public Task<IReadOnlyList<AuthoringDocumentSnapshot>> ReadWithJsonFilesIn(string relativeDirectory,
             CancellationToken cancellation = default) =>
             Commits.Read(() => Task.FromResult(Capture(cancellation, relativeDirectory)));
@@ -515,11 +518,12 @@ namespace BTSMTL.Authoring.Workspace
                         .Select(element => (element.ContentDomain, element.SourceIdentity)).ToArray());
             });
 
-        IReadOnlyList<AuthoringDocumentSnapshot> Capture(CancellationToken cancellation = default, string withJsonFilesIn = null)
+        IReadOnlyList<AuthoringDocumentSnapshot> Capture(CancellationToken cancellation = default, string withJsonFilesIn = null,
+            AuthoringDocumentKind libraryKind = null)
         {
             var documents = new List<AuthoringDocumentSnapshot>();
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (AuthoringDocumentKind kind in AuthoringDocumentKind.All)
+            foreach (AuthoringDocumentKind kind in libraryKind == null ? AuthoringDocumentKind.All : new[] { libraryKind })
             {
                 cancellation.ThrowIfCancellationRequested();
                 string library = Path.Combine(Workspace, kind.Directory);
@@ -557,7 +561,7 @@ namespace BTSMTL.Authoring.Workspace
                     documents.Add(m_Cache.Read(kind, Workspace, document.Key, document.Value));
                 }
             }
-            m_Cache.Retain(seen);
+            if (libraryKind == null) m_Cache.Retain(seen);
             return documents;
         }
 

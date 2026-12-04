@@ -19,8 +19,8 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
     internal const string TimelineBody = "TimelineBody";
     internal const string TimelineTrigger = "TimelineTrigger";
     const string SharedMacro = "macro";
-    const string MacroInputs = StandaloneMacroAuthoring.InputsMember;
-    const string MacroOutputs = StandaloneMacroAuthoring.OutputsMember;
+    internal static AuthoringMacroInterfaces MacroInterfaces { get; } = new(
+        CompileValueTypes.All.Select(CompileValueTypes.Id).ToArray(), owner => GraphFiles(owner.Kind, owner.Files.Keys), PortDefault);
     static readonly (AuthoringDocumentKind Kind, string Label, Type Type, bool CanCreate)[] s_DocumentTypes =
     [
         (AuthoringDocumentKind.Graph, "图文档", typeof(BtsmtlGraphDocument), true),
@@ -67,15 +67,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
                 ["roles"] = JObject.FromObject(roles), ["reference"] = false, ["configuration"] = configuration
             };
             if (type.Id == SharedMacro)
-            {
-                configuration[MacroInputs] = new JArray();
-                configuration[MacroOutputs] = new JArray();
-                item["graphParameters"] = new JObject
-                {
-                    ["inputsMember"] = MacroInputs, ["outputsMember"] = MacroOutputs,
-                    ["valueTypes"] = new JArray(StandaloneMacroAuthoring.ValueTypes)
-                };
-            }
+                MacroInterfaces.DescribeCreation(item);
             return item;
         }))
     }));
@@ -135,35 +127,9 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         AuthoringDocumentSnapshot? saved = documents.FirstOrDefault(document => document.DirectoryPath == write.DirectoryPath);
         var files = new Dictionary<string, string>(write.Files, StringComparer.Ordinal);
         foreach (string file in GraphFiles(write.Kind, write.Files.Keys))
-        {
-            string? text = saved?.Files.GetValueOrDefault(file);
-            if (text == write.Files[file]) continue;
-            JObject edited = AuthoringJsonText.Parse(write.Files[file]);
-            BtsmtlGraphDocument graph = BtsmtlGraphDocumentJson.Read(text is null ? edited : saved!.Read(file));
-            if (text is not null) graph.Replace(edited);
-            files[file] = AuthoringJsonText.Text(BtsmtlGraphDocumentJson.Write(graph));
-        }
+            files[file] = AuthoringDocumentService.NormalizeGraphFile(saved, file, files[file]);
         return new AuthoringDocumentWrite(write.Kind, write.DirectoryPath, write.ExpectedRevision, files);
     }).ToArray();
-
-    public Task<JObject> SaveMacroInterface(StandaloneMacroInterfaceEdit edit)
-    {
-        AuthoringDocumentEditingView request = edit.EditingView;
-        if (!request.Writes.Any(write => write.DocumentPath == edit.DocumentPath && !write.Deleted) &&
-            !request.Reads.Any(read => read.DocumentPath == edit.DocumentPath))
-            throw new ArgumentException("保存子图接口需要提交当前子图的作者修订。");
-        return Documents.Save(request, (captured, view, writes) =>
-        {
-            var planned = writes.ToDictionary(write => write.DirectoryPath, StringComparer.OrdinalIgnoreCase);
-            foreach (var change in StandaloneMacroAuthoring.EditInterface(view, edit))
-            {
-                AuthoringDocumentSnapshot owner = change.Document;
-                string expected = planned.TryGetValue(owner.DirectoryPath, out var existing) ? existing.ExpectedRevision : owner.Revision;
-                planned[owner.DirectoryPath] = new AuthoringDocumentWrite(owner.Kind, owner.DirectoryPath, expected, change.Files);
-            }
-            return PrepareSave(Documents.Workspace, planned.Values.ToArray(), captured, request);
-        });
-    }
 
     public async Task<AuthoringQueryResult> Referrers(string path, SkillAuthoringReferenceQuery input)
     {
@@ -172,7 +138,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             throw new ArgumentException("独立工作台的引用者查询需要共享子图身份。");
         IReadOnlyList<AuthoringDocumentSnapshot> workspace = await Documents.Capture(input.EditingView);
         AuthoringDocumentSnapshot target = FindDocument(workspace, path);
-        if (!StandaloneSharedGraphs.IsShared(target) || target.Identity != input.Identity)
+        if (!AuthoringMacroInterfaces.IsShared(target) || target.Identity != input.Identity)
             throw new ArgumentException($"共享子图「{input.Identity}」不属于「{path}」。");
         JObject page = AuthoringQueryPage.Slice(StandaloneGraphReferences.Referrers(workspace, target.Identity), input.Offset, input.Limit);
         page["identity"] = target.Identity;
@@ -190,7 +156,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         AuthoringDocumentSnapshot document = FindDocument(captured, path);
         JObject? layout = document.Files.ContainsKey("layout.json") ? document.Read("layout.json") : null;
         BtsmtlGraphVariableKinds variableKinds = VariableKinds(captured);
-        var sharedGraphs = new StandaloneSharedGraphs(captured);
+        var sharedGraphs = new AuthoringSharedGraphs(captured);
         var relations = new List<object>();
         var dependencies = new HashSet<AuthoringDocumentSnapshot>();
         AuthoringGraphProjection[] graphs = GraphFiles(document.Kind, document.Files.Keys)
@@ -218,7 +184,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             .Concat(s_FlowNodes.Where(type => type != typeof(BtsmtlEntryFlowNode))
                 .Select(type => (Name: type.Name, Label: type.Name, Kind: "flow",
                 ClrType: type.FullName, Category: "流程")))
-            .Append((Name: StandaloneMacroAuthoring.CallType, Label: StandaloneMacroAuthoring.CallLabel, Kind: "flow",
+            .Append((Name: StandaloneMacroAuthoring.CallType, Label: AuthoringSharedGraphs.CallLabel, Kind: "flow",
                 ClrType: typeof(BtsmtlMacroCallNode).FullName, Category: "子图"))
             .Concat(StandaloneVariableNodeType.All.Select(item => (Name: item.Key, Label: item.Value.DisplayName,
                 Kind: "flow", ClrType: item.Value.Type.FullName, Category: "变量")))
@@ -238,7 +204,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         IReadOnlyList<AuthoringDocumentSnapshot> captured = await Documents.Capture(input.EditingView);
         AuthoringDocumentSnapshot document = FindDocument(captured, path);
         return new(DescribeType(input.Type, input.Configuration, document.Revision, input.Offset, input.Limit,
-            new StandaloneSharedGraphs(captured)));
+            new AuthoringSharedGraphs(captured)));
     }
 
     public Task<AuthoringQueryResult> Configuration(SkillAuthoringConfigurationQuery input) =>
@@ -340,12 +306,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             [new(nameof(BtsmtlMacroInputNode), "子图输入", input.X, input.Y),
              new(nameof(BtsmtlMacroOutputNode), "子图输出", output.X, output.Y)]);
         draft.Value["Ownership"] = "Shared";
-        var inputs = StandaloneMacroAuthoring.Parameters(configuration[MacroInputs]?.ToObject<AuthoringMacroParameter[]>() ?? [],
-            GraphAuthoringPortDirection.Input, BtsmtlMacroDefaults.CreateDefaultInputInterface());
-        var outputs = StandaloneMacroAuthoring.Parameters(configuration[MacroOutputs]?.ToObject<AuthoringMacroParameter[]>() ?? [],
-            GraphAuthoringPortDirection.Output, []);
-        StandaloneMacroAuthoring.WriteInterface(draft.Value, inputs, outputs);
-        StandaloneMacroAuthoring.WriteOutputDefaults(draft.Value, [], outputs);
+        MacroInterfaces.ConfigureDraft(draft.Value, configuration, BtsmtlMacroDefaults.CreateDefaultInputInterface(), []);
         return draft;
     }
 
@@ -431,7 +392,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         (string)document.Root[document.Kind == AuthoringDocumentKind.Timeline ? "m_Name" : "name"]!;
 
     static AuthoringGraphProjection ProjectGraph(AuthoringDocumentSnapshot document, string file, JObject? layout,
-        BtsmtlGraphVariableKinds variableKinds, StandaloneSharedGraphs sharedGraphs, List<object> relations,
+        BtsmtlGraphVariableKinds variableKinds, AuthoringSharedGraphs sharedGraphs, List<object> relations,
         HashSet<AuthoringDocumentSnapshot> dependencies)
     {
         JObject stored = document.Read(file);
@@ -443,7 +404,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             Owner = document.DocumentPath, OwnerName = DocumentName(document), File = file,
             AuthoringPath = route, ContentDomain = graph.ContentDomain, Domains = graph.Domains.ToArray(),
             VariableOwnerId = graph.VariableOwnerId,
-            MacroInterface = StandaloneSharedGraphs.IsShared(document) ? StandaloneMacroAuthoring.DescribeInterface(graph) : null,
+            MacroInterface = AuthoringMacroInterfaces.IsShared(document) ? MacroInterfaces.Describe(graph) : null,
             EntryAuthoring = graph.IsMacro ? null : new(nameof(BtsmtlEntryFlowNode),
                 document.Kind == AuthoringDocumentKind.Graph ? (int)OrchestrationExecutionContract.Complete : null)
         };
@@ -456,7 +417,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             var callee = type == StandaloneMacroAuthoring.CallType
                 ? sharedGraphs.Owner((string?)node[BtsmtlGraphDocumentNode.CalleeMember]) : null;
             string label = type == StandaloneMacroAuthoring.CallType
-                ? (string?)callee?.Root["name"] ?? StandaloneMacroAuthoring.CallLabel
+                ? (string?)callee?.Root["name"] ?? AuthoringSharedGraphs.CallLabel
                 : StandaloneVariableNodeType.All.TryGetValue(type, out var variable) ? variable.DisplayName : type;
             var result = new AuthoringGraphNode(id, (string?)node["_name"] ?? label, type, route,
                 position is null ? null : new((double)position["x"]!, (double)position["y"]!), node.Path);
@@ -474,7 +435,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
     }
 
     static IReadOnlyList<GraphNodePort> NodePorts(string type, JObject source, BtsmtlGraphVariableKinds? variables = null,
-        BtsmtlGraphDocument? graph = null, StandaloneSharedGraphs? sharedGraphs = null)
+        BtsmtlGraphDocument? graph = null, AuthoringSharedGraphs? sharedGraphs = null)
     {
         if (BtsmtlNativeValueNodeCatalog.TryGet(type, out BtsmtlNativeValueNodeDefinition definition))
             return definition.Ports;
@@ -518,7 +479,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
     });
 
     static JObject DescribeType(string type, JsonElement? edited, string revision, int offset, int limit,
-        StandaloneSharedGraphs? sharedGraphs = null)
+        AuthoringSharedGraphs? sharedGraphs = null)
     {
         AuthoringQueryPage.Require(offset, limit);
         JObject configuration = edited is { } value ? AuthoringJsonText.Parse(value.GetRawText()) : new();

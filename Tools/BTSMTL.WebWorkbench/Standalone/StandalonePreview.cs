@@ -86,7 +86,7 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
         PreviewQuickDocumentChoice choice = Choice(document, savedRevision);
         if (target.Entry is PreviewQuickGraphEntrypoint requested && !choice.Entries.Any(option => option.Entry == requested))
             throw new ArgumentException($"图「{choice.DisplayName}」没有入口「{requested.EntryId}」。");
-        var sharedGraphs = new StandaloneSharedGraphs(view);
+        var sharedGraphs = new AuthoringSharedGraphs(view);
         AuthoringDocumentSnapshot[] callees = sharedGraphs.Closure(graphs.Select(graph => graph.Document)).ToArray();
         var sources = graphs.Concat(callees.Select(callee =>
             new GraphSource(sharedGraphs.Read(callee), callee, callee.Kind.RootFile)))

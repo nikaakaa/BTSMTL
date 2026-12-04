@@ -48,7 +48,11 @@ export const sortedObject = (value: JsonObject): JsonObject =>
 
 export const numberOf = (value: JsonValue | undefined) => value instanceof JsonFloat ? value.value : typeof value === 'number' ? value : NaN;
 
-const floatText = (value: number) => Object.is(value, -0) ? '-0.0' : Number.isInteger(value) ? `${value}.0` : String(value);
+function floatText(value: number): string {
+  if (Object.is(value, -0)) return '-0.0';
+  const formatted = String(value);
+  return Number.isInteger(value) && !formatted.includes('e') ? `${formatted}.0` : formatted;
+}
 
 export function stringifySkillJson(value: JsonValue, newline: string): string {
   const write = (item: JsonValue, indent: string): string => {

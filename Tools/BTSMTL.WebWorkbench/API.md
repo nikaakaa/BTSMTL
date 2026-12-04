@@ -9,7 +9,7 @@
 - HTTP 使用相对路径 `/api/...`，JSON 请求使用 `Content-Type: application/json`，文本使用 UTF-8。HTTP 外层属性名为 camelCase，作者原文及节点成员保持正式存储命名（如 `AuthoringId`、`ID`、`m_...`）。本文路径参数用 `{name}` 表示，实际拼入时编码。
 - WebSocket 使用同源的 `ws://` 或 `wss://`。Vite 当前把 `/api`（含 WebSocket）代理到 `http://127.0.0.1:5367`；联调其它端口时，UI 开发配置应指向该实际 Host。
 - 独立服务用 `StandaloneAuthoring` 将核心图、Timeline 和变量声明接到公共文档服务，并用 `MapAuthoringEditorApi` 提供源图投影、类型、端口、字段与元素查询。用户从 `--Workspace` 传入作者目录。项目发布、运行与资源语义由项目宿主提供。
-- 作者文件的 `content` 是完整 JSON 原文字符串。读取、编辑和写出沿用 [skillJson.ts](web/src/state/skillJson.ts)，保留大整数及 `1.0` 等正式浮点写法；不能经过普通 `JSON.parse`／`JSON.stringify` 整体往返。
+- 作者文件的 `content` 是完整 JSON 原文字符串。使用 `skillJson.ts` 读取、编辑和写出，保留大整数、`1.0` 等整数值浮点和 `3.40282347e+38` 等指数形式。 [前端 JSON 读写](web/src/state/skillJson.ts)
 - 公共帧键、64 位身份、序号、FP Raw 和修订保持字符串。定位请求只提交 `position:{hostFrame:"目标键"}`，由原 Host 按实际采用内容解释；网页不转换为 SDK 帧或 Timeline tick。
 - 查询分页有两种原合同：作者查询用 `hasMore`，档案分页用 `nextOffset`（终点为 `null`）。按各自回执翻页，不把二者混用。
 - 三维公共几何采用右手坐标、Y 轴向上、米；四元数顺序为 `[x,y,z,w]`。画面使用实际 `flipY` 和列主序 `worldToClip`。
@@ -21,6 +21,7 @@
 | 接口 | 所在工程 | 项目提供 | 工作台挂载 |
 | --- | --- | --- | --- |
 | `IAuthoringDocumentAdapter` | `Authoring` | 文档类型与发现规则、根类型、默认入口、语义角色、文档内元素、存储形状、保存前规范化、变量类型候选 | `MapAuthoringApi(documents, resources)`：文档类型与目录、正文、编辑视图、保存、变量、适配者目录、引用替换 |
+| `AuthoringMacroInterfaces`、`AuthoringSharedGraphs` | `Authoring` | 共享图的参数草稿、调用候选和同一事务的参数提交。宿主提供图文件范围、可用值类型和正式默认值 | `MapAuthoringMacroInterfaceApi(documents, interfaces)` |
 | `IAuthoringContractAdapter` | `Authoring` | 类型、节点、字段、端口、Profile、引用、黑板、元素、曲线、工程、文档和应用查询 | `MapAuthoringApi(contracts)` |
 | `IAuthoringResourceAdapter` | `Authoring` | 带领域的资源引用、资源作用域与文件子对象候选 | `MapAuthoringApi(documents, resources)` |
 | `IAuthoringPublicationAdapter` | `Authoring` | 文档创建、删除、导出、发布范围与实际编译发布 | `MapPublicationApi(publication)` |
@@ -213,7 +214,9 @@ Timeline 作业在 `ready` 后继续持有改时所需的作者快照与编译�
 
 独立宿主的作者图投影可携带 `entryAuthoring`。其 `nodeType` 描述入口节点类型，普通图的 `addContract` 给出新增入口的默认执行合同，Timeline 图使用 `null` 表示固定入口。新增普通图入口时，网页在同一次编辑中写入 `EntryDeclarations`、对应节点及布局。预览继续按当前编辑视图里的声明选择入口。普通图的已选入口被移除后，快预览选择声明列表的首项。
 
-独立宿主的创建目录使用 `macro` 创建共享子图，文件继续保存在 `Graphs/<目录>/graph.json`，根数据声明 `m_ContentDomain = "macro"` 和 `Ownership = "Shared"`。调用节点的 `m_Subgraph` 引用被调用图的 `AuthoringId`。类型查询返回调用端口，节点字段查询返回可用共享目标及随引用保存的参数默认值，文档投影的 `relations` 声明可打开的目标文档。创建目录的 `graphParameters` 声明两组成员与可用值类型，草稿接收这些成员中的 `{name,type}`，为每个参数生成稳定身份。共享子图的图投影用 `macroInterface` 返回现有值参数和支持的类型。保存接口使用 `PUT /api/authoring/documents/macro-interface`，请求包含 `editingView`、`documentPath`、`inputs` 和 `outputs`。保留参数提交 `{id,name,type}`，新增参数提交 `{name,type}`。宿主在作者库的同一事务中核对修订，检查图内锚点与调用节点之间的连线，提交子图和实际需要更新默认值的调用方。所有受影响的文档随正常保存回执返回。快预览从所选入口图或 Timeline 所用图出发，把传递引用的子图和变量声明纳入同一个作者快照。
+支持通用图文档的宿主使用创建类型 `macro` 创建共享子图，文件继续保存在 `Graphs/<目录>/graph.json`，根数据声明 `m_ContentDomain = "macro"` 和 `Ownership = "Shared"`。调用节点的 `m_Subgraph` 引用被调用图的 `AuthoringId`。类型查询返回调用端口，节点字段查询返回可用共享目标及随引用保存的参数默认值，文档投影的 `relations` 声明可打开的目标文档。创建目录的 `graphParameters` 声明两组成员与可用值类型，草稿接收这些成员中的 `{name,type}`，为每个参数生成稳定身份。共享子图的图投影用 `macroInterface` 返回现有值参数和支持的类型。保存接口使用 `PUT /api/authoring/documents/macro-interface`，请求包含 `editingView`、`documentPath`、`inputs` 和 `outputs`。保留参数提交 `{id,name,type}`，新增参数提交 `{name,type}`。宿主在作者库的同一事务中核对修订，检查图内锚点与调用节点之间的连线，提交子图和实际需要更新默认值的调用方。所有受影响的文档随正常保存回执返回。独立宿主的快预览从所选入口图或 Timeline 所用图出发，把传递引用的子图和变量声明纳入同一个作者快照。
+
+`AuthoringMacroInterfaces` 提供创建表单、图的 `macroInterface` 投影和参数提交。`AuthoringSharedGraphs` 把候选及其关联默认值附到原调用节点字段，并为同一字段响应声明隐藏的 `_inputPortValues` 元数据。网页选择候选时一并提交引用和参数默认值。换绑时，宿主在同一作者视图校验共享身份、调用循环和领域。参数提交、普通保存和换绑都经过 `AuthoringDocumentService`，写盘前执行宿主的文档规范化。
 
 独立宿主在作者类型目录声明 `features.sharedGraphReferrers`。对共享子图调用 `POST /api/authoring/documents/queries/referrers?documentPath=…`，提交该子图的 `identity` 和当前 `editingView`，即可取得各调用方的文档、文件、节点身份及引用字段位置。节点字段查询从同一编辑视图读取共享子图调用关系。能沿调用回到当前共享子图的候选带有 `conflict`，查看器显示原因并禁止选择。作者库持写锁核对本次提交后的作者视图。普通图、共享子图或 Timeline 图新增或改绑调用时，目标必须仍为共享子图，且调用不能成环。删除或变更共享身份时，仍有调用的目标不能移除。失败返回 HTTP 400 并指出调用节点。调用节点可以先保存，之后再选择目标。变量声明的删除也通过同一个保存入口检查实际引用。
 

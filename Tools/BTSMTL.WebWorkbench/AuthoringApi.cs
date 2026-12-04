@@ -105,6 +105,11 @@ public static partial class AuthoringApi
 {
     static readonly JsonSerializerOptions s_Json = new(JsonSerializerDefaults.Web) { IncludeFields = true };
 
+    public static void MapAuthoringMacroInterfaceApi(this WebApplication app, AuthoringDocumentService documents,
+        AuthoringMacroInterfaces interfaces) =>
+        app.MapPut("/api/authoring/documents/macro-interface", (AuthoringMacroInterfaceEdit edit, HttpContext context) =>
+            AuthoringQueryResults.ReadAsync(context, new { edit.DocumentPath }, () => interfaces.Save(documents, edit)));
+
     public static void MapAuthoringApi(this WebApplication app, AuthoringDocumentService documents,
         IAuthoringResourceAdapter? resources = null, bool projectTools = true, bool documentCreation = false,
         bool sharedGraphReferrers = false)

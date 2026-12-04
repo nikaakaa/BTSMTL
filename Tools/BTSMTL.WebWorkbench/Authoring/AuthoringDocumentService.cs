@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using BTSMTL.Authoring.Graph;
 using BTSMTL.Authoring.Workspace;
 using BTSMTL.Graphs;
 using Newtonsoft.Json.Linq;
@@ -133,6 +134,18 @@ public sealed class AuthoringDocumentService
         IReadOnlyList<AuthoringDocumentSnapshot> documents = await m_Documents.Save(writes, Reads(request),
             (captured, view, requested) => writes = plan(captured, view, requested));
         return DocumentReceipts(documents, writes);
+    }
+
+    public static string NormalizeGraphFile(AuthoringDocumentSnapshot? saved, string file, string content)
+    {
+        string? previous = saved?.Files.GetValueOrDefault(file);
+        if (previous == content)
+            return content;
+        JObject edited = AuthoringJsonText.Parse(content);
+        BtsmtlGraphDocument graph = BtsmtlGraphDocumentJson.Read(previous is null ? edited : saved!.Read(file));
+        if (previous is not null)
+            graph.Replace(edited);
+        return AuthoringJsonText.Text(BtsmtlGraphDocumentJson.Write(graph));
     }
 
     public async Task<JObject> Variables(string ownerId, AuthoringDocumentEditingView request)
