@@ -57,7 +57,7 @@ public sealed class AuthoringSharedGraphs(IEnumerable<AuthoringDocumentSnapshot>
         JObject inputs = (JObject)node[InputValuesMember]!;
         string nodeId = (string)node["UID"]!;
         var connections = Connections(graph.Nodes.Select(source => (source.Id, (IEnumerable<JObject>)source.OutConnections)),
-            new HashSet<string>(StringComparer.Ordinal) { nodeId }).ToArray();
+            id => id == nodeId).ToArray();
         var peers = PeerPorts(graph, readPorts);
         var currentPorts = CallPorts(current)?.ToDictionary(port => port.Id, StringComparer.Ordinal) ?? [];
         var domains = graph.Domains.ToHashSet(StringComparer.Ordinal);
@@ -98,15 +98,15 @@ public sealed class AuthoringSharedGraphs(IEnumerable<AuthoringDocumentSnapshot>
     }
 
     internal static IEnumerable<CallConnection> Connections(IEnumerable<(string NodeId, IEnumerable<JObject> Edges)> nodes,
-        IReadOnlySet<string> calls)
+        Func<string, bool> isCall)
     {
         foreach (var (node, edges) in nodes)
         {
-            bool sourceIsCall = calls.Contains(node);
+            bool sourceIsCall = isCall(node);
             foreach (JObject edge in edges)
             {
                 string target = (string)edge["targetNode"]!;
-                bool targetIsCall = calls.Contains(target);
+                bool targetIsCall = isCall(target);
                 if (!sourceIsCall && !targetIsCall)
                     continue;
                 string id = (string)edge["UID"]!;

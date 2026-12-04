@@ -93,7 +93,9 @@ public sealed class AuthoringMacroInterfaces(string[] valueTypes, Func<Authoring
                 if (oldText == owner.Files[file])
                     continue;
                 JObject graph = owner.Read(file);
-                var calls = CallNodes(graph).Where(node => (string?)node[BtsmtlGraphDocumentNode.CalleeMember] is { Length: > 0 }).ToArray();
+                var calls = CallNodes(graph)
+                    .Select(node => (Node: node, Id: (string)node["UID"]!, Target: (string?)node[BtsmtlGraphDocumentNode.CalleeMember]))
+                    .Where(call => call.Target is { Length: > 0 }).ToArray();
                 if (calls.Length == 0)
                     continue;
                 string graphId = (string)graph["AuthoringId"]!;
@@ -102,20 +104,29 @@ public sealed class AuthoringMacroInterfaces(string[] valueTypes, Func<Authoring
                     oldGraph = null;
                 Dictionary<string, string?> previousTargets = oldGraph is null ? [] : CallNodes(oldGraph).ToDictionary(node => (string)node["UID"]!,
                     node => (string?)node[BtsmtlGraphDocumentNode.CalleeMember], StringComparer.Ordinal);
-                var callIds = calls.Select(node => (string)node["UID"]!).ToHashSet(StringComparer.Ordinal);
-                var connections = AuthoringSharedGraphs.Connections(Outgoing(graph), callIds)
+                var reboundCalls = calls.ToDictionary(call => call.Id,
+                    call => previousTargets.GetValueOrDefault(call.Id) != call.Target, StringComparer.Ordinal);
+                var connections = AuthoringSharedGraphs.Connections(Outgoing(graph), reboundCalls.ContainsKey)
                     .ToLookup(connection => connection.NodeId, StringComparer.Ordinal);
                 HashSet<AuthoringSharedGraphs.CallConnection> previousConnections = oldGraph is null || connections.Count == 0 ? []
-                    : AuthoringSharedGraphs.Connections(Outgoing(oldGraph), callIds).ToHashSet();
+                    : AuthoringSharedGraphs.Connections(Outgoing(oldGraph), reboundCalls.ContainsKey).ToHashSet();
+
+                bool CheckFromThisCall(AuthoringSharedGraphs.CallConnection connection)
+                {
+                    bool changed = !previousConnections.Contains(connection);
+                    if (connection.IsInput && reboundCalls.TryGetValue(connection.PeerNodeId, out bool sourceRebound) &&
+                        (changed || sourceRebound))
+                        return false;
+                    return changed || reboundCalls[connection.NodeId];
+                }
+
                 IReadOnlySet<string>? domains = null;
                 IReadOnlySet<string>? callers = null;
                 Func<AuthoringSharedGraphs.CallConnection, GraphNodePort?>? peers = null;
-                foreach (JObject call in calls)
+                foreach (var (call, node, id) in calls)
                 {
-                    string node = (string)call["UID"]!;
-                    string id = (string)call[BtsmtlGraphDocumentNode.CalleeMember]!;
-                    bool rebound = previousTargets.GetValueOrDefault(node) != id;
-                    var wires = connections[node].Where(connection => rebound || !previousConnections.Contains(connection)).ToArray();
+                    bool rebound = reboundCalls[node];
+                    var wires = connections[node].Where(CheckFromThisCall).ToArray();
                     if (!rebound && wires.Length == 0)
                         continue;
                     shared ??= new AuthoringSharedGraphs(after);
