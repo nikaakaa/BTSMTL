@@ -79,12 +79,33 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
                 : "从选定场景的正式角色和作者文档准备独立播放器快预览。");
 
     public async Task<PreviewQuickReply<PreviewQuickStatus>> PlanQuick(PreviewQuickRequest request, int localPort,
+        CancellationToken cancellation) =>
+        (await StartQuick(request, localPort, cancellation)).Reply;
+
+    internal async Task PlanPageQuick(PreviewQuickRequest request, int localPort,
+        Func<PreviewQuickReply<PreviewQuickStatus>, Task> writeReply, CancellationToken page)
+    {
+        var (reply, job) = await StartQuick(request, localPort, page);
+        try
+        {
+            await writeReply(reply);
+            if (job is not null)
+                await job.WaitForRelease(page);
+        }
+        catch (OperationCanceledException) when (page.IsCancellationRequested)
+        {
+            if (job is not null)
+                await StopQuick(job, CancellationToken.None);
+        }
+    }
+
+    async Task<(PreviewQuickReply<PreviewQuickStatus> Reply, QuickJob? Job)> StartQuick(PreviewQuickRequest request, int localPort,
         CancellationToken cancellation)
     {
         if (request.Mode != "quick" || request.Target.Root == null)
-            return QuickReply<PreviewQuickStatus>(false, false, "preview_request_invalid", "快预览请求需要 mode=quick 和明确的作者入口。", null);
+            return (QuickReply<PreviewQuickStatus>(false, false, "preview_request_invalid", "快预览请求需要 mode=quick 和明确的作者入口。", null), null);
         if (!double.IsFinite(request.InitialSeconds) || request.InitialSeconds < 0)
-            return QuickReply<PreviewQuickStatus>(false, false, "preview_request_invalid", "快预览起始游标需要有限的非负秒数。", null);
+            return (QuickReply<PreviewQuickStatus>(false, false, "preview_request_invalid", "快预览起始游标需要有限的非负秒数。", null), null);
         await m_QuickStart.WaitAsync(cancellation);
         try
         {
@@ -92,14 +113,14 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
             {
                 await Cancel(m_ActiveQuick);
                 if (m_ActiveQuick.Status.CleanupErrors.Length != 0)
-                    return QuickReply(false, false, "preview_cleanup_failed", "上一个快预览播放器尚未释放。", m_ActiveQuick.Status);
+                    return (QuickReply(false, false, "preview_cleanup_failed", "上一个快预览播放器尚未释放。", m_ActiveQuick.Status), null);
             }
             cancellation.ThrowIfCancellationRequested();
             var job = new QuickJob(Guid.NewGuid(), request.TimeoutSeconds);
             m_QuickJobs.TryAdd(job.Id, job);
             m_ActiveQuick = job;
             job.Work = Task.Run(() => RunQuick(job, request, localPort));
-            return QuickStatusReply(job.Status);
+            return (QuickStatusReply(job.Status), job);
         }
         finally { m_QuickStart.Release(); }
     }
@@ -254,11 +275,16 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
         QuickJob? job = FindQuick(jobId);
         if (job == null)
             return QuickReply<PreviewQuickStatus>(false, false, "preview_job_missing", "找不到快预览作业。", null);
+        await StopQuick(job, cancellation);
+        return QuickStatusReply(job.Status);
+    }
+
+    async Task StopQuick(QuickJob job, CancellationToken cancellation)
+    {
         await m_QuickStart.WaitAsync(cancellation);
         try { await Cancel(job); }
         finally { m_QuickStart.Release(); }
         _ = ReleaseIdleQuickPlayer(job);
-        return QuickStatusReply(job.Status);
     }
 
     // 网页改输入、换方案或重推时先取消旧作业再发新作业，播放器留给紧接着的新作业；
@@ -441,9 +467,7 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
     // 已发送的载入等到原命令完成。只有无法确认采用结果时才释放播放器。
     async Task Cancel(QuickJob job)
     {
-        PreviewQuickStatus status = job.Status;
-        if (status.Stage is "cancelled" or "failed" ||
-            (status is { Stage: "ready", Player: null } && job.Retiming is null))
+        if (!job.OwnsExecution)
             return;
         job.Update(value => value with { CancellationRequested = true });
         job.CancelSource.Cancel();
@@ -523,6 +547,10 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
         public QuickRetimeSource? Retiming { get; set; }
         public (long Start, long End) TimeRangeRaw { get; set; }
         public PreviewQuickStatus Status { get { lock (m_Gate) return m_Status; } }
+        public bool OwnsExecution { get { lock (m_Gate) return KeepsExecution(); } }
+
+        bool KeepsExecution() => m_Status.Stage is not ("cancelled" or "failed") &&
+            (m_Status.Stage != "ready" || m_Status.Player is not null || Retiming is not null);
 
         TaskCompletionSource m_Changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -553,6 +581,21 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
         {
             lock (m_Gate)
                 return m_Status.Stage != stage || m_Status.Completed ? Task.CompletedTask : m_Changed.Task;
+        }
+
+        public async Task WaitForRelease(CancellationToken cancellation)
+        {
+            while (true)
+            {
+                Task changed;
+                lock (m_Gate)
+                {
+                    if (!KeepsExecution())
+                        return;
+                    changed = m_Changed.Task;
+                }
+                await changed.WaitAsync(cancellation);
+            }
         }
 
         public CancellationTokenSource Deadline()

@@ -9,8 +9,22 @@ public static class PreviewQuickApi
         RouteGroupBuilder routes = app.MapGroup("/api/preview/quick");
         routes.MapPost("/describe", async (PreviewQuickTarget target, CancellationToken cancellation) =>
             Result(await quick.DescribeQuick(target, cancellation)));
-        routes.MapPost("/plans", async (PreviewQuickRequest request, HttpContext context, CancellationToken cancellation) =>
-            Result(await quick.PlanQuick(request, context.Connection.LocalPort, cancellation)));
+        routes.MapPost("/plans", async (PreviewQuickRequest request, string? lifetime, HttpContext context, CancellationToken cancellation) =>
+        {
+            int port = context.Connection.LocalPort;
+            if (lifetime != "page")
+            {
+                await Result(await quick.PlanQuick(request, port, cancellation)).ExecuteAsync(context);
+                return;
+            }
+            using var page = CancellationTokenSource.CreateLinkedTokenSource(cancellation, app.Lifetime.ApplicationStopping);
+            await quick.PlanPageQuick(request, port, async reply =>
+            {
+                await Result(reply, "application/x-ndjson").ExecuteAsync(context);
+                await context.Response.WriteAsync("\n", page.Token);
+                await context.Response.Body.FlushAsync(page.Token);
+            }, page.Token);
+        });
         routes.MapGet("/plans/{jobId}", async (string jobId, string? stage, CancellationToken cancellation) =>
             Result(await quick.QuickStatus(jobId, stage, cancellation)));
         routes.MapPost("/plans/{jobId}/seek", async (string jobId, PreviewQuickSeekRequest request, CancellationToken cancellation) =>
@@ -22,6 +36,6 @@ public static class PreviewQuickApi
         return quick;
     }
 
-    static IResult Result<T>(PreviewQuickReply<T> reply) => Results.Json(reply,
+    static IResult Result<T>(PreviewQuickReply<T> reply, string? contentType = null) => Results.Json(reply, contentType: contentType,
         statusCode: reply.Success ? reply.Pending ? StatusCodes.Status202Accepted : StatusCodes.Status200OK : StatusCodes.Status409Conflict);
 }

@@ -735,15 +735,27 @@ export const quickPreview = {
     autoAttempt = requestKey(request);
     stopPoll();
     set({ job: { kind: 'starting', request } });
+    const page = new AbortController();
+    const leavePage = () => page.abort();
+    const releasePage = () => window.removeEventListener('pagehide', leavePage);
+    window.addEventListener('pagehide', leavePage, { once: true });
     try {
-      const reply = await previewApi.planQuick(request);
-      if (!ownsRequest(request)) return;
+      const { reply, finished } = await previewApi.planQuick(request, page.signal);
+      void finished.then(releasePage, error => {
+        releasePage();
+        if (!page.signal.aborted) consoleActions.error('快预览连接', error);
+      });
+      if (!ownsRequest(request)) { page.abort(); return; }
       const cancelling = current().job.kind === 'starting-cancelled';
-      accept(request, reply, cancelling);
-      const job = current().job;
-      if (cancelling && job.kind === 'cancelling') await readJob(job.request, true);
+      if (cancelling && reply.success && reply.data !== null) {
+        set({ job: { kind: 'cancelling', request, reply: { ...reply, data: reply.data } } });
+        await readJob(request, true);
+      } else accept(request, reply, cancelling);
     } catch (error) {
-      if (!ownsRequest(request)) return;
+      const leftPage = page.signal.aborted;
+      page.abort();
+      releasePage();
+      if (leftPage || !ownsRequest(request)) return;
       consoleActions.error('快预览', error);
       set({ job: { kind: current().job.kind === 'starting-cancelled' ? 'cancel-failed' : 'failed', request, reply: null, reason: error instanceof Error ? error.message : String(error) } });
     }
