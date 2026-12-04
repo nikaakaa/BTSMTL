@@ -122,6 +122,11 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
             job.Work = Task.Run(() => RunQuick(job, request, localPort));
             return (QuickStatusReply(job.Status), job);
         }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested && m_ActiveQuick is { } retiring)
+        {
+            _ = ReleaseIdleQuickPlayer(retiring);
+            throw;
+        }
         finally { m_QuickStart.Release(); }
     }
 
