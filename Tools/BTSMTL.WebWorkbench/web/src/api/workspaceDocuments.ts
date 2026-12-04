@@ -44,6 +44,7 @@ export type WorkspaceEditingView = {
 
 const readList = object({ success: boolean, documents: array(readDocument) });
 const readOpen = object({ success: boolean, document: readWorkspaceDocumentSnapshot });
+const readUnchanged = object({ success: boolean, changed: boolean, revision: text });
 const readChange = object({ documentPath: text, revision: text, document: optional(readWorkspaceDocumentSnapshot) });
 export type WorkspaceDocumentChange = ReturnType<typeof readChange>;
 const readRevisionConflict = object({ documentPath: text, expectedRevision: text, actualRevision: text });
@@ -78,13 +79,23 @@ export function readWorkspaceEditingView(value: unknown): WorkspaceEditingView {
 export type MacroParameter = { id?: string; name: string; type: string };
 export type MacroInterfaceEdit = { documentPath: string; inputs: MacroParameter[]; outputs: MacroParameter[] };
 
+function readDocumentContent(documentPath: string, signal?: AbortSignal, revision?: string) {
+  return getJson<unknown>(`/api/authoring/documents/content${query({ documentPath, revision })}`, signal);
+}
+
 export const workspaceDocumentsApi = {
   types: (signal?: AbortSignal) => getJson<unknown>('/api/authoring/documents/types', signal)
     .then(value => readDocumentTypes(value)),
   list: (kind?: WorkspaceDocumentInfo['kind'], signal?: AbortSignal) =>
     getJson<unknown>(`/api/authoring/documents${query({ kind })}`, signal).then(value => readList(value).documents),
   open: (documentPath: string, signal?: AbortSignal) =>
-    getJson<unknown>(`/api/authoring/documents/content${query({ documentPath })}`, signal).then(value => readOpen(value).document),
+    readDocumentContent(documentPath, signal).then(value => readOpen(value).document),
+  async reopen(documentPath: string, revision: string, signal: AbortSignal): Promise<WorkspaceDocumentChange> {
+    const response = hosted({})(await readDocumentContent(documentPath, signal, revision), 'WorkspaceDocumentContent');
+    if ('changed' in response) return { documentPath, revision: readUnchanged(response).revision, document: undefined };
+    const { document } = readOpen(response);
+    return { documentPath, revision: document.revision, document };
+  },
   changes: (documents: readonly (WorkspaceDocumentRead & { includeContent: boolean })[], wait: number, signal: AbortSignal) =>
     postJson<unknown>(`/api/authoring/documents/changes${query({ wait })}`, documents, signal)
       .then(value => readChanges(value).changes),

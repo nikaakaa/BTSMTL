@@ -776,21 +776,20 @@ export const authoringActions = {
     if (opened?.externalChange === 'deleted' && opened.documentGraphs !== null) return 'opened';
     if (!opened || opened.documentGraphs === null) setDocument({ loading: true }, target);
     try {
-      if (!opened || opened.revision !== null || !isDocumentDirty(opened)) {
+      if (opened?.revision != null) {
+        const change = await workspaceDocumentsApi.reopen(key, opened.revision, controller.signal);
+        controller.signal.throwIfAborted();
+        authoringActions.acceptExternalChanges([change], state.documents);
+      } else if (!opened || !isDocumentDirty(opened)) {
         const snapshot = await workspaceDocumentsApi.open(target.documentPath, controller.signal);
         controller.signal.throwIfAborted();
-        if (opened && opened.revision !== null) {
-          authoringActions.acceptExternalChanges([
-            { documentPath: key, revision: snapshot.revision, document: snapshot },
-          ], state.documents);
-        } else {
-          setDocument({ kind: snapshot.kind, rootFile: snapshot.rootFile, identity: snapshot.identity,
-            sourceIdentity: snapshot.sourceIdentity, contentDomain: snapshot.contentDomain, authoringType: snapshot.authoringType ?? null,
-            name: snapshot.name, roles: snapshot.roles, revision: snapshot.revision, sourceFiles: snapshot.files,
-            ...(usesGraphModels(snapshot) ? {} : { files: snapshot.files }),
-          }, target);
-        }
+        setDocument({ kind: snapshot.kind, rootFile: snapshot.rootFile, identity: snapshot.identity,
+          sourceIdentity: snapshot.sourceIdentity, contentDomain: snapshot.contentDomain, authoringType: snapshot.authoringType ?? null,
+          name: snapshot.name, roles: snapshot.roles, revision: snapshot.revision, sourceFiles: snapshot.files,
+          ...(usesGraphModels(snapshot) ? {} : { files: snapshot.files }),
+        }, target);
       }
+      cancelDocumentReload();
       await reloadDocument(target, controller.signal);
       controller.signal.throwIfAborted();
       setDocument({ loading: false }, target);

@@ -158,6 +158,8 @@ Timeline 作业在 `ready` 后继续持有改时所需的作者快照与编译�
 
 `inputs/fragments.operation` 仅为 `hold` 或 `press`。`hold` 使用给定起止秒数，`press` 的终点由宿主取起点加一个正式 tick。前端沿返回的身份、节点类型和完整片段写入，不另造按键位映射。
 
+切回同一会话已打开的文档时，网页向 `documents/content` 提交本地保存修订。匹配时复用浏览器持有的原文，变化时将新修订交给外部修改的采用逻辑，再按当前编辑视图请求一次图投影。
+
 图响应的 `sources` 每项以 `document` 声明文档路径和修订。`sourceFiles` 装载该修订的原文，`projectedFiles` 只列出需要以图投影替换的文件。客户端仍持有 `editingView.reads` 中的原文时，可以请求 `reuseReadSources:true`。宿主按文档路径和相同修订将 `sourceFiles` 设为 `null`。该修订由请求中的草稿改变时，宿主返回实际捕获的原文。把 `projectedFiles` 按路径覆盖到对应原文即可得到编辑视图的文件内容。
 
 图响应的 `elements` 仅包含正在打开的文档，供检查器按作者位置展示字段。引用字段在需要候选时将合同声明的 `contentDomain` 交给 `POST /api/authoring/documents/elements`，可以选用其它文档及其内嵌元素提供的引用。显式请求全工作区编辑视图仍使用 `POST /api/authoring/documents/editing-view`。变量草稿编辑回执含变更后的声明、作者文档和编辑视图。
