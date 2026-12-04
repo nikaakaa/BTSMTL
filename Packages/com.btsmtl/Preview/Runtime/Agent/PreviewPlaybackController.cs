@@ -85,8 +85,10 @@ namespace BTSMTL.Preview
             PreviewPlaybackAvailability content = ContentAvailability;
             if (!content.Available)
                 return content;
-            return count <= 0
-                ? new PreviewPlaybackAvailability("逐帧前进次数必须大于零。", true)
+            if (count <= 0)
+                return new PreviewPlaybackAvailability("逐帧前进次数必须大于零。", true);
+            return EndFrame.HasValue && Frame >= EndFrame.Value
+                ? new PreviewPlaybackAvailability("已是本次载入的结束帧。", false)
                 : content;
         }
 
@@ -166,7 +168,8 @@ namespace BTSMTL.Preview
                 m_RemainingSteps -= advanced;
             if (State == PreviewPlaybackState.Seeking && frame >= SeekTarget ||
                 State == PreviewPlaybackState.Stepping && m_RemainingSteps <= 0 ||
-                State == PreviewPlaybackState.Playing && EndFrame.HasValue && frame >= EndFrame.Value)
+                (State == PreviewPlaybackState.Playing || State == PreviewPlaybackState.Stepping) &&
+                EndFrame.HasValue && frame >= EndFrame.Value)
                 SetState(PreviewPlaybackState.Paused);
         }
 
