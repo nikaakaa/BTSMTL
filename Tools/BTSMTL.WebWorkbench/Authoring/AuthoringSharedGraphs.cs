@@ -9,6 +9,9 @@ public sealed class AuthoringSharedGraphs(IEnumerable<AuthoringDocumentSnapshot>
     public const string InputValuesMember = "_inputPortValues";
     public const string CallLabel = "调用共享子图";
 
+    internal readonly record struct CallConnection(string Id, string NodeId, string PortId, string PeerNodeId,
+        string PeerPortId, bool IsInput);
+
     static readonly GraphAuthoringFieldAttribute s_PortDefaults = new(InputValuesMember,
         GraphAuthoringFieldValueKind.Object) { AuthoringVisible = false };
 
@@ -51,11 +54,8 @@ public sealed class AuthoringSharedGraphs(IEnumerable<AuthoringDocumentSnapshot>
         string? current = (string?)node[BtsmtlGraphDocumentNode.CalleeMember];
         JObject inputs = (JObject)node[InputValuesMember]!;
         string nodeId = (string)node["UID"]!;
-        var connectedIds = graph.Nodes.SelectMany(source => source.OutConnections.Select(edge =>
-            (Source: source.Id, Edge: edge))).SelectMany(link =>
-            link.Source == nodeId ? new[] { (string)link.Edge["sourcePortID"]! } :
-            (string?)link.Edge["targetNode"] == nodeId ? [(string)link.Edge["targetPortID"]!] : Array.Empty<string>())
-            .ToHashSet(StringComparer.Ordinal);
+        var connections = Connections(graph.Nodes.Select(source => (source.Id, (IEnumerable<JObject>)source.OutConnections)),
+            new HashSet<string>(StringComparer.Ordinal) { nodeId }).ToArray();
         var currentPorts = CallPorts(current)?.ToDictionary(port => port.Id, StringComparer.Ordinal) ?? [];
         var domains = graph.Domains.ToHashSet(StringComparer.Ordinal);
         var callers = Owner(graph.AuthoringId) is not null ? TransitiveCallers(graph.AuthoringId) : null;
@@ -68,10 +68,8 @@ public sealed class AuthoringSharedGraphs(IEnumerable<AuthoringDocumentSnapshot>
                 if (conflict is null)
                 {
                     var ports = CallPorts(document.Identity)!.ToDictionary(port => port.Id, StringComparer.Ordinal);
-                    if (connectedIds.Any(id => !ports.TryGetValue(id, out var after) ||
-                        currentPorts.TryGetValue(id, out var before) && !AuthoringMacroInterfaces.SamePort(before, after)))
-                        conflict = "更换后已有连线的端口会失效，请先断开这些连线。";
-                    else
+                    conflict = ConnectionConflict(connections, ports, connection => currentPorts.GetValueOrDefault(connection.PortId));
+                    if (conflict is null)
                         associated.Add(new JObject
                         {
                             ["fieldId"] = InputValuesMember, ["serializedMemberPath"] = new JArray(InputValuesMember),
@@ -94,6 +92,39 @@ public sealed class AuthoringSharedGraphs(IEnumerable<AuthoringDocumentSnapshot>
             ["reason"] = choices.Count == 0 ? "在 Project 中先创建一份可供调用的共享子图。" : null
         };
         field["choices"] = choices;
+    }
+
+    internal static IEnumerable<CallConnection> Connections(IEnumerable<(string NodeId, IEnumerable<JObject> Edges)> nodes,
+        IReadOnlySet<string> calls)
+    {
+        foreach (var (node, edges) in nodes)
+        {
+            bool sourceIsCall = calls.Contains(node);
+            foreach (JObject edge in edges)
+            {
+                string target = (string)edge["targetNode"]!;
+                bool targetIsCall = calls.Contains(target);
+                if (!sourceIsCall && !targetIsCall)
+                    continue;
+                string id = (string)edge["UID"]!;
+                string sourcePort = (string)edge["sourcePortID"]!;
+                string targetPort = (string)edge["targetPortID"]!;
+                if (sourceIsCall)
+                    yield return new CallConnection(id, node, sourcePort, target, targetPort, false);
+                if (targetIsCall)
+                    yield return new CallConnection(id, target, targetPort, node, sourcePort, true);
+            }
+        }
+    }
+
+    internal static string? ConnectionConflict(IEnumerable<CallConnection> connections,
+        IReadOnlyDictionary<string, GraphNodePort> ports, Func<CallConnection, GraphNodePort?> previousPort)
+    {
+        foreach (CallConnection connection in connections)
+            if (!ports.TryGetValue(connection.PortId, out var port) || port.IsInput != connection.IsInput ||
+                previousPort(connection) is { } previous && !AuthoringMacroInterfaces.SamePort(previous, port))
+                return $"更换后连线「{connection.Id}」使用的端口「{connection.PortId}」不兼容。请先断开这条连线。";
+        return null;
     }
 
     internal static string? ReferenceConflict(string graphId, string? graphName, IReadOnlySet<string> domains,

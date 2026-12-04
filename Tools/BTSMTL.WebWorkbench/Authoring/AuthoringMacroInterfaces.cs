@@ -1,3 +1,4 @@
+using BTSMTL.Authoring.Blackboard;
 using BTSMTL.Authoring.Graph;
 using BTSMTL.Authoring.Workspace;
 using BTSMTL.Compilation;
@@ -80,6 +81,7 @@ public sealed class AuthoringMacroInterfaces(string[] valueTypes, Func<Authoring
         var saved = before.Where(document => directories.Contains(document.DirectoryPath))
             .ToDictionary(document => document.DirectoryPath, StringComparer.OrdinalIgnoreCase);
         AuthoringSharedGraphs? shared = null;
+        AuthoringSharedGraphs? previousShared = null;
         foreach (AuthoringDocumentSnapshot owner in after.Where(document => directories.Contains(document.DirectoryPath)))
         {
             AuthoringDocumentSnapshot? prior = saved.GetValueOrDefault(owner.DirectoryPath);
@@ -91,29 +93,67 @@ public sealed class AuthoringMacroInterfaces(string[] valueTypes, Func<Authoring
                 JObject graph = owner.Read(file);
                 string graphId = (string)graph["AuthoringId"]!;
                 JObject? oldGraph = oldText is null ? null : prior!.Read(file);
-                var oldCalls = (string?)oldGraph?["AuthoringId"] == graphId
-                    ? CallNodes(oldGraph!).ToDictionary(node => (string)node["UID"]!,
-                        node => (string?)node[BtsmtlGraphDocumentNode.CalleeMember], StringComparer.Ordinal) : null;
-                IReadOnlySet<string>? domains = null;
-                IReadOnlySet<string>? callers = null;
-                foreach (JObject call in CallNodes(graph))
+                if ((string?)oldGraph?["AuthoringId"] != graphId)
+                    oldGraph = null;
+                Dictionary<string, string?> previousTargets = oldGraph is null ? [] : CallNodes(oldGraph).ToDictionary(node => (string)node["UID"]!,
+                    node => (string?)node[BtsmtlGraphDocumentNode.CalleeMember], StringComparer.Ordinal);
+                var rebindings = CallNodes(graph).Where(node => (string?)node[BtsmtlGraphDocumentNode.CalleeMember] is { Length: > 0 } id &&
+                    id != previousTargets.GetValueOrDefault((string)node["UID"]!)).ToArray();
+                if (rebindings.Length == 0)
+                    continue;
+
+                shared ??= new AuthoringSharedGraphs(after);
+                var domains = graph["Domains"]!.Values<string>().Select(domain => domain!).ToHashSet(StringComparer.Ordinal);
+                var callers = shared.Owner(graphId) is not null ? shared.TransitiveCallers(graphId) : null;
+                var changedNodes = rebindings.Select(node => (string)node["UID"]!).ToHashSet(StringComparer.Ordinal);
+                var connections = AuthoringSharedGraphs.Connections(Outgoing(graph), changedNodes)
+                    .ToLookup(connection => connection.NodeId, StringComparer.Ordinal);
+                HashSet<AuthoringSharedGraphs.CallConnection> previousConnections = oldGraph is null || connections.Count == 0 ? []
+                    : AuthoringSharedGraphs.Connections(Outgoing(oldGraph), changedNodes).ToHashSet();
+                foreach (JObject call in rebindings)
                 {
                     string node = (string)call["UID"]!;
-                    string? id = (string?)call[BtsmtlGraphDocumentNode.CalleeMember];
-                    if (string.IsNullOrEmpty(id) || oldCalls?.GetValueOrDefault(node) == id)
-                        continue;
-                    shared ??= new AuthoringSharedGraphs(after);
+                    string id = (string)call[BtsmtlGraphDocumentNode.CalleeMember]!;
                     string location = $"「{owner.DocumentPath}/{file}」的节点「{node}」";
                     AuthoringDocumentSnapshot target = shared.Owner(id)
                         ?? throw new ArgumentException($"{location} 引用的共享子图「{id}」已不存在或不再共享。请重新选择目标。");
-                    domains ??= graph["Domains"]!.Values<string>().Select(domain => domain!).ToHashSet(StringComparer.Ordinal);
-                    if (shared.Owner(graphId) is not null)
-                        callers ??= shared.TransitiveCallers(graphId);
                     if (AuthoringSharedGraphs.ReferenceConflict(graphId, (string?)graph["name"], domains, callers, target) is { } conflict)
                         throw new ArgumentException($"{location}：{conflict}");
+
+                    var ports = shared.CallPorts(id)!.ToDictionary(port => port.Id, StringComparer.Ordinal);
+                    var oldPorts = previousConnections.Count > 0 && previousTargets.GetValueOrDefault(node) is { } oldId
+                        ? (previousShared ??= new AuthoringSharedGraphs(before)).CallPorts(oldId)?.ToDictionary(port => port.Id, StringComparer.Ordinal)
+                        : null;
+                    var wireConflict = AuthoringSharedGraphs.ConnectionConflict(connections[node], ports,
+                        connection => oldPorts is not null && previousConnections.Contains(connection)
+                            ? oldPorts.GetValueOrDefault(connection.PortId) : null);
+                    if (wireConflict is not null)
+                        throw new ArgumentException($"{location}：{wireConflict}");
+                    RequireDefaults(location, (JObject)call[AuthoringSharedGraphs.InputValuesMember]!, ports.Values);
                 }
             }
         }
+    }
+
+    static void RequireDefaults(string location, JObject values, IEnumerable<GraphNodePort> ports)
+    {
+        int inputCount = 0;
+        foreach (GraphNodePort port in ports.Where(port => port.IsInput && !port.IsFlow))
+        {
+            inputCount++;
+            if (!values.TryGetValue(port.Id, out JToken? value))
+                throw new ArgumentException($"{location}缺少「{port.DisplayName}」的默认值。请重新选择共享子图。");
+            try
+            {
+                BtsmtlGraphVariableDeclarationsJson.RequireDefault(CompileValueTypes.FromId(port.ValueTypeId), value);
+            }
+            catch (Exception exception) when (exception is InvalidDataException or ArgumentException or FormatException or OverflowException)
+            {
+                throw new ArgumentException($"{location}的「{port.DisplayName}」默认值与端口类型「{port.ValueTypeId}」不符。请重新选择共享子图。", exception);
+            }
+        }
+        if (values.Count != inputCount)
+            throw new ArgumentException($"{location}仍包含已移除输入的默认值。请重新选择共享子图。");
     }
 
     IEnumerable<(AuthoringDocumentSnapshot Owner, Dictionary<string, string> Files)> EditInterface(
@@ -211,6 +251,8 @@ public sealed class AuthoringMacroInterfaces(string[] valueTypes, Func<Authoring
         BtsmtlGraphDocumentJson.WriteMacroParameter(port.Id, port.DisplayName, port.ValueTypeId);
 
     static IEnumerable<JObject> Nodes(JObject graph) => ((JArray)graph["allNodes"]!).Cast<JObject>();
+    static IEnumerable<(string, IEnumerable<JObject>)> Outgoing(JObject graph) => Nodes(graph)
+        .Select(node => ((string)node["UID"]!, ((JArray)node["outConnections"]!).Cast<JObject>()));
     static JObject Anchor(JObject graph, string type) => Nodes(graph).Single(node => (string?)node["type"] == type);
     static Dictionary<string, GraphNodePort> ValuePorts(IEnumerable<GraphNodePort> ports) =>
         ports.Where(port => !port.IsFlow).ToDictionary(port => port.Id, StringComparer.Ordinal);

@@ -145,7 +145,7 @@ namespace BTSMTL.Graphs
             return new JValue(value);
         }
 
-        internal static void RequireDefault(CompileValueType type, JToken value)
+        public static void RequireDefault(CompileValueType type, JToken value)
         {
             bool numeric = value.Type == JTokenType.Integer || value.Type == JTokenType.Float;
             bool valid = type.IsEnum ? value.Type == JTokenType.Integer : CompileValueTypes.Id(type) switch
