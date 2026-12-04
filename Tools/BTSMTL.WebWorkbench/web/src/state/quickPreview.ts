@@ -805,6 +805,14 @@ export const quickPreview = {
   },
 };
 
+window.addEventListener('pageshow', event => {
+  const state = getState();
+  if (!event.persisted || !isQuickPreviewActive(state) || state.quickPreview.target === null) return;
+  stopPoll();
+  set({ job: { kind: 'idle' } });
+  quickPreview.invalidate('返回工作台后重新生成快预览');
+});
+
 useWorkbench.subscribe((state, previous) => {
   if (state.quickPreview.playback !== null && quickPlanStale()) quickPreview.pause();
   const quick = state.quickPreview, before = previous.quickPreview;
