@@ -6,7 +6,7 @@ import { projectActions } from '../../state/project';
 import { consoleActions } from '../../state/store';
 import { Button } from '../../ui/controls';
 import { documentElementChoice, resourceReferenceChoice, type ReferenceCatalog, type ResourceObjectFieldSelection, type ResourceReferenceChoice } from '../../state/referenceSelection';
-import { resourceChoicesForScope, useEffectiveScope, useResourceScope } from '../../state/resourceScope';
+import { useEffectiveScope, useResourceChoicesForScope } from '../../state/resourceScope';
 import type { JsonObject, JsonValue } from '../../state/skillJson';
 import { ReferencePicker } from './ReferencePicker';
 
@@ -53,19 +53,17 @@ function AdapterFieldPicker({ id, label, metadata, value, configuration, onChoos
   ResourceFieldPickerProps & { metadata: Extract<ResourceReferenceMetadata, { source: 'AdapterResource' }> }) {
   const inherited = useContext(ResourceScopeContext);
   const scopeValue = useEffectiveScope(inherited ?? null).value;
-  const { catalog, scope } = useResourceScope(scopeValue);
+  const scopeRequired = metadata.selection === 'mapped' || scopeValue !== null;
+  const { choices, scope } = useResourceChoicesForScope(scopeValue, metadata.domain, scopeRequired, metadata.availability.available);
   const context = scope.kind === 'ready' ? scope.scope.context : '';
-  const metadataReason = metadata.availability.available ? null : metadata.availability.reason;
   const makeChoice = (item: Pick<AdapterCatalogItem, 'value' | 'display' | 'adapter' | 'context'>, conflict: string | null) =>
     resourceReferenceChoice({ ...item, domain: metadata.domain }, conflict);
-  const scopeRequired = metadata.selection === 'mapped' || scopeValue !== null;
-  const choices = useMemo<ReferenceCatalog<ResourceReferenceChoice>>(() => metadataReason === null
-    ? resourceChoicesForScope(catalog, scope, metadata.domain, scopeRequired)
-    : { kind: 'unavailable', reason: metadataReason }, [catalog, scope, metadataReason, metadata.domain, scopeRequired]);
+  const catalog: ReferenceCatalog<ResourceReferenceChoice> = metadata.availability.available
+    ? choices : { kind: 'unavailable', reason: metadata.availability.reason };
   const objects: ResourceObjectFieldSelection | undefined = metadata.selection === 'asset' && metadata.objectType !== null && scope.kind === 'ready'
     ? { kind: 'available', scope: { adapter: scope.scope.adapter, context: scope.scope.context,
       domain: metadata.domain, objectType: metadata.objectType }, valueMember: 'value',
       choose: candidate => onChoose(makeChoice({ value: candidate.value, display: candidate.name, adapter: scope.scope.adapter, context }, null)) } : undefined;
   return <ReferencePicker id={id} label={label} selection={metadata.selection} value={value}
-    configuration={configuration} catalog={choices} onChoose={onChoose} resourceObjects={objects} />;
+    configuration={configuration} catalog={catalog} onChoose={onChoose} resourceObjects={objects} />;
 }

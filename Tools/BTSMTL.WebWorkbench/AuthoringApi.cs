@@ -160,9 +160,9 @@ public static partial class AuthoringApi
                 draft.Result["editingView"] = JObject.Parse(JsonSerializer.Serialize(draft.EditingView, s_Json));
                 return draft.Result;
             }));
-        app.MapGet("/api/authoring/catalog", (string? adapter, string? revision, HttpContext context) => commits.Read(() =>
-            Task.FromResult(AuthoringQueryResults.Read(context, new { adapter, revision },
-                () => new AuthoringCatalog(workspace).Read(adapter).ToJson(revision)))));
+        app.MapGet("/api/authoring/catalog", (string? adapter, string? domain, string? revision, HttpContext context) => commits.Read(() =>
+            Task.FromResult(AuthoringQueryResults.Read(context, new { adapter, domain, revision },
+                () => new AuthoringCatalog(workspace).Read(adapter, domain).ToJson(revision)))));
         if (resources is null) return;
         AuthoringResourceApi.Map(app, workspace, resources);
         app.MapPost("/api/authoring/references/replace", (AuthoringReferenceReplacementInput input, HttpContext context) =>

@@ -127,25 +127,29 @@ namespace BTSMTL.Authoring.Workspace
         }
 
         static readonly ConcurrentDictionary<string, Cached> s_Files = new(StringComparer.Ordinal);
-        static readonly ConcurrentDictionary<(string Workspace, string Adapter), AuthoringCatalogSnapshot> s_Snapshots = new();
+        static readonly ConcurrentDictionary<(string Workspace, string Adapter, string Domain), AuthoringCatalogSnapshot> s_Snapshots = new();
+        static readonly AuthoringCatalogSnapshot s_Empty = new(AuthoringCommits.Revision(""),
+            Array.Empty<AuthoringCatalogEntry>(), new Dictionary<string, string>());
         readonly string m_Workspace;
 
         public AuthoringCatalog(string workspace) => m_Workspace = Path.GetFullPath(workspace);
 
-        public AuthoringCatalogSnapshot Read(string adapter = null)
+        public AuthoringCatalogSnapshot Read(string adapter = null, string domain = null)
         {
             string adapterRoot = Path.Combine(m_Workspace, "Adapters");
-            string[] adapters = adapter == null
-                ? Directory.Exists(adapterRoot) ? Directory.GetDirectories(adapterRoot) : Array.Empty<string>()
-                : new[] { Path.Combine(adapterRoot, adapter) };
+            if (!Directory.Exists(adapterRoot))
+                return s_Empty;
             var files = new List<(string Path, Cached Content)>();
             var revisions = new StringBuilder();
-            foreach (string path in adapters.OrderBy(item => item, StringComparer.Ordinal))
+            foreach (string path in Directory.EnumerateDirectories(adapterRoot)
+                         .Where(path => adapter == null || Path.GetFileName(path) == adapter)
+                         .OrderBy(path => path, StringComparer.Ordinal))
             {
                 string directory = Path.Combine(path, "catalog");
                 if (!Directory.Exists(directory))
                     continue;
                 foreach (FileInfo info in new DirectoryInfo(directory).EnumerateFiles("*.json")
+                             .Where(info => domain == null || Path.GetFileNameWithoutExtension(info.Name) == domain)
                              .OrderBy(item => item.FullName, StringComparer.Ordinal))
                 {
                     string file = info.FullName;
@@ -156,8 +160,10 @@ namespace BTSMTL.Authoring.Workspace
                     revisions.Append(Path.GetRelativePath(m_Workspace, file)).Append(':').Append(parsed.Revision).Append('\n');
                 }
             }
+            if (files.Count == 0)
+                return s_Empty;
             string revision = AuthoringCommits.Revision(revisions.ToString());
-            var key = (m_Workspace, adapter);
+            var key = (m_Workspace, adapter, domain);
             if (s_Snapshots.TryGetValue(key, out AuthoringCatalogSnapshot snapshot) && snapshot.Revision == revision)
                 return snapshot;
 

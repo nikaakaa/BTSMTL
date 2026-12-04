@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { authoringApi } from '../../api/authoring';
 import { isAbort } from '../../api/http';
 import { readProjectLocation, type ProjectResourceLocation } from '../../api/project';
+import { executionScopeDomain } from '../../api/resourceRegistration';
 import { adapterCatalogCache, useAdapterCatalog } from '../../state/adapterCatalog';
 import { authoringActions, useAuthoring, useAuthoringElements } from '../../state/authoring';
 import { projectActions } from '../../state/project';
@@ -48,10 +48,14 @@ export function ProjectPanel() {
   const projectTools = features?.projectTools === true;
   const documentCreation = features?.documentCreation === true;
   useEffect(() => { if (directory === null) void authoringActions.listDocuments(); }, [directory]);
-  const catalog = useAdapterCatalog();
   const { field, browsing } = useReferenceSelection(useShallow(state => ({ field: state.field, browsing: state.browsing })));
   const picking = browsing && field?.catalog != null ? field : null;
   const pickingCatalog = picking?.catalog;
+  const needsScopeNames = useMemo(() => pickingCatalog?.kind === 'ready'
+    && pickingCatalog.items.some(item => item.targets[0].context !== ''), [pickingCatalog]);
+  const scopeCatalog = useAdapterCatalog(executionScopeDomain, needsScopeNames);
+  const scopeNames = useMemo(() => scopeCatalog.kind === 'ready' ? executionScopeNames(scopeCatalog.snapshot.domains) : new Map<string, string>(),
+    [scopeCatalog]);
   const animation = useAnimationLibrary(picking === null);
 
   const { tree: contents } = projectContents(documents);
@@ -83,9 +87,8 @@ export function ProjectPanel() {
   };
   const roots = useMemo(() => {
     if (pickingCatalog == null) return authoring;
-    return pickingCatalog.kind === 'ready' && catalog.kind === 'ready'
-      ? catalogRoots(pickingCatalog, executionScopeNames(catalog.snapshot.domains)) : [];
-  }, [authoring, pickingCatalog, catalog]);
+    return pickingCatalog.kind === 'ready' ? catalogRoots(pickingCatalog, scopeNames) : [];
+  }, [authoring, pickingCatalog, scopeNames]);
   const nodes = useMemo(() => flatten(roots), [roots]);
   const parents = useMemo(() => {
     const map = new Map<string, string>();
@@ -231,8 +234,7 @@ export function ProjectPanel() {
   const selectedNode = selected === null ? undefined : byKey.get(selected);
   const status = selectedNode ? `${selectedNode.location ? `${selectedNode.location}/` : ''}${selectedNode.label}`
     : query !== '' ? `找到 ${found.length} 项` : folder ? folder.key.startsWith('files:') ? folder.key.slice(6) : folder.label : '';
-  const pendingReason = pickingCatalog?.kind === 'unavailable' ? pickingCatalog.reason : directory === null ? '正在读取作者内容'
-    : pickingCatalog?.kind === 'ready' && (catalog.kind === 'loading' || catalog.kind === 'unread') ? '正在读取资源目录' : null;
+  const pendingReason = pickingCatalog?.kind === 'unavailable' ? pickingCatalog.reason : directory === null ? '正在读取作者内容' : null;
 
   return <div ref={root} className={styles.root}>
     <PanelBar>
@@ -247,7 +249,7 @@ export function ProjectPanel() {
       ]}>新建</MenuButton>}
       <MenuButton label="Project 更多操作" variant="ghost" iconOnly entries={[
         { label: '刷新资源目录', onSelect: () => {
-          void adapterCatalogCache.refresh(authoringApi.catalog);
+          void adapterCatalogCache.refresh();
           resourceCache.refreshLibrary();
         } },
         ...(projectTools ? [{ label: files ? '返回 Project' : '查看工作区文件（排查）', onSelect: () => setFiles(!files) }] : []),
@@ -260,7 +262,7 @@ export function ProjectPanel() {
     </div>}
     {browsing && field?.resourceObjects !== undefined && <AssetObjectPicker key={field.id} fieldName={field.name} selection={field.resourceObjects} />}
     {failure && <ErrorLine {...failure} />}
-    {catalog.kind === 'failed' && <ErrorLine {...catalog.failure} />}
+    {scopeCatalog.kind === 'failed' && <ErrorLine {...scopeCatalog.failure} />}
     {features?.animationLibrary && animation.kind === 'unavailable' &&
       <ErrorLine text={`动画素材库 · ${animation.reason}`} entryId={null} />}
     {Object.entries(documents).filter(([, document]) => document.documentError !== null).map(([key, document]) =>

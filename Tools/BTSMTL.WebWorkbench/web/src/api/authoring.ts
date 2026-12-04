@@ -51,6 +51,7 @@ const readAdapterCatalogResponse = object({ revision: text, changed: boolean, do
 export type AdapterCatalogDomain = ReturnType<typeof readAdapterCatalogDomain>;
 export type AdapterCatalogItem = Pick<AdapterCatalogDomain, 'adapter' | 'domain'> & AdapterCatalogDomain['items'][number];
 type AdapterCatalogResponse = { revision: string } & ({ changed: true; domains: AdapterCatalogDomain[] } | { changed: false; domains: null });
+export type AdapterCatalogSnapshot = Pick<Extract<AdapterCatalogResponse, { changed: true }>, 'revision' | 'domains'>;
 export function readAdapterCatalog(value: unknown): AdapterCatalogResponse {
   const response = readAdapterCatalogResponse(value, 'AdapterCatalog');
   if (response.changed && response.domains !== null) return { ...response, changed: true, domains: response.domains };
@@ -747,8 +748,13 @@ const readDocumentCreationDraft = object({ stage: choice('draft'), rootFile: tex
   previewEntry: optional(readQuickEntry) });
 
 export const authoringApi = {
-  catalog: async (revision: string | null, signal?: AbortSignal) =>
-    readAdapterCatalog(await getJson<unknown>(`/api/authoring/catalog${revision === null ? '' : query({ revision })}`, signal)),
+  catalog: async ({ domain, known }: { domain: string | null; known?: AdapterCatalogSnapshot }, signal?: AbortSignal) => {
+    const response = readAdapterCatalog(await getJson<unknown>(
+      `/api/authoring/catalog${query({ domain: domain ?? undefined, revision: known?.revision })}`, signal));
+    if (response.changed) return { revision: response.revision, domains: response.domains };
+    if (known?.revision === response.revision) return known;
+    throw new Error('AdapterCatalog 没有返回本次读取所需的目录正文。');
+  },
   prepareReferenceReplacement: async (input: ReferenceReplacementInput, signal?: AbortSignal) =>
     readReferenceReplacement(await postJson<unknown>('/api/authoring/references/replace', { action: 'prepare', ...input }, signal), 'prepare'),
   commitReferenceReplacement: async (plan: ReferenceReplacementPrepared) =>

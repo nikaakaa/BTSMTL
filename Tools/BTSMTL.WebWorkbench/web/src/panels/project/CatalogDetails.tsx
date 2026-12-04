@@ -1,6 +1,5 @@
 import { useMemo } from 'react';
-import { authoringApi, type AdapterCatalogItem, type ResourceTarget } from '../../api/authoring';
-import { useAdapterCatalog } from '../../state/adapterCatalog';
+import { authoringApi, type AdapterCatalogDomain, type AdapterCatalogItem, type ResourceTarget } from '../../api/authoring';
 import { authoringActions, referenceReplacementConflicts, useAuthoring } from '../../state/authoring';
 import { projectActions } from '../../state/project';
 import { executionScopeNames } from '../../state/projectTree';
@@ -13,9 +12,8 @@ import { AnimationPreview } from './AnimationPreview';
 import styles from './project.module.css';
 
 // 检查器中的目录资源：同一路径（同一角色范围）可同时属于多个类型，逐个列出用途、引用者与引用替换。
-export function CatalogDetails({ items }: { items: AdapterCatalogItem[] }) {
-  const catalog = useAdapterCatalog();
-  const scopes = useMemo(() => catalog.kind === 'ready' ? executionScopeNames(catalog.snapshot.domains) : new Map<string, string>(), [catalog]);
+export function CatalogDetails({ items, domains }: { items: AdapterCatalogItem[]; domains: readonly AdapterCatalogDomain[] }) {
+  const scopes = useMemo(() => executionScopeNames(domains), [domains]);
   const context = items[0].context;
   return <>
     <Fold title="资源" defaultOpen><Facts fields={[
@@ -23,19 +21,16 @@ export function CatalogDetails({ items }: { items: AdapterCatalogItem[] }) {
       { displayName: '可用范围', value: context === '' ? '所有角色' : `只属于 ${scopes.get(context) ?? context}` },
       { displayName: '类型', value: items.map(item => item.domain).join('、') },
     ]} /></Fold>
-    {items.map(item => <CatalogUse key={JSON.stringify([item.domain, item.value, item.context])} item={item} />)}
+    {items.map(item => <CatalogUse key={JSON.stringify([item.domain, item.value, item.context])} item={item} domains={domains} />)}
   </>;
 }
 
-function CatalogUse({ item }: { item: AdapterCatalogItem }) {
-  const catalog = useAdapterCatalog();
+function CatalogUse({ item, domains }: { item: AdapterCatalogItem; domains: readonly AdapterCatalogDomain[] }) {
   const authoring = useAuthoring();
   const animation = useAnimationLibrary(item.domain === animationReferenceKind);
   const clips = animation.kind === 'ready' ? animation.library.clips.filter(clip => clip.value === item.value) : [];
-  const candidates = useMemo(() => catalog.kind === 'ready'
-    ? catalog.snapshot.domains.filter(group => group.domain === item.domain)
-      .flatMap(group => group.items.map(entry => ({ ...entry, adapter: group.adapter, domain: group.domain })))
-    : [], [catalog, item.domain]);
+  const candidates = useMemo(() => domains.filter(group => group.domain === item.domain)
+    .flatMap(group => group.items.map(entry => ({ ...entry, adapter: group.adapter, domain: group.domain }))), [domains, item.domain]);
   const target: ResourceTarget = { kind: 'Resource', domain: item.domain, value: item.value, context: item.context === '' ? null : item.context };
   const openSkill = (documentPath: string) => { void projectActions.openDocument(documentPath).catch(error => consoleActions.error('检查器', error)); };
   return <>

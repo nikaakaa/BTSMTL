@@ -148,7 +148,9 @@ Timeline 作业在 `ready` 后继续持有改时所需的作者快照与编译�
 | `POST /api/preview/inputs/fragments` | `{scene,sceneRevision,actorId,key,operation,startSeconds,endSeconds}` | 正式轨道、片段、图和变量草稿 |
 | `GET /api/project/folder` | `path?`，空值列正式根 | 文件夹、文件与适配提供的文件身份 |
 
-目录与查询另有 `GET /api/authoring/catalog` 及 `POST /api/authoring/types/describe`、`/scopes/read`、`/resources/objects`、`/documents/queries/variables`、`/documents/variables/edit`，请求合同见 `Contracts/SkillAuthoringContracts.cs`。合同查询由 BTSMTL 挂载并交 `IAuthoringContractAdapter`，作用域与对象候选交 `IAuthoringResourceAdapter`。`GET /api/authoring/catalog` 的条目只含 `value/display/context/revision`，条目 `data` 由引用、范围与资源对象等单项查询给出；带上已读 `revision` 且未变化时 `changed:false`、`domains:null`。
+目录与查询另有 `GET /api/authoring/catalog` 及 `POST /api/authoring/types/describe`、`/scopes/read`、`/resources/objects`、`/documents/queries/variables`、`/documents/variables/edit`，请求合同见 `Contracts/SkillAuthoringContracts.cs`。合同查询由 BTSMTL 挂载并交 `IAuthoringContractAdapter`，作用域与对象候选交 `IAuthoringResourceAdapter`。
+
+`GET /api/authoring/catalog` 可用 `adapter` 和 `domain` 选择目录，例如 `?domain=animation-clip`。目录条目只含 `value/display/context/revision`，条目 `data` 由引用、范围与资源对象等单项查询给出。使用同一选择上次返回的 `revision`，目录未变化时返回 `changed:false` 和 `domains:null`。请求未指定适配者和领域时，读取同一来源的全部目录，以供跨领域查看。
 
 `/api/authoring/documents/queries/variables` 返回声明、可新建类型的 `choices`，以及已有声明额外使用的 `existingTypes`。类型元数据按保存的 `m_TypeId` 描述。枚举成员从当前平台解析出的正式 CLR 类型取得，作者文件沿用原类型身份。网页用两者的身份索引绘制黑板，用 `choices.types` 提供新建候选。
 

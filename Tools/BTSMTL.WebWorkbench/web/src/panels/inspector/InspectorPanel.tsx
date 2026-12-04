@@ -1,7 +1,7 @@
-import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { authoringApi, type ReferenceChoice } from '../../api/authoring';
-import { adapterCatalogCache, useAdapterCatalog } from '../../state/adapterCatalog';
+import type { ReferenceChoice } from '../../api/authoring';
+import { useAdapterCatalog } from '../../state/adapterCatalog';
 import { catalogEntryKey, projectCatalogItems } from '../../state/projectTree';
 import { CatalogDetails } from '../project/CatalogDetails';
 import { AnimationPreview } from '../project/AnimationPreview';
@@ -658,8 +658,7 @@ function TrackInspector({ id, call, missing }: { id: string; call: Selection['ca
 
 // 照 Unity 选中动画资产：资源清单记录的素材信息只读显示，资源与产物哈希放调试信息折叠。
 function CatalogInspector({ id }: { id: string }) {
-  const catalog = useAdapterCatalog();
-  useEffect(() => { void adapterCatalogCache.ensure(authoringApi.catalog); }, []);
+  const catalog = useAdapterCatalog(null);
   if (catalog.kind === 'failed') return <div className={styles.missing}>{catalog.failure.text}</div>;
   if (catalog.kind !== 'ready') return <Empty text="正在读取资源目录" />;
   const items = projectCatalogItems(catalog.snapshot.domains).filter(item => catalogEntryKey(item) === id);
@@ -667,7 +666,7 @@ function CatalogInspector({ id }: { id: string }) {
   const file = items[0].value.slice(items[0].value.lastIndexOf('/') + 1);
   return <>
     <Head name={items[0].display} sub={file === items[0].display ? items[0].domain : file} />
-    <CatalogDetails items={items} />
+    <CatalogDetails items={items} domains={catalog.snapshot.domains} />
   </>;
 }
 
