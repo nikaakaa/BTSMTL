@@ -402,7 +402,7 @@ export const playerService = {
 // 打开工作台即接入播放器：沿用正在运行的一台，没有就按最新构建启动一台（本页只自动启动一次）。
 // 同一次播放器和场景选择已有采用确认时沿用，否则只自动载入一次，失败留给手动“载入”。
 let autoStart: 'available' | 'attempted' | 'stopped' = 'available';
-let autoLoadSelection: string | null = null;
+let autoLoadSelection: { liveId: string; path: string; revision: string } | null = null;
 
 function connectDefault(state: ReturnType<typeof getState>) {
   if (state.liveId !== null || autoStart === 'stopped' || sessionStorage.getItem(pendingStartKey)) return;
@@ -436,9 +436,9 @@ function loadDefault(state: ReturnType<typeof getState>) {
       void command('play', liveId => playerApi.command(liveId, { type: 'play', commandId: crypto.randomUUID() }));
     return;
   }
-  const key = JSON.stringify([live.liveId, scene.path, scene.revision]);
-  if (autoLoadSelection === key) return;
-  autoLoadSelection = key;
+  if (autoLoadSelection?.liveId === live.liveId && autoLoadSelection.path === scene.path && autoLoadSelection.revision === scene.revision)
+    return;
+  autoLoadSelection = { liveId: live.liveId, path: scene.path, revision: scene.revision };
   const adoptedContent = live.previewTarget?.content;
   if (adoptedContent?.kind === 'scene' && adoptedContent.revision === scene.revision) return;
   void playerService.loadContent(sceneLoadContent(scene));
