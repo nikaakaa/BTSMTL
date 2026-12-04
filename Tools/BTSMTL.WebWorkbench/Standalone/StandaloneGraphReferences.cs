@@ -25,7 +25,8 @@ static class StandaloneGraphReferences
     public static void ValidateSave(IReadOnlyList<AuthoringDocumentSnapshot> before,
         IReadOnlyList<AuthoringDocumentSnapshot> after, IReadOnlyList<AuthoringDocumentWrite> writes)
     {
-        StandaloneAuthoring.MacroInterfaces.ValidateReferences(before, after, writes);
+        StandaloneAuthoring.MacroInterfaces.ValidateReferences(before, after, writes,
+            (_, graph, shared) => StandaloneAuthoring.PortReader(graph, after, shared));
         HashSet<string> removedShared = ValidateTimelineWritesAndFindRemovedGraphs(before, after, writes);
         var variables = new AuthoringVariableRemovals(before, after, writes);
         if (variables.IsEmpty && removedShared.Count == 0)

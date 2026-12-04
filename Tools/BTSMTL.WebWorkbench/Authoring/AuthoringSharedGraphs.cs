@@ -1,5 +1,6 @@
 using BTSMTL.Authoring.Graph;
 using BTSMTL.Authoring.Workspace;
+using BTSMTL.Compilation;
 using Newtonsoft.Json.Linq;
 
 namespace BTSMTL.WebWorkbench;
@@ -49,13 +50,15 @@ public sealed class AuthoringSharedGraphs(IEnumerable<AuthoringDocumentSnapshot>
     public static JObject DescribeInputValues() =>
         AuthoringFieldDescription.Metadata(s_PortDefaults, [InputValuesMember], typeof(JObject));
 
-    public void DescribeReference(JObject field, BtsmtlGraphDocument graph, JObject node, AuthoringMacroInterfaces interfaces)
+    public void DescribeReference(JObject field, BtsmtlGraphDocument graph, JObject node, AuthoringMacroInterfaces interfaces,
+        Func<BtsmtlGraphDocumentNode, IReadOnlyList<GraphNodePort>> readPorts)
     {
         string? current = (string?)node[BtsmtlGraphDocumentNode.CalleeMember];
         JObject inputs = (JObject)node[InputValuesMember]!;
         string nodeId = (string)node["UID"]!;
         var connections = Connections(graph.Nodes.Select(source => (source.Id, (IEnumerable<JObject>)source.OutConnections)),
             new HashSet<string>(StringComparer.Ordinal) { nodeId }).ToArray();
+        var peers = PeerPorts(graph, readPorts);
         var currentPorts = CallPorts(current)?.ToDictionary(port => port.Id, StringComparer.Ordinal) ?? [];
         var domains = graph.Domains.ToHashSet(StringComparer.Ordinal);
         var callers = Owner(graph.AuthoringId) is not null ? TransitiveCallers(graph.AuthoringId) : null;
@@ -68,7 +71,7 @@ public sealed class AuthoringSharedGraphs(IEnumerable<AuthoringDocumentSnapshot>
                 if (conflict is null)
                 {
                     var ports = CallPorts(document.Identity)!.ToDictionary(port => port.Id, StringComparer.Ordinal);
-                    conflict = ConnectionConflict(connections, ports, connection => currentPorts.GetValueOrDefault(connection.PortId));
+                    conflict = ConnectionConflict(connections, ports, peers);
                     if (conflict is null)
                         associated.Add(new JObject
                         {
@@ -118,13 +121,49 @@ public sealed class AuthoringSharedGraphs(IEnumerable<AuthoringDocumentSnapshot>
     }
 
     internal static string? ConnectionConflict(IEnumerable<CallConnection> connections,
-        IReadOnlyDictionary<string, GraphNodePort> ports, Func<CallConnection, GraphNodePort?> previousPort)
+        IReadOnlyDictionary<string, GraphNodePort> ports, Func<CallConnection, GraphNodePort?> peerPort)
     {
         foreach (CallConnection connection in connections)
-            if (!ports.TryGetValue(connection.PortId, out var port) || port.IsInput != connection.IsInput ||
-                previousPort(connection) is { } previous && !AuthoringMacroInterfaces.SamePort(previous, port))
-                return $"更换后连线「{connection.Id}」使用的端口「{connection.PortId}」不兼容。请先断开这条连线。";
+        {
+            if (ports.TryGetValue(connection.PortId, out var port) && port.IsInput == connection.IsInput)
+            {
+                GraphNodePort? peer = connection.PeerNodeId == connection.NodeId
+                    ? ports.GetValueOrDefault(connection.PeerPortId) : peerPort(connection);
+                if (peer is not null && CanConnect(port, peer))
+                    continue;
+            }
+            return $"连线「{connection.Id}」的端口「{connection.PortId}」与节点「{connection.PeerNodeId}」的端口「{connection.PeerPortId}」不兼容。请按当前接口重新接线。";
+        }
         return null;
+    }
+
+    internal static Func<CallConnection, GraphNodePort?> PeerPorts(BtsmtlGraphDocument graph,
+        Func<BtsmtlGraphDocumentNode, IReadOnlyList<GraphNodePort>> readPorts)
+    {
+        Dictionary<string, BtsmtlGraphDocumentNode>? nodes = null;
+        var portsByNode = new Dictionary<string, Dictionary<(bool Input, string Id), GraphNodePort>>(StringComparer.Ordinal);
+        return connection =>
+        {
+            if (!portsByNode.TryGetValue(connection.PeerNodeId, out var ports))
+            {
+                nodes ??= graph.Nodes.ToDictionary(node => node.Id, StringComparer.Ordinal);
+                ports = readPorts(nodes[connection.PeerNodeId]).ToDictionary(port => (port.IsInput, port.Id));
+                portsByNode.Add(connection.PeerNodeId, ports);
+            }
+            return ports.GetValueOrDefault((!connection.IsInput, connection.PeerPortId));
+        };
+    }
+
+    static bool CanConnect(GraphNodePort port, GraphNodePort peer)
+    {
+        if (port.IsInput == peer.IsInput || port.IsFlow != peer.IsFlow)
+            return false;
+        if (port.IsFlow)
+            return true;
+        GraphNodePort output = port.IsInput ? peer : port;
+        GraphNodePort input = port.IsInput ? port : peer;
+        return CompileValueTypes.FromId(output.ValueTypeId).WithObjectKind(output.ObjectKind)
+            .IsAssignableTo(CompileValueTypes.FromId(input.ValueTypeId).WithObjectKind(input.ObjectKind));
     }
 
     internal static string? ReferenceConflict(string graphId, string? graphName, IReadOnlySet<string> domains,

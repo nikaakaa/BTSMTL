@@ -7,6 +7,9 @@ using Newtonsoft.Json.Linq;
 
 namespace BTSMTL.WebWorkbench;
 
+public delegate Func<BtsmtlGraphDocumentNode, IReadOnlyList<GraphNodePort>> AuthoringPortReader(
+    AuthoringDocumentSnapshot owner, BtsmtlGraphDocument graph, AuthoringSharedGraphs shared);
+
 public sealed class AuthoringMacroInterfaces(string[] valueTypes, Func<AuthoringDocumentSnapshot, IEnumerable<string>> graphFiles,
     Func<GraphNodePort, JToken> portDefault)
 {
@@ -72,7 +75,7 @@ public sealed class AuthoringMacroInterfaces(string[] valueTypes, Func<Authoring
     }
 
     public void ValidateReferences(IReadOnlyList<AuthoringDocumentSnapshot> before,
-        IReadOnlyList<AuthoringDocumentSnapshot> after, IReadOnlyList<AuthoringDocumentWrite> writes)
+        IReadOnlyList<AuthoringDocumentSnapshot> after, IReadOnlyList<AuthoringDocumentWrite> writes, AuthoringPortReader readPorts)
     {
         var directories = writes.Where(write => !write.IsDeletion).Select(write => write.DirectoryPath)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -81,7 +84,6 @@ public sealed class AuthoringMacroInterfaces(string[] valueTypes, Func<Authoring
         var saved = before.Where(document => directories.Contains(document.DirectoryPath))
             .ToDictionary(document => document.DirectoryPath, StringComparer.OrdinalIgnoreCase);
         AuthoringSharedGraphs? shared = null;
-        AuthoringSharedGraphs? previousShared = null;
         foreach (AuthoringDocumentSnapshot owner in after.Where(document => directories.Contains(document.DirectoryPath)))
         {
             AuthoringDocumentSnapshot? prior = saved.GetValueOrDefault(owner.DirectoryPath);
@@ -91,45 +93,57 @@ public sealed class AuthoringMacroInterfaces(string[] valueTypes, Func<Authoring
                 if (oldText == owner.Files[file])
                     continue;
                 JObject graph = owner.Read(file);
+                var calls = CallNodes(graph).Where(node => (string?)node[BtsmtlGraphDocumentNode.CalleeMember] is { Length: > 0 }).ToArray();
+                if (calls.Length == 0)
+                    continue;
                 string graphId = (string)graph["AuthoringId"]!;
                 JObject? oldGraph = oldText is null ? null : prior!.Read(file);
                 if ((string?)oldGraph?["AuthoringId"] != graphId)
                     oldGraph = null;
                 Dictionary<string, string?> previousTargets = oldGraph is null ? [] : CallNodes(oldGraph).ToDictionary(node => (string)node["UID"]!,
                     node => (string?)node[BtsmtlGraphDocumentNode.CalleeMember], StringComparer.Ordinal);
-                var rebindings = CallNodes(graph).Where(node => (string?)node[BtsmtlGraphDocumentNode.CalleeMember] is { Length: > 0 } id &&
-                    id != previousTargets.GetValueOrDefault((string)node["UID"]!)).ToArray();
-                if (rebindings.Length == 0)
-                    continue;
-
-                shared ??= new AuthoringSharedGraphs(after);
-                var domains = graph["Domains"]!.Values<string>().Select(domain => domain!).ToHashSet(StringComparer.Ordinal);
-                var callers = shared.Owner(graphId) is not null ? shared.TransitiveCallers(graphId) : null;
-                var changedNodes = rebindings.Select(node => (string)node["UID"]!).ToHashSet(StringComparer.Ordinal);
-                var connections = AuthoringSharedGraphs.Connections(Outgoing(graph), changedNodes)
+                var callIds = calls.Select(node => (string)node["UID"]!).ToHashSet(StringComparer.Ordinal);
+                var connections = AuthoringSharedGraphs.Connections(Outgoing(graph), callIds)
                     .ToLookup(connection => connection.NodeId, StringComparer.Ordinal);
                 HashSet<AuthoringSharedGraphs.CallConnection> previousConnections = oldGraph is null || connections.Count == 0 ? []
-                    : AuthoringSharedGraphs.Connections(Outgoing(oldGraph), changedNodes).ToHashSet();
-                foreach (JObject call in rebindings)
+                    : AuthoringSharedGraphs.Connections(Outgoing(oldGraph), callIds).ToHashSet();
+                IReadOnlySet<string>? domains = null;
+                IReadOnlySet<string>? callers = null;
+                Func<AuthoringSharedGraphs.CallConnection, GraphNodePort?>? peers = null;
+                foreach (JObject call in calls)
                 {
                     string node = (string)call["UID"]!;
                     string id = (string)call[BtsmtlGraphDocumentNode.CalleeMember]!;
+                    bool rebound = previousTargets.GetValueOrDefault(node) != id;
+                    var wires = connections[node].Where(connection => rebound || !previousConnections.Contains(connection)).ToArray();
+                    if (!rebound && wires.Length == 0)
+                        continue;
+                    shared ??= new AuthoringSharedGraphs(after);
                     string location = $"「{owner.DocumentPath}/{file}」的节点「{node}」";
                     AuthoringDocumentSnapshot target = shared.Owner(id)
                         ?? throw new ArgumentException($"{location} 引用的共享子图「{id}」已不存在或不再共享。请重新选择目标。");
-                    if (AuthoringSharedGraphs.ReferenceConflict(graphId, (string?)graph["name"], domains, callers, target) is { } conflict)
-                        throw new ArgumentException($"{location}：{conflict}");
+                    if (rebound)
+                    {
+                        domains ??= graph["Domains"]!.Values<string>().Select(domain => domain!).ToHashSet(StringComparer.Ordinal);
+                        if (shared.Owner(graphId) is not null)
+                            callers ??= shared.TransitiveCallers(graphId);
+                        if (AuthoringSharedGraphs.ReferenceConflict(graphId, (string?)graph["name"], domains, callers, target) is { } conflict)
+                            throw new ArgumentException($"{location}：{conflict}");
+                    }
 
                     var ports = shared.CallPorts(id)!.ToDictionary(port => port.Id, StringComparer.Ordinal);
-                    var oldPorts = previousConnections.Count > 0 && previousTargets.GetValueOrDefault(node) is { } oldId
-                        ? (previousShared ??= new AuthoringSharedGraphs(before)).CallPorts(oldId)?.ToDictionary(port => port.Id, StringComparer.Ordinal)
-                        : null;
-                    var wireConflict = AuthoringSharedGraphs.ConnectionConflict(connections[node], ports,
-                        connection => oldPorts is not null && previousConnections.Contains(connection)
-                            ? oldPorts.GetValueOrDefault(connection.PortId) : null);
-                    if (wireConflict is not null)
-                        throw new ArgumentException($"{location}：{wireConflict}");
-                    RequireDefaults(location, (JObject)call[AuthoringSharedGraphs.InputValuesMember]!, ports.Values);
+                    if (wires.Length > 0)
+                    {
+                        if (peers is null)
+                        {
+                            BtsmtlGraphDocument document = BtsmtlGraphDocumentJson.Read(graph);
+                            peers = AuthoringSharedGraphs.PeerPorts(document, readPorts(owner, document, shared));
+                        }
+                        if (AuthoringSharedGraphs.ConnectionConflict(wires, ports, peers) is { } wireConflict)
+                            throw new ArgumentException($"{location}：{wireConflict}");
+                    }
+                    if (rebound)
+                        RequireDefaults(location, (JObject)call[AuthoringSharedGraphs.InputValuesMember]!, ports.Values);
                 }
             }
         }

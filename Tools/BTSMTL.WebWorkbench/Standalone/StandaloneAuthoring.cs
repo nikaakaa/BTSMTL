@@ -337,7 +337,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         var (graph, node, captured) = await ReadNode(path, input);
         string type = (string)node["type"]!;
         IEnumerable<JObject> fields = type == StandaloneMacroAuthoring.CallType
-            ? StandaloneMacroAuthoring.Fields(graph, node, new(captured))
+            ? StandaloneMacroAuthoring.Fields(graph, node, captured)
             : StandaloneVariableNodeType.All.TryGetValue(type, out var variable)
                 ? variable.Fields(node, ReadVariables(captured, graph.VariableOwnerId)) : [];
         return new(AuthoringQueryPage.Slice(fields, input.Offset, input.Limit));
@@ -445,6 +445,13 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         if (role is CompileNodeRole.MacroInput or CompileNodeRole.MacroOutput)
             return BtsmtlGraphDocumentViews.MacroPorts(role, graph);
         return GraphNodePortShapes.Of(FlowDefinition(type, source), variables: variables);
+    }
+
+    internal static Func<BtsmtlGraphDocumentNode, IReadOnlyList<GraphNodePort>> PortReader(BtsmtlGraphDocument graph,
+        IReadOnlyList<AuthoringDocumentSnapshot> captured, AuthoringSharedGraphs shared)
+    {
+        var variables = VariableKinds(captured);
+        return node => NodePorts(node.TypeName, node.Json(), variables, graph, shared);
     }
 
     internal static object FlowDefinition(string type, JObject source)
