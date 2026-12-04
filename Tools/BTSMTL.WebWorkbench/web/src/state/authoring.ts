@@ -90,8 +90,7 @@ export interface AuthoringDocument {
   undo: Snapshot[];
   redo: Snapshot[];
   loading: boolean;
-  // 外部修改了文档文件而本地有未保存修改。
-  externalChange: boolean;
+  externalChange: 'modified' | 'deleted' | null;
   // 网页新增（含粘贴）节点的端口：来自类型描述或复制源，保存并重跑前用于显示与连线。
   addedPorts: Record<string, AddedPort[]>;
   saving: boolean;
@@ -139,7 +138,7 @@ export const newDocument = (): Omit<AuthoringDocument, 'kind'> => ({
   programId: null, inputActorId: null,
   inputRevision: { kind: 'catalog' }, saveRunId: null, revision: null, sourceRevision: null, documentRevision: null,
   files: {}, sourceFiles: {}, edited: {}, removed: [], macroInterfaceDraft: null, version: 0, undo: [], redo: [],
-  loading: false, externalChange: false, addedPorts: {},
+  loading: false, externalChange: null, addedPorts: {},
   saving: false, lastSave: null,
   documentGraphs: null, documentRelations: [], dependencyReads: [], documentError: null, tickRate: null, execution: { previewScope: null, runtimeScope: null },
 });
@@ -531,6 +530,13 @@ function publishDocument() {
   reconcileSelection();
 }
 
+function publishClosedDocument() {
+  loadController?.abort();
+  useWorkbench.setState({ graphRequest: null, timelineRequest: null });
+  selectionActions.select(null);
+  publishDocument();
+}
+
 useWorkbench.subscribe((state, previous) => {
   if (state.liveId !== previous.liveId) previewEffects?.abort();
   if (state.generation !== previous.generation) publishDocument();
@@ -683,7 +689,8 @@ function reloadEditedDocument(target: AuthoringTarget) {
 function scheduleDocumentReload(target: AuthoringTarget | null) {
   if (target === null) return;
   cancelDocumentReload();
-  if (documentDeleted(authoringDocument(useAuthoring.getState(), target))) {
+  const document = authoringDocument(useAuthoring.getState(), target);
+  if (documentDeleted(document) || document.externalChange === 'deleted') {
     publishDocument();
     return;
   }
@@ -783,6 +790,7 @@ export const authoringActions = {
     set({ target, author: true, resourceTarget: null, documents: opened ? state.documents
       : { ...state.documents, [key]: { ...newDocument(), kind: target.kind, loading: true } } });
     publishDocument();
+    if (opened?.externalChange === 'deleted' && opened.documentGraphs !== null) return 'opened';
     if (!opened || opened.documentGraphs === null) setDocument({ loading: true }, target);
     try {
       if (!opened || opened.revision !== null || !isDocumentDirty(opened)) {
@@ -920,21 +928,14 @@ export const authoringActions = {
   revert() {
     const state = get();
     const close = state.target !== null && state.revision === null && isDocumentDirty(state);
-    if (close) {
-      loadController?.abort();
-      cancelDocumentReload();
-    }
     const documents = Object.fromEntries(Object.entries(state.documents).filter(([, document]) =>
       document.revision !== null || !isDocumentDirty(document)).map(([key, document]) => [key, {
-      ...document, edited: {}, removed: [], macroInterfaceDraft: null, version: document.version + 1, externalChange: false,
+      ...document, edited: {}, removed: [], macroInterfaceDraft: null, version: document.version + 1,
       addedPorts: {}, undo: [], redo: [], variables: null,
     }]));
     set({ documents, ...(close ? { target: null } : {}) });
-    if (close) {
-      useWorkbench.setState({ graphRequest: null, timelineRequest: null });
-      selectionActions.select(null);
-      publishDocument();
-    } else reconcileSelection();
+    if (close) publishClosedDocument();
+    else reconcileSelection();
   },
 
   undo() { void step('undo', 'redo'); },
@@ -989,13 +990,9 @@ export const authoringActions = {
     beginDocumentSave(target, { inputRevision: { kind: 'catalog' }, saveRunId: null });
     const rejectSave = (lastSave: SaveOutcome, conflicts: readonly WorkspaceDocumentRevisionConflict[] = []) => {
       const latest = useAuthoring.getState().documents;
-      const updated = { ...latest, [target.documentPath]: { ...latest[target.documentPath], saving: false, lastSave } };
-      for (const { documentPath, expectedRevision } of conflicts) {
-        const owner = updated[documentPath];
-        if (owner !== undefined && (owner.revision ?? '') === expectedRevision)
-          updated[documentPath] = { ...owner, externalChange: true };
-      }
-      set({ documents: updated });
+      set({ documents: { ...latest, [target.documentPath]: { ...latest[target.documentPath], saving: false, lastSave } } });
+      if (conflicts.length !== 0) authoringActions.acceptExternalChanges(
+        conflicts.map(({ documentPath, actualRevision }) => ({ documentPath, revision: actualRevision, document: undefined })), documents);
     };
     const accept = (receipts: WorkspaceDocumentSnapshot[], content: Pick<AuthoringSnapshot, 'files'> | null, lastSave: SaveOutcome) => {
       const received = new Map(receipts.map(document => [document.documentPath, document]));
@@ -1018,7 +1015,7 @@ export const authoringActions = {
         if (before === undefined) {
           const receipt = received.get(path);
           if (receipt !== undefined && current.revision !== receipt.revision)
-            nextDocuments[path] = { ...current, externalChange: true };
+            nextDocuments[path] = { ...current, externalChange: 'modified' };
           continue;
         }
         const change = saved.get(path);
@@ -1041,7 +1038,7 @@ export const authoringActions = {
           ...current, kind: receipt.kind, rootFile: receipt.rootFile, identity: receipt.identity, authoringType: receipt.authoringType ?? null, revision: receipt.revision,
           sourceIdentity: receipt.sourceIdentity, contentDomain: receipt.contentDomain, roles: receipt.roles, name: receipt.name,
           draftPreviewEntry: undefined, sourceRevision: null, documentRevision: null, files, sourceFiles: receipt.files, variables: null,
-          ...rebaseSavedEdits(current.files, submitted, files, current, current.rootFile), externalChange: false,
+          ...rebaseSavedEdits(current.files, submitted, files, current, current.rootFile), externalChange: null,
           macroInterfaceDraft: path === macroInterface?.documentPath && current.macroInterfaceDraft === before.macroInterfaceDraft
             ? null : current.macroInterfaceDraft,
           undo, redo, version: current.version + 1, lastSave: null, saveRunId: null,
@@ -1059,12 +1056,8 @@ export const authoringActions = {
       const directory = state.directory?.filter(document => !deleted.includes(document.documentPath))
         .map(document => received.get(document.documentPath) ?? document) ?? null;
       set({ documents: nextDocuments, directory, ...(closed ? { target: null } : {}) });
-      if (closed) {
-        loadController?.abort();
-        useWorkbench.setState({ graphRequest: null, timelineRequest: null });
-        selectionActions.select(null);
-      }
-      if (closed || (state.target !== null && received.has(state.target.documentPath))) publishDocument();
+      if (closed) publishClosedDocument();
+      else if (state.target !== null && received.has(state.target.documentPath)) publishDocument();
       if (deleted.length !== 0 || receipts.some(document => documents[document.documentPath]?.revision === null))
         void authoringActions.listDocuments();
       if (!isActiveTarget(target) || !currentScene) controller.abort();
@@ -1188,6 +1181,7 @@ export const authoringActions = {
     if (Object.values(documents).some(document => document.saving)) return;
     const dependencyRevisions = authoringDependencyRevisions(state);
     const adopted = new Set<string>();
+    const deleted = new Set<string>();
     let next = documents;
     let reloadActive = false;
     let dependencyChanged = false;
@@ -1196,23 +1190,28 @@ export const authoringActions = {
       dependencyChanged ||= dependencyRevision !== undefined && dependencyRevision !== revision;
       const current = documents[documentPath];
       if (current === undefined || watched[documentPath]?.revision !== current.revision) continue;
-      let updated: AuthoringDocument;
+      let updated: AuthoringDocument | null = null;
       if (revision === (current.revision ?? '')) {
-        if (!current.externalChange) continue;
-        updated = { ...current, externalChange: false };
-      } else if (snapshot === undefined || isDocumentDirty(current)) {
-        if (current.externalChange) continue;
-        updated = { ...current, externalChange: true };
+        if (current.externalChange === null) continue;
+        updated = { ...current, externalChange: null };
+      } else if (isDocumentDirty(current) || (snapshot === undefined && revision !== '')) {
+        const externalChange = revision === '' ? 'deleted' : 'modified';
+        if (current.externalChange === externalChange) continue;
+        updated = { ...current, externalChange };
+      } else if (snapshot === undefined) {
+        adopted.add(documentPath);
+        deleted.add(documentPath);
       } else {
         updated = { ...current, identity: snapshot.identity, authoringType: snapshot.authoringType ?? null, revision,
           sourceIdentity: snapshot.sourceIdentity, contentDomain: snapshot.contentDomain, roles: snapshot.roles, name: snapshot.name,
-          version: current.version + 1, externalChange: false, sourceFiles: snapshot.files, sourceRevision: null, variables: null,
+          version: current.version + 1, externalChange: null, sourceFiles: snapshot.files, sourceRevision: null, variables: null,
           files: usesGraphModels(snapshot) ? savedTimelineFiles(current.files, snapshot.files) : snapshot.files };
         adopted.add(documentPath);
         reloadActive ||= target?.documentPath === documentPath;
       }
       if (next === documents) next = { ...documents };
-      next[documentPath] = updated;
+      if (updated === null) delete next[documentPath];
+      else next[documentPath] = updated;
     }
     if (adopted.size !== 0) {
       const affectsAdopted = (entry: Snapshot) => adopted.has(entry.owner.documentPath) ||
@@ -1222,9 +1221,12 @@ export const authoringActions = {
           next[path] = { ...document, undo: [], redo: [] };
       }
     }
-    if (next !== documents) set({ documents: next });
+    const closed = target !== null && deleted.has(target.documentPath);
+    const directory = deleted.size === 0 ? state.directory : state.directory?.filter(item => !deleted.has(item.documentPath)) ?? null;
+    if (next !== documents) set({ documents: next, directory, ...(closed ? { target: null } : {}) });
     if (dependencyChanged && adopted.size === 0) scheduleDocumentReload(target);
-    if (reloadActive) publishDocument();
+    if (closed) publishClosedDocument();
+    else if (reloadActive) publishDocument();
   },
 
   // ── Timeline ──
@@ -1560,7 +1562,7 @@ async function refreshReferenceReplacement(result: ReferenceReplacementCompleted
     const document = documents[key];
     if (document === undefined) return;
     if (snapshot.status === 'rejected') {
-      documents[key] = { ...document, externalChange: true };
+      documents[key] = { ...document, externalChange: 'modified' };
       failures.push({ text: `作者引用已替换，${target.documentPath} 文档重新读取失败`, entryId: consoleActions.error('Project', snapshot.reason) });
       return;
     }
@@ -1570,7 +1572,7 @@ async function refreshReferenceReplacement(result: ReferenceReplacementCompleted
     for (const path of changedBaselines)
       conflicts.push({ owner: target.documentPath, path, reason: '该未保存文件的磁盘内容也已变化' });
     if (blocked.has(target.documentPath) || changedBaselines.length !== 0) {
-      documents[key] = { ...document, externalChange: true };
+      documents[key] = { ...document, externalChange: 'modified' };
       return;
     }
     if (isActiveTarget(target)) {
@@ -1585,7 +1587,7 @@ async function refreshReferenceReplacement(result: ReferenceReplacementCompleted
       sourceIdentity: snapshot.value.sourceIdentity, contentDomain: snapshot.value.contentDomain, roles: snapshot.value.roles, name: snapshot.value.name,
       sourceFiles: snapshot.value.files,
       files: usesGraphModels(snapshot.value) ? document.files : savedFiles,
-      sourceRevision: null, externalChange: false,
+      sourceRevision: null, externalChange: null,
       undo: history(document.undo), redo: history(document.redo), version: document.version + 1,
     };
   });

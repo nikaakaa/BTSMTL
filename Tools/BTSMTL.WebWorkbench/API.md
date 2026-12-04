@@ -201,7 +201,7 @@ Timeline 作业在 `ready` 后继续持有改时所需的作者快照与编译�
 | 写盘后输入方案读取拒绝 | HTTP 422，`saved:true,stage:"source-rejected",compilationState:"not-required",content,documents`，附 `diagnostic` 或 `error` |
 | 写盘后编译失败 | HTTP 422，`saved:true,compilationState:"failed",content,documents`。`stage` 为 `compilation-failed`、`compilation-rejected`、`node-compilation` 或 `compilation-diagnostics`，分别携带进程输出、拒绝原因、节点身份或编译诊断报告 |
 | 编译成功后运行不可用 | HTTP 422，`saved:true,stage:"runtime-unavailable",compilationState:"succeeded",runtimeState:"unavailable",content,documents,compilation,error` |
-| 修订冲突 | HTTP 409，`code:"authoring-conflict"`。修订冲突含 `saved:false` 与 `documentConflicts:[{documentPath,expectedRevision,actualRevision}]`。路径相对于工作区，磁盘文档缺失时实际修订为空字符串。网页重读列出的文档，保留草稿，作者可以再次保存 |
+| 修订冲突 | HTTP 409，`code:"authoring-conflict"`。修订冲突含 `saved:false` 与 `documentConflicts:[{documentPath,expectedRevision,actualRevision}]`。路径相对于工作区，磁盘文档缺失时实际修订为空字符串。网页采用已确认的删除，关闭无草稿的文档，并从后续保存的读修订中移除。仍有草稿的文档保留在工作台中 |
 
 `documents[].files` 返回本次写入的文档原文，包括宿主因接口修改而更新的调用方。当前文档写入后，`content.files` 提供网页投影。当前文档仅以读修订参与编译时，`content` 为 `null`。网页在 `saved:true` 时接收已保存修订，同时按回执阶段显示具体失败原因。
 

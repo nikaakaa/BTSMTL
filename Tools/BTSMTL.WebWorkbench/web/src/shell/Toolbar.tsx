@@ -118,22 +118,25 @@ function DocumentAuthoringStatus() {
   const state = useAuthoring(useShallow(current => {
     const document = authoringDocument(current);
     let dirty = 0, removed = 0;
-    let variablesWriting = false, saving = false;
+    let variablesWriting = false, saving = false, deletedElsewhere = false;
     let rejectedInterface = null;
-    const conflicts: [documentPath: string, hasDraft: boolean][] = [];
+    const conflicts: [documentPath: string, change: NonNullable<typeof document.externalChange>, hasDraft: boolean][] = [];
     for (const [path, owner] of Object.entries(current.documents)) {
       const changedFiles = authoringChangedFileCount(owner);
       dirty += changedFiles;
       removed += owner.removed.length;
       variablesWriting ||= owner.variablesWriting;
       saving ||= owner.saving;
-      if (owner.externalChange) conflicts.push([path, changedFiles > 0]);
+      if (owner.externalChange !== null) {
+        conflicts.push([path, owner.externalChange, changedFiles > 0]);
+        deletedElsewhere ||= owner.externalChange === 'deleted';
+      }
       if (owner.macroInterfaceDraft !== null && owner.lastSave?.ok === false) rejectedInterface ??= owner.lastSave;
     }
     return { open: current.author && current.target !== null, documentPath: current.target?.documentPath, revision: document.revision,
       ready: document.documentGraphs !== null && !document.loading,
       deleting: documentDeleted(document),
-      dirty, removed, variablesWriting, saving,
+      dirty, removed, variablesWriting, saving, deletedElsewhere,
       externalConflicts: conflicts.length === 0 ? null : JSON.stringify(conflicts),
       lastSave: rejectedInterface ?? document.lastSave, saveRunId: rejectedInterface === null ? document.saveRunId : null,
       undoDepth: document.undo.length, redoDepth: document.redo.length };
@@ -197,8 +200,9 @@ function DocumentAuthoringStatus() {
       <Button variant="ghost" aria-label="重做" className={styles.iconButton} disabled={!state.redoDepth} tip="重做（Ctrl+Y／Ctrl+Shift+Z）"
         onClick={() => authoringActions.redo()}><RedoIcon /></Button>
       {state.externalConflicts !== null && (
-        <Tip content="磁盘来源在别处被修改；保存会拒绝旧修订，还原会丢弃网页修改">
-          <span className={styles.warn} tabIndex={0}>外部已修改</span>
+        <Tip content={state.deletedElsewhere ? '文档已在外部删除。可以打开文档查看保留的草稿，放弃草稿后关闭文档。'
+          : '磁盘来源在别处被修改。保存会拒绝旧修订，还原会丢弃网页修改。'}>
+          <span className={styles.warn} tabIndex={0}>{state.deletedElsewhere ? '外部已删除' : '外部已修改'}</span>
         </Tip>
       )}
       {dirty > 0 && (
