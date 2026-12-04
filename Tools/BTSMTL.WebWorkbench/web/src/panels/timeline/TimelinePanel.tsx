@@ -9,7 +9,7 @@ import {
 } from 'react';
 import { create } from 'zustand';
 import { useShallow } from 'zustand/react/shallow';
-import type { AuthoringElements } from '../../api/authoring';
+import type { AuthoringElements, ClipTemplate } from '../../api/authoring';
 import type { Frame, FrozenInputTimeline, InputWrite } from '../../api/types';
 import type { PreviewQuickPlan, RouteLanes } from '../../api/previewQuickRecords';
 import { samePreviewLoad } from '../../api/playerRecords';
@@ -1502,17 +1502,14 @@ function pasteAfterSelection(elements: AuthoringElements) {
 
 // 作者模式右键轨道（照 Timeline Editor 轨道与片段菜单）：在点击处添加片段、标记或粘贴，
 // 复制与删除所选，轨道改名、静音、排序与删除。时间按帧步长取整。
-function useTrackMenu(row: TrackRow, at: { current: number }, rename: () => void, elements: AuthoringElements | null, author: boolean): MenuEntry[] {
+function useTrackMenu(row: TrackRow, at: { current: number }, rename: () => void, elements: AuthoringElements | null, author: boolean,
+  templates: readonly ClipTemplate[]): MenuEntry[] {
   const owner = useAuthoring(state => state.target?.documentPath);
-  const version = useAuthoring(state => authoringDocument(state).version);
   // 右键片段时先选中它，菜单随选中重新给出复制与切分。
   useWorkbench(state => state.selection);
   const snap = useContext(SnapContext);
   const step = snap ?? 1 / 65536;
   const documentId = row.timeline.documentId;
-  const templates = useMemo(() => elements ? clipTemplatesFor(elements, documentId, row.track.id) : [],
-    // version：轨道与片段的配对随编辑变化。
-    [elements, documentId, row.track.id, version]);
   const pasteIssue = useClipPasteIssue(templates);
   if (row.segment.owner !== undefined && row.segment.owner !== owner)
     return [{ label: '打开所属 Timeline 编辑', onSelect: () => void projectActions.openContent({ kind: 'track', owner: row.segment.owner!,
@@ -1584,8 +1581,12 @@ const TrackLine = memo(function TrackLine({ elements, row, nest, toggleCurves }:
   const [naming, setNaming] = useState(false);
   const owned = useAuthoring(state => row.segment.owner === undefined || row.segment.owner === state.target?.documentPath);
   const author = useAuthoring(state => state.author && state.target !== null) && owned;
-  const trackMenu = useTrackMenu(row, at, () => setNaming(true), elements, author);
   const documentId = row.timeline.documentId;
+  const version = useAuthoring(state => authoringDocument(state).version);
+  const templates = useMemo(() => author && elements ? clipTemplatesFor(elements, documentId, row.track.id) : [],
+    [author, elements, documentId, row.track.id, version]);
+  const trackMenu = useTrackMenu(row, at, () => setNaming(true), elements, author, templates);
+  const animationTemplate = templates.find(item => item.sourceAsset?.choiceKind === animationReferenceKind);
   const step = useContext(SnapContext) ?? 1 / 60;
   // 运行秒数换成本 Timeline 的本地秒数，按吸附步长取整。
   const snapLocal = (seconds: number) => Math.max(0, snapTo(seconds - row.segment.origin, step));
@@ -1595,7 +1596,7 @@ const TrackLine = memo(function TrackLine({ elements, row, nest, toggleCurves }:
     : Math.max(0, snapTo(at.current - row.segment.origin, step)), [row.segment.origin, step]);
   const events = useQuickEventEntries(documentId, eventSeconds);
   const menu = author && events.length !== 0 ? [...trackMenu, ...events] : trackMenu;
-  const animationCatalog = useTimelineResourceCatalog(documentId, animationReferenceKind);
+  const animationCatalog = useTimelineResourceCatalog(documentId, animationReferenceKind, animationTemplate !== undefined);
   const visible = row.clips.filter(clip => clip.end >= range.start && clip.start <= range.end);
   const markers = row.markers.filter(marker => marker.seconds >= range.start && marker.seconds <= range.end);
   // 照 Clip.UpdateMix 只给可混合的片段算混合：轨道合同为 Blend 的动画与位移曲线轨。
@@ -1603,7 +1604,7 @@ const TrackLine = memo(function TrackLine({ elements, row, nest, toggleCurves }:
   const mixes = useMemo(() => new Map(row.clips.map(clip => [clip.key, blend ? clipMix(clip, row.clips) : noMix])), [row.clips, blend]);
   // 能放带曲线通道片段的轨道可展开曲线（预览输入轨没有）。
   const hasCurves = owned && elements !== null && trackHasCurves(elements, documentId, row.track.id);
-  const animationLibrary = useAnimationLibrary(author && row.trackKind === 'anim');
+  const animationLibrary = useAnimationLibrary(animationTemplate !== undefined && row.trackKind === 'anim');
   const reportDrop = useDropReport();
   const curves = hasCurves && row.curves ? row.curves : 0;
   const segment = row.segment;
@@ -1626,12 +1627,11 @@ const TrackLine = memo(function TrackLine({ elements, row, nest, toggleCurves }:
     }} onDrop={event => {
       if (!author || row.trackKind !== 'anim') return;
       event.preventDefault();
+      if (!elements) { reportDrop('没有添加动画片段：片段作者合同尚未取得'); return; }
+      const template = animationTemplate;
+      if (!template?.sourceAsset) { reportDrop('没有添加动画片段：当前轨道没有提供正式动画源片段合同'); return; }
       const result = readAnimationDrop(event.dataTransfer, animationLibrary, animationCatalog);
       if (result.kind === 'rejected') { reportDrop(`没有添加动画片段：${result.reason}`); return; }
-      if (!elements) { reportDrop('没有添加动画片段：片段作者合同尚未取得'); return; }
-      const template = clipTemplatesFor(elements, documentId, row.track.id)
-        .find(item => item.sourceAsset?.choiceKind === animationReferenceKind);
-      if (!template?.sourceAsset) { reportDrop('没有添加动画片段：当前轨道没有提供正式动画源片段合同'); return; }
       reportDrop(null);
       const value = cloneJson(template.value);
       setIn(value, template.sourceAsset.serializedMemberPath, result.clip.value);

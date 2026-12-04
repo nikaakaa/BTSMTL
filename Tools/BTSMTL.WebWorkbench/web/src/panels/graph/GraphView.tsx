@@ -20,8 +20,7 @@ import { edgeGraphSlots, graphAuthoring, stateGraphSlots, graphGroups, slotLabel
 import { nodeId as storedId, nodeType as storedType, nodesOf as storedNodes } from '../../state/graphDocument';
 import { cloneJson, setIn, type JsonObject, type JsonValue } from '../../state/skillJson';
 import { acceptsReferenceDrag, readReferenceDrag, resolveReferenceDrag, type ReferenceDrag } from '../../state/referenceSelection';
-import { useAdapterCatalog } from '../../state/adapterCatalog';
-import { resourceChoicesForScope, useEffectiveScope, useResourceScope } from '../../state/resourceScope';
+import { readResourceChoicesForScope, useEffectiveScope } from '../../state/resourceScope';
 import { usePanelId } from '../../shell/panel';
 import { useFrameReport } from '../../shell/readiness';
 import {
@@ -376,14 +375,9 @@ interface NodeCreationChoice {
   reference: NodeReference | null;
 }
 
-function referenceConfiguration(template: ReferenceNodeTemplate, reference: ReferenceNodeDrop['reference']): JsonObject {
-  const configuration = cloneJson(template.configuration);
-  setIn(configuration, template.serializedMemberPath, reference.value);
-  return configuration;
-}
-
 function useNodeCreator(graphId: string) {
   const skill = useAuthoring(state => state.target)!;
+  const scope = useEffectiveScope().value;
   const pending = useRef(new Set<AbortController>());
   useEffect(() => {
     const abort = () => { for (const controller of pending.current) controller.abort(); };
@@ -396,10 +390,24 @@ function useNodeCreator(graphId: string) {
     const controller = new AbortController();
     pending.current.add(controller);
     try {
-      const description = input === null
+      let configuration: JsonObject | null = null;
+      if (input !== null) {
+        const { template, reference } = input;
+        let value = reference.value;
+        if (reference.resource !== null) {
+          const { domain, context } = reference.resource;
+          const choices = await readResourceChoicesForScope(scope, domain, scope !== null || context !== '');
+          controller.signal.throwIfAborted();
+          const selected = resolveReferenceDrag(reference, choices);
+          if (selected.kind === 'rejected') throw new Error(selected.reason);
+          value = selected.choice.value;
+        }
+        configuration = cloneJson(template.configuration);
+        setIn(configuration, template.serializedMemberPath, value);
+      }
+      const description = configuration === null
         ? await authoringApi.describeType(skill, type, graphId, authoringActions.editingView(), controller.signal)
-        : await authoringApi.describeConfiguration(skill, type, referenceConfiguration(input.template, input.reference), graphId,
-          authoringActions.editingView(), controller.signal);
+        : await authoringApi.describeConfiguration(skill, type, configuration, graphId, authoringActions.editingView(), controller.signal);
       controller.signal.throwIfAborted();
       if (!description.availability.available) throw new Error(description.availability.reason ?? `${type} 不可创建`);
       if (!describedPortsAvailable(description.ports)) throw new Error(description.ports.availability.reason);
@@ -592,9 +600,6 @@ type CanvasPicker = { x: number; y: number; flow: XYPosition } &
   ({ kind: 'node'; referenceDrop?: ReferenceNodeDrop } | { kind: 'entry'; nodeType: string; contract: number });
 
 function GraphCanvas({ graph, call, route, hierarchy, enter, trail, params, setParams, editable, groups, elements }: GraphCanvasProps) {
-  const scopeValue = useEffectiveScope().value;
-  const resourceScope = useResourceScope(scopeValue);
-  const resourceCatalog = useAdapterCatalog();
   const plan = useQuickPlan();
   const seconds = useWorkbench(state => state.quickPreview.seconds);
   const planned = useMemo(() => new Set(plan?.segments.flatMap(segment => segment.stateSource !== null &&
@@ -891,12 +896,6 @@ function GraphCanvas({ graph, call, route, hierarchy, enter, trail, params, setP
     event.preventDefault();
     const reference = readReferenceDrag(event.dataTransfer);
     if (reference.kind === 'rejected') { consoleActions.error('作者', new Error(reference.reason)); return; }
-    if (reference.resource !== null) {
-      const scopeRequired = scopeValue !== null || reference.resource.context !== '';
-      const choices = resourceChoicesForScope(resourceCatalog, resourceScope, reference.resource.domain, scopeRequired);
-      const result = resolveReferenceDrag(reference, choices);
-      if (result.kind === 'rejected') { consoleActions.error('作者', new Error(result.reason)); return; }
-    }
     const offered = templates.filter(template => template.referenceKind === reference.referenceKind);
     if (offered.length === 0) { consoleActions.error('作者', new Error('拖放标记与引用类型不一致，未创建节点')); return; }
     const bounds = event.currentTarget.getBoundingClientRect();

@@ -43,10 +43,11 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
     public async Task<PreviewQuickReply<PreviewQuickDescription>> DescribeQuick(PreviewQuickTarget target,
         CancellationToken cancellation)
     {
+        IPreviewQuickEnvironment? actor = null;
         try
         {
             cancellation.ThrowIfCancellationRequested();
-            IPreviewQuickEnvironment actor = await adapter.Open(target, cancellation);
+            actor = await adapter.Open(target, cancellation);
             if (target.Root == null)
                 return QuickReply(true, false, null, null, Describe(actor, await actor.Documents(), null, null));
             var capture = await actor.Capture(target.Root, includeDirectory: true, mark: null, cancellation);
@@ -55,7 +56,8 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
-            return QuickReply<PreviewQuickDescription>(false, false, "preview_request_invalid", Explain(error), null);
+            PreviewQuickDescription? environment = actor is null ? null : Describe(actor, [], null, null);
+            return QuickReply(false, false, "preview_request_invalid", Explain(error), environment);
         }
     }
 

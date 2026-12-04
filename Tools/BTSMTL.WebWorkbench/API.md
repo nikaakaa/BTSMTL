@@ -79,7 +79,7 @@
 
 | 方法与路径 | 输入与输出 |
 | --- | --- |
-| `POST /api/preview/quick/describe` | `PreviewQuickTarget{scenePath,root?,scenePublication?}`；返回正式 `actorId`；无 root 时列出文档及入口，带 root 时返回本次捕获的来源、机器、输入方案、声明、`root.defaultInput` 和 `root.conditions` 运行条件候选。 |
+| `POST /api/preview/quick/describe` | `PreviewQuickTarget{scenePath,root?,scenePublication?}`。无 `root` 时列出文档及入口。带 `root` 时返回来源、机器、输入方案、声明、`root.defaultInput` 和运行条件候选。入口读取或编译失败时仍返回 HTTP `409`。已经打开执行环境时，`data` 保留本次读取的 `actorId` 和 `actorScope`，`root` 与 `source` 为空，以便检查器继续列出该角色的引用候选。 |
 | `POST /api/preview/quick/plans` | `PreviewQuickRequest{mode:"quick",target,sourceRevision?,input,outputDirectory,rangeEndSeconds?,timeoutSeconds?,initialSeconds?}`；创建同一公共作业，推导并准备快档 Player。 |
 | `GET /api/preview/quick/plans/{jobId}` | 读取作业、来源修订、计划、实际采用档位和播放器；可带 `stage` 等待阶段变化，最长 10 秒。 |
 | `POST /api/preview/quick/plans/{jobId}/seek` | `{requestId,sourceRevision,inputRevision,seconds}`；返回同一作业的新采样和实际画面槽序号。 |

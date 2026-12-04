@@ -1,7 +1,6 @@
 import { createContext, useContext, useMemo } from 'react';
 import type { AdapterCatalogItem, ReferenceChoice } from '../../api/authoring';
 import type { ResourceReferenceMetadata } from '../../api/resourceRegistration';
-import { useAdapterCatalog } from '../../state/adapterCatalog';
 import { useAuthoring } from '../../state/authoring';
 import { projectActions } from '../../state/project';
 import { consoleActions } from '../../state/store';
@@ -50,8 +49,7 @@ function AdapterFieldPicker({ id, label, metadata, value, configuration, onChoos
   ResourceFieldPickerProps & { metadata: Extract<ResourceReferenceMetadata, { source: 'AdapterResource' }> }) {
   const inherited = useContext(ResourceScopeContext);
   const scopeValue = useEffectiveScope(inherited ?? null).value;
-  const scope = useResourceScope(scopeValue);
-  const catalog = useAdapterCatalog();
+  const { catalog, scope } = useResourceScope(scopeValue);
   const context = scope.kind === 'ready' ? scope.scope.context : '';
   const metadataReason = metadata.availability.available ? null : metadata.availability.reason;
   const makeChoice = (item: Pick<AdapterCatalogItem, 'value' | 'display' | 'adapter' | 'context'>, conflict: string | null) =>
