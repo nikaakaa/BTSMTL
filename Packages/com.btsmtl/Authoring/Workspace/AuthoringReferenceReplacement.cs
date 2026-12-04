@@ -123,20 +123,29 @@ namespace BTSMTL.Authoring.Workspace
                 !catalog.Entries.Any(item => item.Domain == request.Domain && item.Value == request.NewValue &&
                     (request.Context == null || item.Context == request.Context || item.Context == "")))
                 throw new InvalidDataException($"领域 '{request.Domain}' 的新引用 '{request.NewValue}' 不在适配者目录中。");
-            var owners = documents.SelectMany(document => document.Identities.Select(identity => (identity, document.Owner)))
-                .GroupBy(item => item.identity, StringComparer.Ordinal).ToDictionary(group => group.Key,
-                    group => group.Select(item => item.Owner).Distinct(StringComparer.Ordinal).ToArray(), StringComparer.Ordinal);
-            bool expanded;
-            do
-            {
-                expanded = false;
-                foreach (AuthoringReferenceDocument document in documents)
-                    if (document.Dependencies.Any(identity => owners.TryGetValue(identity, out string[] dependencies) && dependencies.Any(affected.Contains)))
-                        expanded |= affected.Add(document.Owner);
-            } while (expanded);
+            IncludeDependentOwners(documents, affected);
             return new AuthoringReferenceReplacementPlan(request, changes,
                 inputs.Select(input => new AuthoringReadRevision(input.Key, AuthoringCommits.Revision(input.Value))).ToArray(),
                 files.ToArray(), affected.OrderBy(value => value, StringComparer.Ordinal).ToArray());
+        }
+
+        static void IncludeDependentOwners(IReadOnlyList<AuthoringReferenceDocument> documents, HashSet<string> affected)
+        {
+            if (affected.Count == 0) return;
+            var filesByOwner = documents.ToLookup(document => document.Owner, StringComparer.Ordinal);
+            var ownersByDependency = documents.SelectMany(document => document.Dependencies.Select(identity => (identity, document.Owner)))
+                .ToLookup(dependency => dependency.identity, dependency => dependency.Owner, StringComparer.Ordinal);
+            var visitedIdentities = new HashSet<string>(StringComparer.Ordinal);
+            var pending = new Queue<string>(affected);
+            while (pending.Count != 0)
+            {
+                foreach (string identity in filesByOwner[pending.Dequeue()].SelectMany(file => file.Identities))
+                {
+                    if (!visitedIdentities.Add(identity)) continue;
+                    foreach (string owner in ownersByDependency[identity])
+                        if (affected.Add(owner)) pending.Enqueue(owner);
+                }
+            }
         }
     }
 }
