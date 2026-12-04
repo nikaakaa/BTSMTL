@@ -29,6 +29,7 @@ export function AuthoringExit() {
     const bridge = shellBridge;
     if (bridge === null) {
       const beforeUnload = (event: BeforeUnloadEvent) => {
+        finishAuthoringInputs();
         const state = useAuthoring.getState();
         if (!saving(state) && unsaved(state).length === 0 && variableRequests.size === 0) return;
         event.preventDefault();
