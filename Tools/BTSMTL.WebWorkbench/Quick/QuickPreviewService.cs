@@ -360,7 +360,7 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
             var (route, graphExecution) = compiled.Preview(capture.Identity.Authoring.Entry, input, deadline.Token);
             job.TimeRangeRaw = (route.RootStart.RawValue, route.End.RawValue);
             var instances = new QuickPreviewInstances(actor);
-            await instances.Prepare(capture, route, input.RangeEnd, deadline.Token);
+            await instances.Prepare(capture, route, input.RangeEnd(route), deadline.Token);
             PreviewQuickPlan plan = QuickPreviewPlanProjection.Describe(capture, actor, compiled, input, route, instances)
                 with { GraphExecution = graphExecution };
             Mark(graphExecution is null ? "算路线" : "生成预览与图端口值");

@@ -7,9 +7,14 @@ using Newtonsoft.Json.Linq;
 
 namespace BTSMTL.WebWorkbench;
 
-sealed record QuickPreviewInputSchedule(PreviewQuickScheme Scheme, string Revision, double RangeEnd,
+sealed record QuickPreviewInputSchedule(PreviewQuickScheme Scheme, string Revision, double? LimitSeconds,
     PreviewQuickInputPoint[] Points, PreviewQuickConditionPoint[] Conditions, TimelineStaticReadIntervals Intervals,
-    JObject Body, string InputSource);
+    JObject Body, string InputSource)
+{
+    public OrchestrationTime? TimeLimit => LimitSeconds is { } seconds ? OrchestrationTime.FromSeconds((float)seconds) : null;
+
+    public double RangeEnd(TimelineStaticRoute route) => LimitSeconds ?? route.End.RawValue / (double)OrchestrationTime.Scale;
+}
 
 sealed class QuickPreviewInputs
 {
@@ -73,8 +78,10 @@ sealed class QuickPreviewInputs
             throw new ArgumentException("预览范围终点需要有限的非负秒数。");
 
         JToken? scheme = selected.Plan?.Value["Schemes"]![selected.Index];
-        double range = rangeEnd is > 0 ? rangeEnd.Value : (double?)scheme?["RangeEnd"] ?? DefaultRangeEnd;
-        if (!float.IsFinite((float)range) || range <= 0)
+        double? limit = rangeEnd is > 0 ? rangeEnd : (double?)scheme?["RangeEnd"];
+        if (limit is null && (m_Actor.ScenePath is not null || compiled.Standalone is not { Loop: false }))
+            limit = DefaultRangeEnd;
+        if (limit is { } seconds && (!float.IsFinite((float)seconds) || seconds <= 0))
             throw new ArgumentException("预览范围终点需要大于零的有限秒数。");
         PreviewQuickInputPoint[] points;
         PreviewQuickConditionPoint[] conditions;
@@ -103,10 +110,11 @@ sealed class QuickPreviewInputs
         TimelineStaticInputPoint[] values = points.Select(point => Parse(point, descriptors)).ToArray();
         var conditionValues = conditions.Select(point => new TimelineStaticConditionPoint(point.Key, (float)point.Time,
             point.Satisfied, point.RestoreDefault));
+        double intervalEnd = limit ?? compiled.Standalone!.Duration.RawValue / (double)OrchestrationTime.Scale;
         var intervals = new TimelineStaticReadIntervals(values, conditionValues,
-            id => m_Actor.InputKinds.TryGetValue(id, out OrchestrationValueKind kind) ? kind : null, m_Actor.Requests, range);
+            id => m_Actor.InputKinds.TryGetValue(id, out OrchestrationValueKind kind) ? kind : null, m_Actor.Requests, intervalEnd);
         JObject body = AuthoringJsonText.Parse(JsonSerializer.Serialize(new { points, conditions }, s_Json));
-        body["rangeEnd"] = range;
+        body["rangeEnd"] = limit;
         body["start"] = (bool?)scheme?["HasStart"] == true ? new JObject
         {
             ["position"] = scheme!["StartPosition"]!.DeepClone(), ["yaw"] = scheme["StartYaw"]!.DeepClone()
@@ -116,7 +124,7 @@ sealed class QuickPreviewInputs
             ["position"] = scheme!["TargetPosition"]!.DeepClone(), ["euler"] = scheme["TargetEuler"]!.DeepClone()
         } : null;
         string revision = Hash(selected.Scheme.Revision, AuthoringJsonText.Text(body));
-        return new(selected.Scheme, revision, range, points, conditions, intervals, body,
+        return new(selected.Scheme, revision, limit, points, conditions, intervals, body,
             request.Points != null ? "trial" : "scheme:" + selected.Scheme.Name);
     }
 

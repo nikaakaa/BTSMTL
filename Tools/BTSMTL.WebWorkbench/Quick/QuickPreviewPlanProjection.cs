@@ -11,7 +11,8 @@ static class QuickPreviewPlanProjection
     {
         var (conditions, suggestions) = route.Conditions(input.Intervals);
         var dependencies = new QuickPreviewConditionDependencies(route, input.Conditions);
-        IReadOnlyList<QuickPreviewInstances.Placed> placed = instances.Place(capture, compiled, route, input.RangeEnd, Location);
+        double rangeEnd = input.RangeEnd(route);
+        IReadOnlyList<QuickPreviewInstances.Placed> placed = instances.Place(capture, compiled, route, rangeEnd, Location);
         // 子实例的段按生成时刻平移到全局时间，超出预览范围的部分截掉。
         PreviewQuickSegment[] segments = placed.Where(item => item.Route != null).SelectMany(item =>
             item.Route!.OrderedSpans().Select(entry =>
@@ -19,7 +20,7 @@ static class QuickPreviewPlanProjection
                 TimelineStaticRouteSpan span = entry.Span;
                 IPreviewQuickCapture owner = item.Capture;
                 TimelineContentUnit timeline = item.Compiled!.Content.Timelines.Single(unit => unit.Identity == span.TimelineIdentity);
-                double start = item.Offset + Seconds(span.Start), end = Math.Min(input.RangeEnd, item.Offset + Seconds(span.End));
+                double start = item.Offset + Seconds(span.Start), end = Math.Min(rangeEnd, item.Offset + Seconds(span.End));
                 double localEnd = Seconds(span.LocalStart) + end - start;
                 return (Root: item.Instance.Id == 0, Start: start, Segment: new PreviewQuickSegment(item.Instance.Id, timeline.Name,
                     timeline.AuthoringId, owner.TimelineOwner(timeline.AuthoringId),
@@ -30,7 +31,7 @@ static class QuickPreviewPlanProjection
                 {
                     ConditionDependencies = item.Instance.Id == 0 ? dependencies.Segment(span) : []
                 });
-            }).Where(value => value.Root || value.Start < input.RangeEnd).Select(value => value.Segment)).ToArray();
+            }).Where(value => value.Root || value.Start < rangeEnd).Select(value => value.Segment)).ToArray();
         string root = placed[0].Instance.Root;
         return new(root, compiled.IsGraphEntrypoint ? "graphExecution" : "staticInference",
             new("seconds", 0, compiled.IsGraphEntrypoint ? "Graph" : actor.ScenePath is null ? "Timeline" : "Player", actor.TickRate),

@@ -49,24 +49,24 @@ sealed record QuickPreviewCompilation(IPreviewQuickCompiledContent Content,
         string[] missing = input.Conditions.Where(point => !Publication.RuntimeConditions.ContainsKey(point.Key))
             .Select(point => $"{point.Element ?? "试用条件"}：条件 '{point.Key}' 不属于本次入口编译的运行数据读取。").ToArray();
         if (missing.Length != 0) throw new InvalidDataException(string.Join("\n", missing));
-        var end = OrchestrationTime.FromSeconds((float)input.RangeEnd);
+        OrchestrationTime? limit = input.TimeLimit;
         var execution = Content as IQuickPreviewGraphExecution;
         if (IsGraphEntrypoint)
         {
-            var observation = execution!.Observe(entry, null, end, cancellation);
+            var observation = execution!.Observe(entry, null, limit!.Value, cancellation);
             return (TimelineStaticRoute.WithoutPlayback(observation.End), observation.Result);
         }
-        var route = Query == null ? TimelineStaticRoute.BuildStandalone(Standalone!, end)
-            : TimelineStaticRoute.Build(Query, Machine, end, input.Intervals);
+        var route = Query == null ? BuildTimelineRoute(Standalone!, limit)
+            : TimelineStaticRoute.Build(Query, Machine, limit!.Value, input.Intervals);
         return (route, execution?.Observe(entry, Standalone, route.End, cancellation).Result);
     }
 
     public TimelineStaticRoute Route(QuickPreviewInputSchedule input, string? graphId,
         Func<string, TimelineContentUnit?> resolveRetime)
     {
-        var end = OrchestrationTime.FromSeconds((float)input.RangeEnd);
+        OrchestrationTime? limit = input.TimeLimit;
         if (Query == null)
-            return TimelineStaticRoute.BuildStandalone(resolveRetime(Standalone!.Identity) ?? Standalone, end);
+            return BuildTimelineRoute(resolveRetime(Standalone!.Identity) ?? Standalone, limit);
         var inputs = new Dictionary<string, OrchestrationStaticQueryInput>(StringComparer.Ordinal);
         OrchestrationStaticQueryInput Input(string id)
         {
@@ -79,6 +79,9 @@ sealed record QuickPreviewCompilation(IPreviewQuickCompiledContent Content,
             inputs.Add(id, value);
             return value;
         }
-        return TimelineStaticRoute.Build(OrchestrationStaticQuery.Build(Input(graphId!)), Machine, end, input.Intervals);
+        return TimelineStaticRoute.Build(OrchestrationStaticQuery.Build(Input(graphId!)), Machine, limit!.Value, input.Intervals);
     }
+
+    static TimelineStaticRoute BuildTimelineRoute(TimelineContentUnit timeline, OrchestrationTime? limit) =>
+        TimelineStaticRoute.BuildStandalone(timeline, limit ?? timeline.Duration);
 }
