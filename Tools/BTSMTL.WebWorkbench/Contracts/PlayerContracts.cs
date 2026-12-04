@@ -16,7 +16,7 @@ public enum PlayerPreviewMode { Off, Quick, Real }
 public sealed class PlayerPreviewModeConverter() : JsonStringEnumConverter<PlayerPreviewMode>(JsonNamingPolicy.CamelCase, false);
 
 public sealed record PlayerPreviewRequest([property: JsonRequired] Guid RequestId,
-    [property: JsonRequired] string PlayerBuildId, [property: JsonRequired] JsonElement ProjectParameters,
+    [property: JsonRequired] string PlayerBuildId, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement ProjectParameters,
     [property: JsonRequired] string OutputDirectory, int Width = PlayerPreviewRequest.DefaultWidth,
     int Height = PlayerPreviewRequest.DefaultHeight, int Quality = 75,
     PlayerObservationChannel[]? Channels = null, PlayerPreviewMode? Mode = null)

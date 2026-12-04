@@ -55,6 +55,8 @@ public sealed partial class PlayerPreviewJobs
 
     public Task<PlayerPreviewJobReceipt> Start(PlayerPreviewRequest input, PlayerLiveSessions live, int port)
     {
+        if (input.ProjectParameters.ValueKind == JsonValueKind.Undefined)
+            throw new ArgumentException("新建 Player 作业需要 projectParameters。请先读取 creation-options。");
         if (input.Mode != PlayerPreviewMode.Real)
             throw new ArgumentException("Player作业必须明确mode=real；off只编辑内容，quick使用原生Timeline快速路线接口，不能创建Player执行作业。");
         if (input.Channels == null)

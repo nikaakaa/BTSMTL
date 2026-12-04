@@ -291,6 +291,8 @@ HTTP Live 与 WS `status.live` 共用同一完整读取器，均解码 `player.s
 
 宿主在发出录制载入命令前核对 Player 实际声明的观察协议、执行方式和本次请求的通道。请求 `images` 时，Player 需声明 `image/jpeg`。只采集逻辑等数据的作业可以使用无图像编码的 Player。出现能力差异时，作业进入 `unavailable`，回执给出具体缺项。
 
+`projectParameters` 在新建作业时必填。回看读取封存作业回执及其原档案。早期回执缺少该字段时，查询仍按回执指向的归档读取，响应沿用字段缺失的状态。
+
 工作台优先复用空闲 Player。达到适配器的 `PoolLimit` 之前，服务把已测得的 Player 峰值工作集字节数交给 `CanStartAdditionalPlayer`，由项目宿主决定是否允许并行增加一个进程。
 
 作业先原子写入包含请求及受理进程的回执，再进入队列。同一 `requestId` 以原参数提交时读取原回执，参数变化时返回 409。按 `statusPath` 查询 `queued` 和 `running`。完成后的回执保留 `completed`、`failed`、`cancelled`、`rejected` 或 `unavailable`。重开工作台时，若原进程已退出且回执仍在排队或运行，查询显示 `interrupted`。如果旧回执的进程信息缺失或当前 Host 无法核对，显示 `unconfirmed`，保留既有回执与载入结果。两种情况下都可以用新作业身份重录。可回看的帧来自已经封存的档案。
