@@ -265,6 +265,8 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
     // 取消后一段时间没有新作业（离开快预览）才关掉进程。
     async Task ReleaseIdleQuickPlayer(QuickJob job)
     {
+        if (m_Live is null)
+            return;
         await Task.Delay(QuickPlayerIdle);
         await m_QuickStart.WaitAsync();
         try
@@ -439,17 +441,18 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
     // 已发送的载入等到原命令完成。只有无法确认采用结果时才释放播放器。
     async Task Cancel(QuickJob job)
     {
-        if (job.Status is { Stage: "cancelled" or "failed" } or { Stage: "ready", Player: null })
+        PreviewQuickStatus status = job.Status;
+        if (status.Stage is "cancelled" or "failed" ||
+            (status is { Stage: "ready", Player: null } && job.Retiming is null))
             return;
-        job.Update(status => status with { CancellationRequested = true });
+        job.Update(value => value with { CancellationRequested = true });
         job.CancelSource.Cancel();
         await job.Work;
         await job.SeekGate.WaitAsync();
         try
         {
             string[] cleanup = job.Loading && job == m_ActiveQuick ? await ReleaseQuickPlayer() : [];
-            job.Update(status => status with { Stage = cleanup.Length == 0 ? "cancelled" : "failed",
-                Completed = true, Frame = null, CleanupErrors = cleanup, Error = cleanup.FirstOrDefault() });
+            job.Stop(cleanup.Length == 0 ? "cancelled" : "failed", cleanup.FirstOrDefault(), cleanup);
         }
         finally { job.SeekGate.Release(); }
     }
@@ -458,8 +461,7 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
     {
         bool cancelled = job.CancelSource.IsCancellationRequested;
         string[] cleanup = !cancelled && job.Player.HasValue ? await ReleaseQuickPlayer() : [];
-        job.Update(status => status with { Stage = cancelled ? "cancelled" : "failed",
-            Completed = true, Frame = null, Error = message, CleanupErrors = cleanup });
+        job.Stop(cancelled ? "cancelled" : "failed", message, cleanup);
         if (!cancelled && !job.Player.HasValue)
             _ = ReleaseIdleQuickPlayer(job);
     }
@@ -538,6 +540,13 @@ public sealed class QuickPreviewService(IPreviewQuickAdapter adapter, PlayerServ
                 }
             }
             changed?.TrySetResult();
+        }
+
+        public void Stop(string stage, string? error, string[] cleanupErrors)
+        {
+            Retiming = null;
+            Publication = null;
+            Update(status => status with { Stage = stage, Completed = true, Frame = null, Error = error, CleanupErrors = cleanupErrors });
         }
 
         public Task WhenStageLeaves(string stage)

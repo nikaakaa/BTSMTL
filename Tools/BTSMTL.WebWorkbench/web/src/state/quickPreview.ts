@@ -49,11 +49,10 @@ export interface QuickPreviewState {
 
 export const quickJobCancellable = (job: Job) => {
   if (job.kind === 'starting' || job.kind === 'running') return true;
-  if (job.kind === 'ready') return job.reply.data.player !== null;
-  if (job.kind !== 'settled' && job.kind !== 'failed' && job.kind !== 'cancel-failed') return false;
+  if (job.kind !== 'ready' && job.kind !== 'settled' && job.kind !== 'failed' && job.kind !== 'cancel-failed') return false;
   const status = job.reply?.data;
-  return status != null &&
-    (!status.completed || (status.stage === 'ready' && status.player !== null) || status.cleanupErrors.length > 0);
+  return status != null && (!status.completed || status.cleanupErrors.length > 0 ||
+    (status.stage === 'ready' && (status.player !== null || (status.plan !== null && status.plan.sourceType !== 'graphExecution'))));
 };
 
 const quickStageText: Record<string, string> = { planning: '正在生成', loading: '正在加载画面', ready: '画面就绪' };
