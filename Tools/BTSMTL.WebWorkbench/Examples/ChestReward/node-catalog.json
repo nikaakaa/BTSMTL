@@ -1,0 +1,12 @@
+{
+  "nodes": [
+    {
+      "type": "chest.give-coins",
+      "name": "发金币",
+      "category": "宝箱",
+      "inputs": [{ "id": "in", "name": "执行", "type": "flow" }],
+      "outputs": [],
+      "parameters": [{ "id": "amount", "name": "金币数量", "type": "int", "default": 10 }]
+    }
+  ]
+}

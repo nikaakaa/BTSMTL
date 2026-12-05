@@ -1,0 +1,35 @@
+{
+  "AuthoringId": "chest-reward",
+  "ContentRevision": "1",
+  "name": "宝箱奖励",
+  "m_ContentDomain": "graph",
+  "Domains": [],
+  "EntryDeclarations": [
+    { "m_EntryId": "start", "m_NodeId": "open-chest", "m_Contract": 1 }
+  ],
+  "VariableOwnerId": "chest-reward",
+  "allNodes": [
+    {
+      "UID": "open-chest",
+      "type": "BtsmtlEntryFlowNode",
+      "_name": "打开宝箱",
+      "_inputPortValues": {},
+      "outConnections": [
+        { "UID": "open-to-reward", "sourcePortID": "Output", "targetNode": "give-coins", "targetPortID": "in" }
+      ]
+    },
+    {
+      "UID": "give-coins",
+      "type": "chest.give-coins",
+      "_inputPortValues": {},
+      "outConnections": [],
+      "parameters": { "amount": 10 }
+    }
+  ],
+  "layout": {
+    "allNodes": {
+      "open-chest": { "position": { "x": 0, "y": 0 } },
+      "give-coins": { "position": { "x": 260, "y": 0 } }
+    }
+  }
+}
