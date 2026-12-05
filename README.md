@@ -1,8 +1,8 @@
-# BTSMTL · 网页流程图编辑器
+# BTSMTL 图编辑器
 
-**拖节点、连线、填参数，把项目的流程导出为 JSON。**
+BTSMTL 是个网页工具，用来安排你的游戏或应用「遇到什么情况，接下来做什么」。比如玩家一打开宝箱，游戏就给他金币。
 
-项目提供可以用的动作和条件。策划或内容作者在浏览器里安排它们的顺序和参数。游戏、应用或服务读取导出的图，用自己的代码执行。
+在网页里把「打开宝箱」接到「发金币」，填上 25，再保存成文件。游戏读取这个文件，用自己已有的发奖功能给玩家 25 枚金币。
 
 [快速启动](#快速启动) · [接入项目](#接入项目) · [可运行示例](#可运行示例)
 
@@ -21,9 +21,9 @@ pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1 -Workspace "$example/Authoring"
 
 ## 接入项目
 
-1. **给编辑器节点定义。** 在 `node-catalog.json` 写下项目提供的动作和条件，以及可以填的参数、可以连的端口。 [节点定义示例](Tools/BTSMTL.WebWorkbench/Examples/ChestReward/node-catalog.json)
-2. **给作者一个图目录。** 启动时把 `-NodeCatalog` 指向节点定义，把 `-Workspace` 指向存图的目录。作者用项目的节点画流程，再下载数据。
-3. **在项目里读图。** 读取 `graph.json` 的节点类型、连线和参数，交给项目已有的业务代码。 [读取示例](Tools/BTSMTL.WebWorkbench/Examples/ChestReward/play.html)
+1. **告诉编辑器，项目已经会做哪些事。** 例如「发金币」和「播放声音」，以及哪些数字或选项可以改。把这份清单写进 `node-catalog.json`。 [示例清单](Tools/BTSMTL.WebWorkbench/Examples/ChestReward/node-catalog.json)
+2. **在网页上安排这些事。** 启动时用 `-NodeCatalog` 指定这份清单，用 `-Workspace` 指定存图的文件夹。把步骤接好，填好数字或选项，再下载。
+3. **让项目读取保存的图。** 下载的 ZIP 里有一个文本文件 `graph.json`，记着图里的步骤、连线和你填的内容。项目读取它，在需要的时候调用自己的代码。 [读取示例](Tools/BTSMTL.WebWorkbench/Examples/ChestReward/play.html)
 
 ## 可运行示例
 
