@@ -7,7 +7,8 @@ public static class StandaloneWorkbench
     public static void MapStandaloneWorkbench(this WebApplication app, string workspace)
     {
         string? nodeCatalog = app.Configuration["NodeCatalog"];
-        var authoring = new StandaloneAuthoring(Path.GetFullPath(workspace), nodeCatalog);
+        string workspacePath = Directory.CreateDirectory(workspace).FullName;
+        var authoring = new StandaloneAuthoring(workspacePath, nodeCatalog);
         app.MapAuthoringApi(authoring.Documents, projectTools: false, documentCreation: true, sharedGraphReferrers: true, downloadData: true);
         app.MapGet("/api/authoring/documents/download", (string documentPath, string revision, CancellationToken cancellation) =>
             StandaloneDataDownload.Download(authoring.Documents, documentPath, revision, cancellation));
