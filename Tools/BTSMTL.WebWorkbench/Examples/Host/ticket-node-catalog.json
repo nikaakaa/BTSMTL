@@ -1,0 +1,43 @@
+{
+  "valueTypes": [
+    { "id": "support.ticket", "storageType": "string" },
+    { "id": "support.queue", "storageType": "string" }
+  ],
+  "nodes": [
+    {
+      "type": "support.find-ticket",
+      "name": "取得工单",
+      "category": "售后工单",
+      "inputs": [{ "id": "in", "name": "执行", "type": "flow" }],
+      "outputs": [
+        { "id": "next", "name": "继续", "type": "flow" },
+        { "id": "ticket", "name": "工单", "type": "support.ticket" },
+        { "id": "currentQueue", "name": "当前队列", "type": "support.queue" }
+      ]
+    },
+    {
+      "type": "support.dispatch-ticket",
+      "name": "分派工单",
+      "category": "售后工单",
+      "inputs": [
+        { "id": "in", "name": "执行", "type": "flow" },
+        { "id": "ticket", "name": "工单", "type": "support.ticket" }
+      ],
+      "outputs": [{ "id": "next", "name": "继续", "type": "flow" }],
+      "parameters": [
+        {
+          "id": "queue",
+          "name": "目标队列",
+          "type": "support.queue",
+          "default": "standard-support",
+          "choices": [
+            { "value": "standard-support", "name": "普通售后" },
+            { "value": "technical-support", "name": "工程支持" }
+          ]
+        },
+        { "id": "notify", "name": "通知负责人", "type": "bool", "default": true },
+        { "id": "deadlineMinutes", "name": "处理时限（分钟）", "type": "int", "default": 30 }
+      ]
+    }
+  ]
+}

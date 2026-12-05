@@ -20,6 +20,14 @@
 
 ## 启动
 
+使用可运行包时，安装 ASP.NET Core Runtime 10，解压并在包根目录启动。运行包已包含网页和服务程序集。
+
+```text
+dotnet BTSMTL.WebWorkbench.StandaloneApp.dll --Workspace ./Authoring --NodeCatalog ./Examples/Host/ticket-node-catalog.json --urls http://127.0.0.1:5367
+```
+
+打开 [本机工作台](http://127.0.0.1:5367/)。将 `--Workspace` 和 `--NodeCatalog` 指向自己的项目即可使用同一入口。
+
 在仓库根目录运行以下命令。
 
 ```powershell
@@ -164,6 +172,12 @@ pwsh -File "$workbench/Start.ps1" -Workspace ./example-authoring -NodeCatalog "$
 打开工作台，新建一张图，添加「搭档在场」和「选择夹击」。把 `start` 的执行输出连到「选择夹击」的「执行」，把「搭档在场」的「在场」输出连到「选择夹击」的「搭档在场」输入。填写「搜索距离」和「阵型」，保存，再点「下载数据」。解压即可把 `graph.json` 交给项目读取。若图引用了共享子图，把 ZIP 中原有的目录关系一起交给项目。 [节点定义原文](Examples/Host/node-catalog.json)
 
 每项节点定义用 `type` 持有稳定身份，`name` 和 `category` 用于显示和搜索。`inputs` 和 `outputs` 各声明端口的稳定 `id`、显示 `name` 与 `type`。`flow` 表示执行口，值端口使用既有作者类型，例如 `bool`、`int`、`float`、`string`。值输入可声明 `default`，省略时取对应类型的作者默认值。修改名称会更新界面，已保存的节点类型和连线仍由原 ID 定位。更新目录后重启宿主。带节点目录启动时默认进入编辑。需要试用内置图时，可手动打开「快速预览」。
+
+项目可在同一份目录的 `valueTypes` 声明自有值类型，例如 `support.ticket` 和 `support.queue`，并为每种类型指定 `storageType`。存储类型定义默认值的 JSON 表示。即使两种项目类型都用 `string` 存储，画布也按项目类型身份匹配连线。共享子图的输入和输出可选择这些类型，调用节点沿用子图端口的类型身份。
+
+独立于连线的配置用节点定义的 `parameters` 声明。每项包含稳定的 `id`、`name`、`type` 和 `default`。字符串身份参数可给出 `choices`，每项用 `value` 保存项目里的稳定身份，用 `name` 显示给编辑者。例如工单示例在检查器显示「工程支持」，导出的节点保存 `parameters.queue = "technical-support"`。项目可以从自己的资源目录生成这些候选，并用相同身份解析导出的配置。参数值写在节点的 `parameters`，端口默认值仍写在 `_inputPortValues`。[工单目录示例](Examples/Host/ticket-node-catalog.json)
+
+工单示例可在空图添加「取得工单」和「分派工单」，从前者的「工单」输出拖线到后者的「工单」输入。在「分派工单」检查器选择目标队列，调整处理时限和是否通知，保存并下载。要复用路由规则，可以新建共享子图，将值参数设为 `support.ticket`，再从调用方接入相同类型。项目侧读取节点 `type`、`parameters`、`_inputPortValues` 与 `outConnections` 后自行调度。
 
 ## 接入 .NET 宿主
 

@@ -590,7 +590,7 @@ export function NodeFields({ graphId, nodeId: id, children }: { graphId: string;
           {inputs.map(port => {
             const keys = inputValueKeys(port.port.ID);
             const current = getIn(node, keys) ?? (port.port.serializedValue as JsonValue);
-            return <ValueEditor key={port.port.ID} label={port.port.name} value={current} shape={portShape(port.port.type)}
+            return <ValueEditor key={port.port.ID} label={port.port.name} value={current} shape={portShape(port.port.storageType ?? port.port.type)}
               keys={keys} graphId={graphId} scope={`${graphId}/${id}/${port.port.ID}`} onSet={set} />;
           })}
         </Fold>
@@ -848,7 +848,7 @@ export function TrackFields({ documentId, trackId, children }: { documentId: str
 // 端口值类型名（C# 短名）对应的存储形状。
 function portShape(type: string): StorageShape {
   const clrType = { Single: 'System.Single', Double: 'System.Double', Int32: 'System.Int32', Int64: 'System.Int64',
-    UInt64: 'System.UInt64', Boolean: 'System.Boolean', String: 'System.String',
+    UInt32: 'System.UInt32', UInt64: 'System.UInt64', Boolean: 'System.Boolean', String: 'System.String',
     ObjectHandle: 'BTSMTL.Orchestration.ObjectHandle', 'object-handle': 'BTSMTL.Orchestration.ObjectHandle' }[type] ?? type;
   return { clrType, roles: {}, hasAuthoringFields: false, enumValues: null, elementType: null };
 }

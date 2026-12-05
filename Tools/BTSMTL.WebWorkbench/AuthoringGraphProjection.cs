@@ -8,7 +8,7 @@ public sealed record AuthoringGraphNode(string Id, string? DisplayName, string T
     AuthoringGraphPosition? Position, string SourcePath);
 public sealed record AuthoringGraphPort(string NodeId, string Id, string DisplayName, string Direction, bool IsTrigger,
     string ValueType, string InvocationPath, string? ObjectKind = null, string? ObjectKindName = null,
-    string[]? AcceptedObjectKinds = null);
+    string[]? AcceptedObjectKinds = null, string? StorageType = null);
 public sealed record AuthoringGraphEdge(string Id, string Kind, string InvocationPath, AuthoringGraphEndpoint Source,
     AuthoringGraphEndpoint Target, bool Available, string Reason, string SourcePath);
 public sealed record AuthoringGraphAvailability(string Channel, bool Available, bool Complete, string Reason);

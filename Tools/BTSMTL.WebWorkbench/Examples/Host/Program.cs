@@ -11,6 +11,7 @@ if (args is ["--read-graph", string file])
         id = node.GetProperty("UID").GetString(),
         type = node.GetProperty("type").GetString(),
         inputs = node.GetProperty("_inputPortValues"),
+        parameters = node.TryGetProperty("parameters", out var settings) ? (JsonElement?)settings : null,
         sharedGraph = node.TryGetProperty("m_Subgraph", out var target) ? target.GetString() : null,
         connections = node.GetProperty("outConnections").EnumerateArray().Select(edge => new
         {

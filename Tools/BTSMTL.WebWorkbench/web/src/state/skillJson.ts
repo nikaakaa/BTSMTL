@@ -10,16 +10,21 @@ export type JsonObject = { [key: string]: JsonValue };
 
 export const getIn = (value: JsonValue | undefined, keys: readonly (string | number)[]): JsonValue | undefined =>
   keys.reduce<JsonValue | undefined>((current, key) =>
-    current !== null && typeof current === 'object' && !(current instanceof JsonFloat)
+    current !== null && typeof current === 'object' && !(current instanceof JsonFloat) && Object.hasOwn(current, key)
       ? (current as Record<string | number, JsonValue>)[key] : undefined, value);
+
+function setOwnMember(target: Record<string | number, JsonValue>, key: string | number, value: JsonValue) {
+  if (Object.hasOwn(target, key)) target[key] = value;
+  else Object.defineProperty(target, key, { value, enumerable: true, configurable: true, writable: true });
+}
 
 export function setIn(target: JsonValue, keys: readonly (string | number)[], value: JsonValue) {
   let current = target as Record<string | number, JsonValue>;
   for (const key of keys.slice(0, -1)) {
-    current[key] ??= {};
+    if (!Object.hasOwn(current, key) || current[key] == null) setOwnMember(current, key, {});
     current = current[key] as Record<string | number, JsonValue>;
   }
-  current[keys[keys.length - 1]] = value;
+  setOwnMember(current, keys[keys.length - 1], value);
 }
 
 type SourceReviver = (key: string, value: unknown, context: { source?: string }) => unknown;

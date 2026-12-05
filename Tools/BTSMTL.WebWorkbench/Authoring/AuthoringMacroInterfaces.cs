@@ -11,10 +11,11 @@ public delegate Func<BtsmtlGraphDocumentNode, IReadOnlyList<GraphNodePort>> Auth
     AuthoringDocumentSnapshot owner, BtsmtlGraphDocument graph, AuthoringSharedGraphs shared);
 
 public sealed class AuthoringMacroInterfaces(string[] valueTypes, Func<AuthoringDocumentSnapshot, IEnumerable<string>> graphFiles,
-    Func<GraphNodePort, JToken> portDefault)
+    Func<GraphNodePort, JToken> portDefault, Func<string, CompileValueType>? storageType = null)
 {
     const string InputsMember = "inputDefinitions";
     const string OutputsMember = "outputDefinitions";
+    readonly Func<string, CompileValueType> m_StorageType = storageType ?? CompileValueTypes.FromId;
 
     public static bool IsShared(AuthoringDocumentSnapshot document) =>
         document.Kind == AuthoringDocumentKind.Graph && IsSharedGraph(document.Root);
@@ -75,7 +76,8 @@ public sealed class AuthoringMacroInterfaces(string[] valueTypes, Func<Authoring
     }
 
     public void ValidateReferences(IReadOnlyList<AuthoringDocumentSnapshot> before,
-        IReadOnlyList<AuthoringDocumentSnapshot> after, IReadOnlyList<AuthoringDocumentWrite> writes, AuthoringPortReader readPorts)
+        IReadOnlyList<AuthoringDocumentSnapshot> after, IReadOnlyList<AuthoringDocumentWrite> writes, AuthoringPortReader readPorts,
+        Action<JObject, string>? validateGraph = null)
     {
         var directories = writes.Where(write => !write.IsDeletion).Select(write => write.DirectoryPath)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -93,6 +95,7 @@ public sealed class AuthoringMacroInterfaces(string[] valueTypes, Func<Authoring
                 if (oldText == owner.Files[file])
                     continue;
                 JObject graph = owner.Read(file);
+                validateGraph?.Invoke(graph, $"作者文件「{owner.DocumentPath}/{file}」");
                 var calls = CallNodes(graph)
                     .Select(node => (Node: node, Id: (string)node["UID"]!, Target: (string?)node[BtsmtlGraphDocumentNode.CalleeMember]))
                     .Where(call => call.Target is { Length: > 0 }).ToArray();
@@ -150,7 +153,7 @@ public sealed class AuthoringMacroInterfaces(string[] valueTypes, Func<Authoring
                             BtsmtlGraphDocument document = BtsmtlGraphDocumentJson.Read(graph);
                             peers = AuthoringSharedGraphs.PeerPorts(document, readPorts(owner, document, shared));
                         }
-                        if (AuthoringSharedGraphs.ConnectionConflict(wires, ports, peers) is { } wireConflict)
+                        if (AuthoringSharedGraphs.ConnectionConflict(wires, ports, peers, CanConnect) is { } wireConflict)
                             throw new ArgumentException($"{location}：{wireConflict}");
                     }
                     if (rebound)
@@ -160,7 +163,21 @@ public sealed class AuthoringMacroInterfaces(string[] valueTypes, Func<Authoring
         }
     }
 
-    static void RequireDefaults(string location, JObject values, IEnumerable<GraphNodePort> ports)
+    public bool CanConnect(GraphNodePort port, GraphNodePort peer)
+    {
+        if (port.IsInput == peer.IsInput || port.IsFlow != peer.IsFlow)
+            return false;
+        if (port.IsFlow)
+            return true;
+        GraphNodePort output = port.IsInput ? peer : port;
+        GraphNodePort input = port.IsInput ? port : peer;
+        if (!CompileValueTypes.TryFromId(output.ValueTypeId, out CompileValueType outputType) ||
+            !CompileValueTypes.TryFromId(input.ValueTypeId, out CompileValueType inputType))
+            return output.ValueTypeId == input.ValueTypeId && valueTypes.Contains(input.ValueTypeId, StringComparer.Ordinal);
+        return outputType.WithObjectKind(output.ObjectKind).IsAssignableTo(inputType.WithObjectKind(input.ObjectKind));
+    }
+
+    void RequireDefaults(string location, JObject values, IEnumerable<GraphNodePort> ports)
     {
         int inputCount = 0;
         foreach (GraphNodePort port in ports.Where(port => port.IsInput && !port.IsFlow))
@@ -170,7 +187,7 @@ public sealed class AuthoringMacroInterfaces(string[] valueTypes, Func<Authoring
                 throw new ArgumentException($"{location}缺少「{port.DisplayName}」的默认值。请重新选择共享子图。");
             try
             {
-                BtsmtlGraphVariableDeclarationsJson.RequireDefault(CompileValueTypes.FromId(port.ValueTypeId), value);
+                BtsmtlGraphVariableDeclarationsJson.RequireDefault(m_StorageType(port.ValueTypeId), value);
             }
             catch (Exception exception) when (exception is InvalidDataException or ArgumentException or FormatException or OverflowException)
             {

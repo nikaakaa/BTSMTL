@@ -1,6 +1,5 @@
 using BTSMTL.Authoring.Graph;
 using BTSMTL.Authoring.Workspace;
-using BTSMTL.Compilation;
 using Newtonsoft.Json.Linq;
 
 namespace BTSMTL.WebWorkbench;
@@ -71,7 +70,7 @@ public sealed class AuthoringSharedGraphs(IEnumerable<AuthoringDocumentSnapshot>
                 if (conflict is null)
                 {
                     var ports = CallPorts(document.Identity)!.ToDictionary(port => port.Id, StringComparer.Ordinal);
-                    conflict = ConnectionConflict(connections, ports, peers);
+                    conflict = ConnectionConflict(connections, ports, peers, interfaces.CanConnect);
                     if (conflict is null)
                         associated.Add(new JObject
                         {
@@ -121,7 +120,8 @@ public sealed class AuthoringSharedGraphs(IEnumerable<AuthoringDocumentSnapshot>
     }
 
     internal static string? ConnectionConflict(IEnumerable<CallConnection> connections,
-        IReadOnlyDictionary<string, GraphNodePort> ports, Func<CallConnection, GraphNodePort?> peerPort)
+        IReadOnlyDictionary<string, GraphNodePort> ports, Func<CallConnection, GraphNodePort?> peerPort,
+        Func<GraphNodePort, GraphNodePort, bool> canConnect)
     {
         foreach (CallConnection connection in connections)
         {
@@ -129,7 +129,7 @@ public sealed class AuthoringSharedGraphs(IEnumerable<AuthoringDocumentSnapshot>
             {
                 GraphNodePort? peer = connection.PeerNodeId == connection.NodeId
                     ? ports.GetValueOrDefault(connection.PeerPortId) : peerPort(connection);
-                if (peer is not null && CanConnect(port, peer))
+                if (peer is not null && canConnect(port, peer))
                     continue;
             }
             return $"连线「{connection.Id}」的端口「{connection.PortId}」与节点「{connection.PeerNodeId}」的端口「{connection.PeerPortId}」不兼容。请按当前接口重新接线。";
@@ -152,18 +152,6 @@ public sealed class AuthoringSharedGraphs(IEnumerable<AuthoringDocumentSnapshot>
             }
             return ports.GetValueOrDefault((!connection.IsInput, connection.PeerPortId));
         };
-    }
-
-    static bool CanConnect(GraphNodePort port, GraphNodePort peer)
-    {
-        if (port.IsInput == peer.IsInput || port.IsFlow != peer.IsFlow)
-            return false;
-        if (port.IsFlow)
-            return true;
-        GraphNodePort output = port.IsInput ? peer : port;
-        GraphNodePort input = port.IsInput ? port : peer;
-        return CompileValueTypes.FromId(output.ValueTypeId).WithObjectKind(output.ObjectKind)
-            .IsAssignableTo(CompileValueTypes.FromId(input.ValueTypeId).WithObjectKind(input.ObjectKind));
     }
 
     internal static string? ReferenceConflict(string graphId, string? graphName, IReadOnlySet<string> domains,

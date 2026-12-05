@@ -121,6 +121,7 @@ export const inputAuthoring = {
     if (!describedPortsAvailable(description.ports)) throw new Error(description.ports.availability.reason);
     const ports = description.ports.items.map(entry => ({
       id: entry.port.ID, displayName: entry.port.name, direction: entry.direction, isTrigger: entry.port.type === 'Flow', valueType: entry.port.type,
+      storageType: entry.port.storageType,
       objectKind: entry.port.objectKind, objectKindName: entry.port.objectKindName, acceptedObjectKinds: entry.port.acceptedObjectKinds,
     }));
     const input = ports.find(port => port.isTrigger && port.direction === 'input')!.id;

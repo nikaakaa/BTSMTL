@@ -126,6 +126,7 @@ export interface AddedPort {
   direction: 'input' | 'output';
   isTrigger: boolean;
   valueType: string;
+  storageType?: string | null;
   objectKind?: string | null;
   objectKindName?: string | null;
   acceptedObjectKinds?: string[] | null;

@@ -14,7 +14,7 @@ public static class StandaloneWorkbench
             StandaloneDataDownload.Download(authoring.Documents, documentPath, revision, cancellation));
         app.MapAuthoringReferrersApi(authoring.Referrers);
         app.MapAuthoringCreationApi(authoring.CreationOptions, authoring.Create);
-        app.MapAuthoringMacroInterfaceApi(authoring.Documents, StandaloneAuthoring.MacroInterfaces);
+        app.MapAuthoringMacroInterfaceApi(authoring.Documents, authoring.MacroInterfaces);
         app.MapAuthoringEditorApi(authoring.Document, authoring.Types, authoring.Type, authoring.Fields, authoring.Ports,
             authoring.Configuration, authoring.Elements);
         var preview = new StandalonePreview(authoring.Documents, startsInEditor: nodeCatalog is not null);

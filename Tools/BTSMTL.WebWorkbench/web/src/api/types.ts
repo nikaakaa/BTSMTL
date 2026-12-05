@@ -189,6 +189,7 @@ export interface GraphPort {
   direction: string;
   isTrigger: boolean;
   valueType: string;
+  storageType?: string | null;
   invocationPath: string;
   // 句柄端口的对象种类；输入端口另给出可接受的全部种类，由 Host 按正式兼容关系展开。
   objectKind?: string | null;

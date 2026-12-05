@@ -57,8 +57,6 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
     internal const string TimelineBody = "TimelineBody";
     internal const string TimelineTrigger = "TimelineTrigger";
     const string SharedMacro = "macro";
-    internal static AuthoringMacroInterfaces MacroInterfaces { get; } = new(
-        CompileValueTypes.All.Select(CompileValueTypes.Id).ToArray(), owner => GraphFiles(owner.Kind, owner.Files.Keys), PortDefault);
     static readonly (AuthoringDocumentKind Kind, string Label, Type Type, bool CanCreate)[] s_DocumentTypes =
     [
         (AuthoringDocumentKind.Graph, "图文档", typeof(BtsmtlGraphDocument), true),
@@ -86,11 +84,16 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             .Concat(StandaloneVariableNodeType.All.Select(item => (item.Key, item.Value.DisplayName, "flow", item.Value.Type.FullName, "变量")))
             .Concat(m_ProjectNodes.Nodes.Select(node => (node.Type, node.Name, "project", (string?)null, node.Category)))
             .ToArray();
+        MacroInterfaces = new(m_ProjectNodes.ValueTypeIds.ToArray(), owner => GraphFiles(owner.Kind, owner.Files.Keys),
+            PortDefault, m_ProjectNodes.StorageType);
         Documents = new(workspace, this, (before, after, writes) =>
-            StandaloneGraphReferences.ValidateSave(before, after, writes, (graph, shared) => PortReader(graph, after, shared)));
+            StandaloneGraphReferences.ValidateSave(before, after, writes, MacroInterfaces,
+                (graph, shared) => PortReader(graph, after, shared),
+                (graph, location) => m_ProjectNodes.ValidateGraph(graph, location, MacroInterfaces)));
     }
 
     public AuthoringDocumentService Documents { get; }
+    internal AuthoringMacroInterfaces MacroInterfaces { get; }
 
     public IReadOnlyList<AuthoringDocumentType> DocumentTypes { get; } = s_DocumentTypes.Select(item =>
         new AuthoringDocumentType(item.Kind.Id, item.Label, item.Type, item.Kind.Directory, item.Kind.RootFile)).ToArray();
@@ -342,7 +345,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         return draft;
     }
 
-    static GraphDraft CreateMacro(string name, JObject configuration)
+    GraphDraft CreateMacro(string name, JObject configuration)
     {
         var input = BtsmtlMacroDefaults.DefaultInputPosition;
         var output = BtsmtlMacroDefaults.DefaultOutputPosition;
@@ -383,14 +386,15 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         IEnumerable<JObject> fields = type == StandaloneMacroAuthoring.CallType
             ? MacroFields(graph, node, captured)
             : StandaloneVariableNodeType.All.TryGetValue(type, out var variable)
-                ? variable.Fields(node, ReadVariables(captured, graph.VariableOwnerId)) : [];
+                ? variable.Fields(node, ReadVariables(captured, graph.VariableOwnerId))
+                : m_ProjectNodes.Find(type) is { } projectNode ? StandaloneNodeCatalog.DescribeParameters(projectNode, node) : [];
         return new(AuthoringQueryPage.Slice(fields, input.Offset, input.Limit));
     }
 
     IEnumerable<JObject> MacroFields(BtsmtlGraphDocument graph, JObject node, IReadOnlyList<AuthoringDocumentSnapshot> captured)
     {
         var shared = new AuthoringSharedGraphs(captured);
-        return StandaloneMacroAuthoring.Fields(graph, node, shared, PortReader(graph, captured, shared));
+        return StandaloneMacroAuthoring.Fields(graph, node, shared, MacroInterfaces, PortReader(graph, captured, shared));
     }
 
     public async Task<AuthoringQueryResult> Ports(string path, SkillAuthoringNodeQuery input)
@@ -478,7 +482,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             return result;
         }, node => NodePorts((string)node["type"]!, node, variableKinds, graph, sharedGraphs).Select(port => new AuthoringGraphPort((string)node["UID"]!,
             port.Id, port.DisplayName, port.IsInput ? "input" : "output", port.IsFlow, PortType(port), route,
-            port.ObjectKind?.Id, port.ObjectKind?.DisplayName, AcceptedObjectKinds(port))),
+            port.ObjectKind?.Id, port.ObjectKind?.DisplayName, AcceptedObjectKinds(port), m_ProjectNodes.ProjectStorageName(port.ValueTypeId))),
             token => token.Path);
         return projection.Complete();
     }
@@ -519,19 +523,20 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         ? OrchestrationObjectKinds.All.Where(kind => kind.IsAssignableTo(target)).Select(kind => kind.Id).ToArray()
         : null;
 
-    internal static JToken PortDefault(GraphNodePort port) => port.HasDefault
+    JToken PortDefault(GraphNodePort port) => port.HasDefault
         ? port.DefaultValue is JToken json ? json.DeepClone() : JToken.FromObject(port.DefaultValue)
-        : BtsmtlGraphVariableDeclarationsJson.CreateDefault(CompileValueTypes.FromId(port.ValueTypeId));
+        : BtsmtlGraphVariableDeclarationsJson.CreateDefault(m_ProjectNodes.StorageType(port.ValueTypeId));
 
-    static string PortType(GraphNodePort port) => port.IsFlow ? "Flow" :
-        CompileValueTypes.ClrType(CompileValueTypes.FromId(port.ValueTypeId)).Name;
+    string PortType(GraphNodePort port) => port.IsFlow ? "Flow" : m_ProjectNodes.IsProjectType(port.ValueTypeId)
+        ? port.ValueTypeId : CompileValueTypes.ClrType(m_ProjectNodes.StorageType(port.ValueTypeId)).Name;
 
-    static IEnumerable<JObject> DescribePorts(IEnumerable<GraphNodePort> ports, JObject inputs) => ports.Select(port => new JObject
+    IEnumerable<JObject> DescribePorts(IEnumerable<GraphNodePort> ports, JObject inputs) => ports.Select(port => new JObject
     {
         ["direction"] = port.IsInput ? "input" : "output",
         ["port"] = new JObject
         {
             ["ID"] = port.Id, ["name"] = port.DisplayName, ["type"] = PortType(port),
+            ["storageType"] = m_ProjectNodes.ProjectStorageName(port.ValueTypeId),
             ["objectKind"] = port.ObjectKind?.Id, ["objectKindName"] = port.ObjectKind?.DisplayName,
             ["acceptedObjectKinds"] = AcceptedObjectKinds(port) is { } kinds ? new JArray(kinds) : null,
             ["serializedValue"] = port.IsInput && !port.IsFlow ? inputs[port.Id] : null
@@ -543,6 +548,9 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
     {
         AuthoringQueryPage.Require(offset, limit);
         JObject configuration = edited is { } value ? AuthoringJsonText.Parse(value.GetRawText()) : new();
+        StandaloneNodeCatalog.Node? projectNode = m_ProjectNodes.Find(type);
+        if (projectNode is not null)
+            StandaloneNodeCatalog.InitializeParameters(projectNode, configuration);
         if (StandaloneVariableNodeType.All.TryGetValue(type, out var variable))
             variable.Initialize(configuration);
         if (type == StandaloneMacroAuthoring.CallType)
@@ -560,7 +568,8 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         {
             ["type"] = type, ["sourceRevision"] = revision, ["authoringRevision"] = null,
             ["inputKind"] = null, ["configuration"] = configuration,
-            ["fields"] = AuthoringQueryPage.Slice([], offset, limit), ["ports"] = describedPorts
+            ["fields"] = AuthoringQueryPage.Slice(projectNode is null ? [] : StandaloneNodeCatalog.DescribeParameters(projectNode, configuration),
+                offset, limit), ["ports"] = describedPorts
         };
     }
 }
