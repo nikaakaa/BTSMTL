@@ -130,7 +130,7 @@
 
   if (location.protocol === "http:" || location.protocol === "https:") {
     loadGraph(async () => {
-      const response = await fetch("./Authoring/Graphs/chest-reward/graph.json");
+      const response = await fetch("./UnityProject/Assets/StreamingAssets/Authoring/Graphs/chest-reward/graph.json");
       if (!response.ok) throw new Error("示例图没有载入。可以选择下载的 graph.json。");
       return response.json();
     });

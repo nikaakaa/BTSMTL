@@ -16,7 +16,7 @@ BTSMTL 让游戏和应用团队在网页上编辑自己的流程，再把流程�
 
 ```powershell
 $example = './Tools/BTSMTL.WebWorkbench/Examples/ChestReward'
-pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1 -Workspace "$example/Authoring" -NodeCatalog "$example/node-catalog.json"
+pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1 -Workspace "$example/UnityProject/Assets/StreamingAssets/Authoring" -NodeCatalog "$example/node-catalog.json"
 ```
 
 打开编辑器，双击左侧的「宝箱奖励」。点画布上的「发金币」，就可以改右侧的数量。点「保存」和「下载数据」，会得到一个包含 `graph.json` 的 ZIP。 [打开本机编辑器](http://127.0.0.1:5367/)
@@ -29,7 +29,7 @@ pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1 -Workspace "$example/Authoring"
 
 ## 示例与性能测试
 
-- **宝箱奖励。** 编辑器里修改金币数量并下载图。小游戏读取这份图，开箱后按新数值发奖。 [完整演示步骤](Tools/BTSMTL.WebWorkbench/Examples/ChestReward/README.md)
+- **Unity 宝箱。** 用 Unity Hub 打开独立示例工程。在编辑器里改金币数量，下载图，再让 Unity 场景读取这份文件。 [Unity 工程与完整演示](Tools/BTSMTL.WebWorkbench/Examples/ChestReward/README.md)
 - **Unity 接入与压力测试。** 后续用一个独立的普通 Unity 项目展示接入和负载，随项目提供测试场景、运行方式、工况和实测结果。
 
 [编辑器参考](Tools/BTSMTL.WebWorkbench/README.md) · [Unity 与运行时开发](https://github.com/nikaakaa/BTSMTL/blob/main/DEVELOPMENT.md) · [MIT 许可证](LICENSE)
