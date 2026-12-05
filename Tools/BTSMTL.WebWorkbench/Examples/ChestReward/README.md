@@ -1,11 +1,19 @@
-# 开宝箱，拿金币
+# 宝箱奖励示例
 
-1. 双击打开同目录的 `play.html`。
-2. 点「选择规则文件」，选 `Authoring/Graphs/chest-reward/graph.json`。
-3. 点「打开宝箱」，右上角的金币从 0 变成 10。
+这是一个读取图数据的小游戏。点「打开宝箱」后，游戏读取图上连到的「发金币」节点和金币数量。
 
-在编辑器把「发金币」的数量改成 25。保存并下载数据，解压后在同一个网页重新选 ZIP 里的 `graph.json`，再开一次宝箱。这次会拿到 25 枚。 [怎么启动编辑器](../../../../README.md)
+## 试玩
 
-![打开宝箱后，玩家金币变成 25](game.png)
+1. 下载并解压仓库。打开 `Tools/BTSMTL.WebWorkbench/Examples/ChestReward` 目录。 [下载源码 ZIP](https://github.com/nikaakaa/BTSMTL/archive/refs/heads/main.zip)
+2. 双击 `play.html`。点「选择规则文件」，选同目录下的 `Authoring/Graphs/chest-reward/graph.json`。
+3. 点「打开宝箱」，右上角显示 10 枚金币。
 
-`node-catalog.json` 定义编辑器里的「发金币」节点，`graph.json` 保存连线和数量，`play.html` 根据加载的图给玩家发金币。
+## 修改奖励
+
+1. 按首页的快速启动打开编辑器，在左侧双击「宝箱奖励」。 [快速启动](../../../../README.md#快速启动)
+2. 点图上的「发金币」，把「金币数量」改成 25。点「保存」和「下载数据」。
+3. 解压下载的 ZIP，在原来的游戏网页选择 ZIP 里的 `graph.json`。再点「打开宝箱」，右上角会显示 25 枚。
+
+![重新加载修改后的图，玩家开箱得到 25 枚金币](game.png)
+
+`node-catalog.json` 定义编辑器里的「发金币」节点，`graph.json` 保存连线和数量，`play.html` 是读取数据并发金币的游戏程序。
