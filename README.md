@@ -1,10 +1,12 @@
-# BTSMTL 图编辑器
+# BTSMTL 通用图编辑器
 
-BTSMTL 是个网页工具，用来安排你的游戏或应用「遇到什么情况，接下来做什么」。比如玩家一打开宝箱，游戏就给他金币。
+BTSMTL 让游戏和应用团队在网页上编辑自己的流程，再把流程保存成项目可以读取的文件。
 
-在网页里把「打开宝箱」接到「发金币」，填上 25，再保存成文件。游戏读取这个文件，用自己已有的发奖功能给玩家 25 枚金币。
+项目往往已经写好了判断和动作。反复要调整的是它们怎么组合，哪一步先做，什么条件下换一条路，每一步用什么数值。BTSMTL 把这部分放进图里，让负责设计流程的人直接修改，项目拿到新数据后就能按自己的方式使用。
 
-[快速启动](#快速启动) · [接入项目](#接入项目) · [可运行示例](#可运行示例)
+开发者提供可用的动作和判断。内容作者在网页把它们接起来，填好选项和数值，保存并下载。项目读取图文件，调用已有代码。图放在哪里、哪段程序读取它、什么时候继续下一步，都由接入的项目决定。
+
+[快速启动](#快速启动) · [接入项目](#接入项目) · [示例与性能测试](#示例与性能测试)
 
 ![BTSMTL 编辑器。左边是项目里的图，中间把「打开宝箱」连到「发金币」，右边可改金币数量](Tools/BTSMTL.WebWorkbench/Examples/ChestReward/editor.png)
 
@@ -25,8 +27,9 @@ pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1 -Workspace "$example/Authoring"
 2. **在网页上安排这些事。** 启动时用 `-NodeCatalog` 指定这份清单，用 `-Workspace` 指定存图的文件夹。把步骤接好，填好数字或选项，再下载。
 3. **让项目读取保存的图。** 下载的 ZIP 里有一个文本文件 `graph.json`，记着图里的步骤、连线和你填的内容。项目读取它，在需要的时候调用自己的代码。 [读取示例](Tools/BTSMTL.WebWorkbench/Examples/ChestReward/play.html)
 
-## 可运行示例
+## 示例与性能测试
 
-仓库里有一个可以双击打开的宝箱游戏。加载随包附的图，开箱得到 10 枚金币。把图里的奖励改成 25、下载并给游戏重新加载，开箱就会发 25 枚。 [试玩和修改步骤](Tools/BTSMTL.WebWorkbench/Examples/ChestReward/README.md)
+- **宝箱奖励。** 编辑器里修改金币数量并下载图。小游戏读取这份图，开箱后按新数值发奖。 [完整演示步骤](Tools/BTSMTL.WebWorkbench/Examples/ChestReward/README.md)
+- **Unity 接入与压力测试。** 后续用一个独立的普通 Unity 项目展示接入和负载，随项目提供测试场景、运行方式、工况和实测结果。
 
 [编辑器参考](Tools/BTSMTL.WebWorkbench/README.md) · [Unity 与运行时开发](https://github.com/nikaakaa/BTSMTL/blob/main/DEVELOPMENT.md) · [MIT 许可证](LICENSE)

@@ -105,14 +105,11 @@
     return amount;
   }
 
-  file.addEventListener("change", async () => {
-    const [selected] = file.files;
-    if (!selected) return;
-
+  async function loadGraph(read) {
     open.disabled = true;
     file.disabled = true;
     try {
-      rewardAmount = readReward(JSON.parse(await selected.text()));
+      rewardAmount = readReward(await read());
       coins.value = 0;
       chest.classList.remove("opened");
       status.textContent = "规则已载入，可以开箱了。";
@@ -124,7 +121,20 @@
     } finally {
       file.disabled = false;
     }
+  }
+
+  file.addEventListener("change", () => {
+    const [selected] = file.files;
+    if (selected) loadGraph(async () => JSON.parse(await selected.text()));
   });
+
+  if (location.protocol === "http:" || location.protocol === "https:") {
+    loadGraph(async () => {
+      const response = await fetch("./Authoring/Graphs/chest-reward/graph.json");
+      if (!response.ok) throw new Error("示例图没有载入。可以选择下载的 graph.json。");
+      return response.json();
+    });
+  }
 
   open.addEventListener("click", () => {
     coins.value = rewardAmount;

@@ -1,12 +1,14 @@
 # 宝箱奖励示例
 
-这是一个读取图数据的小游戏。点「打开宝箱」后，游戏读取图上连到的「发金币」节点和金币数量。
+这是一个读取图文件的小游戏。点「打开宝箱」后，游戏沿着图上的连线找到「发金币」，再按文件里的数量发奖。
 
 ## 试玩
 
 1. 下载并解压仓库。打开 `Tools/BTSMTL.WebWorkbench/Examples/ChestReward` 目录。 [下载源码 ZIP](https://github.com/nikaakaa/BTSMTL/archive/refs/heads/main.zip)
 2. 双击 `play.html`。点「选择规则文件」，选同目录下的 `Authoring/Graphs/chest-reward/graph.json`。
 3. 点「打开宝箱」，右上角显示 10 枚金币。
+
+通过网址打开示例时，网页会先读取随示例提供的图。打开页面后可以直接开箱。
 
 ## 修改奖励
 
