@@ -2,6 +2,7 @@ import { NumberField } from '@base-ui/react/number-field';
 import { useEffect, useMemo, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { clockPosition, type PlayerJobReceipt } from '../api/playerRecords';
+import { authoringRootFiles } from '../api/authoring';
 import { workspaceDocumentsApi } from '../api/workspaceDocuments';
 import { projectActions } from '../state/project';
 import { authoringActions, authoringChangedFileCount, authoringDependencyRevisions, authoringDocument, authoringDocumentName, documentDeleted, scopeDocument, useAuthoring, watchAuthoringChanges } from '../state/authoring';
@@ -119,6 +120,7 @@ function DocumentAuthoringStatus() {
   const canApply = useWorkbench(state => state.host?.modes.find(mode => mode.id === state.previewMode)?.createsRun === true);
   const { source, root, scheme } = useWorkbench(useShallow(quickAuthoringWatch));
   const projectTools = useAuthoring(state => state.workspaceFeatures?.projectTools === true);
+  const dataWorkspace = useAuthoring(state => state.workspaceFeatures?.dataWorkspace);
   const dependencyRevisions = useAuthoring(useShallow(authoringDependencyRevisions));
   const state = useAuthoring(useShallow(current => {
     const document = authoringDocument(current);
@@ -138,7 +140,8 @@ function DocumentAuthoringStatus() {
       }
       if (owner.macroInterfaceDraft !== null && owner.lastSave?.ok === false) rejectedInterface ??= owner.lastSave;
     }
-    return { open: current.author && current.target !== null, documentPath: current.target?.documentPath, revision: document.revision,
+    return { open: current.author && current.target !== null, documentPath: current.target?.documentPath, documentKind: current.target?.kind,
+      name: document.name, revision: document.revision,
       ready: document.documentGraphs !== null && !document.loading,
       deleting: documentDeleted(document),
       dirty, removed, variablesWriting, saving, deletedElsewhere,
@@ -227,8 +230,43 @@ function DocumentAuthoringStatus() {
       {canApply && <Button disabled={state.saving || state.deleting} tip="保存后按当前选择编译、发布并请求 Player 应用"
         onClick={() => void authoringActions.save('apply')}>保存并应用</Button>}
       {lastSave && (dirty === 0 || !lastSave.ok) && <SaveResult outcome={lastSave} jobId={state.saveRunId} />}
+      {dataWorkspace != null && state.documentPath !== undefined && state.revision !== null &&
+        (state.documentKind === 'graph' || state.documentKind === 'timeline') && <DownloadData key={`${state.documentPath}/${state.revision}`}
+          path={state.documentPath} revision={state.revision} name={state.name}
+          source={`${dataWorkspace}/${state.documentPath}/${authoringRootFiles[state.documentKind]}`}
+          disabled={dirty > 0 || state.saving || state.externalConflicts !== null} />}
     </div>
   );
+}
+
+function DownloadData({ path, revision, name, source, disabled }: {
+  path: string; revision: string; name: string; source: string; disabled: boolean;
+}) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const download = async (document: Document) => {
+    setPending(true);
+    setError(null);
+    try {
+      const data = await workspaceDocumentsApi.download(path, revision);
+      const url = URL.createObjectURL(data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${name}.zip`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+      consoleActions.error('下载作者数据', reason);
+    } finally {
+      setPending(false);
+    }
+  };
+  return <>
+    <Button variant="ghost" disabled={disabled || pending} tip={disabled ? '保存当前修改后可以下载' : `作者文件 ${source}`}
+      onClick={event => void download(event.currentTarget.ownerDocument)}>{pending ? '下载中' : '下载数据'}</Button>
+    {error !== null && <Tip content={error}><span className={styles.warn} role="alert" tabIndex={0}>数据下载失败</span></Tip>}
+  </>;
 }
 
 const shortTime = (job: PlayerJobReceipt) => new Date(job.acceptedAt).toLocaleString(undefined, {

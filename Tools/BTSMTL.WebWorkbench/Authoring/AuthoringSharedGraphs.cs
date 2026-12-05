@@ -198,11 +198,13 @@ public sealed class AuthoringSharedGraphs(IEnumerable<AuthoringDocumentSnapshot>
         var pending = new Stack<BtsmtlGraphDocument>(roots);
         while (pending.TryPop(out var graph))
             foreach (BtsmtlGraphDocumentNode node in graph.Nodes)
-                if (AuthoringMacroInterfaces.IsCallNodeType(node.TypeName) &&
-                    Owner(node.CalleeId) is { } callee && seen.Add(callee.Identity))
-                {
-                    yield return callee;
-                    pending.Push(Read(callee));
-                }
+            {
+                if (!AuthoringMacroInterfaces.IsCallNodeType(node.TypeName) || string.IsNullOrEmpty(node.CalleeId) || !seen.Add(node.CalleeId))
+                    continue;
+                AuthoringDocumentSnapshot callee = Owner(node.CalleeId) ?? throw new InvalidDataException(
+                    $"图「{graph.Name}」的节点「{node.Id}」引用的共享子图「{node.CalleeId}」不存在。");
+                yield return callee;
+                pending.Push(Read(callee));
+            }
     }
 }

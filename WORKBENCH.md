@@ -17,4 +17,4 @@ pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1 -AnimationLibrary $exampleLibra
 
 打开「示例摆臂」，浏览器会绘制随包的 GLB 动画在 0.5 秒的姿势。可以从检查器播放或定位到其他时刻。 [打开摆臂示例](http://127.0.0.1:5367/?resource=example-arm-swing&time=0.5)
 
-在终端按 `Ctrl+C` 停止服务。作者操作包含新建文档、更换引用和保存重开。自己的项目可以使用 .NET 宿主和网页扩展示例接入。 [作者操作](Tools/BTSMTL.WebWorkbench/README.md#从空工作区开始) · [.NET 宿主](Tools/BTSMTL.WebWorkbench/README.md#接入-net-宿主) · [接口说明](Tools/BTSMTL.WebWorkbench/API.md) · [网页扩展](Tools/BTSMTL.WebWorkbench/README.md#接入网页扩展)
+在终端按 `Ctrl+C` 停止服务。要试用项目自己的节点，用示例 `node-catalog.json` 启动空工作区。从「新建图」开始，按名称添加节点、连线和填参数，再用「下载数据」取回图和引用文件。解压后的 `graph.json` 可直接交给示例程序读出节点、参数和连线。 [自有节点示例](Tools/BTSMTL.WebWorkbench/README.md#使用项目自己的节点) · [作者操作](Tools/BTSMTL.WebWorkbench/README.md#从空工作区开始) · [.NET 宿主](Tools/BTSMTL.WebWorkbench/README.md#接入-net-宿主) · [接口说明](Tools/BTSMTL.WebWorkbench/API.md)

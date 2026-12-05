@@ -14,7 +14,9 @@ import styles from './project.module.css';
 
 // 脚手架：作者只填名称并选参照文档；带入口图的文档同时建入口图和一条 Timeline，建完即可预览。
 // 编排之外的文档字段不在这里编辑，按适配给的默认值或参照文档创建。
-export function DocumentCreationForm({ onCreated, onCancel }: { onCreated(target: AuthoringTarget, timeline: string | null): void; onCancel(): void }) {
+export function DocumentCreationForm({ documentType, onCreated, onCancel }: {
+  documentType?: string; onCreated(target: AuthoringTarget, timeline: string | null): void; onCancel(): void;
+}) {
   const [catalog, setCatalog] = useState<DocumentCreationCatalog | null>(null);
   const [configuration, setConfiguration] = useState<JsonObject>({});
   const [type, setType] = useState<string | null>(null);
@@ -27,14 +29,17 @@ export function DocumentCreationForm({ onCreated, onCancel }: { onCreated(target
   useEffect(() => {
     const controller = new AbortController();
     authoringApi.creationOptions(controller.signal).then(value => {
+      const initial = documentType === undefined ? value.types[0] : value.types.find(item => item.type === documentType);
       setCatalog(value);
-      setType(value.types[0].type);
-      setConfiguration(value.types[0].configuration);
+      if (initial !== undefined) {
+        setType(initial.type);
+        setConfiguration(initial.configuration);
+      }
     }, error => {
       if (!isAbort(error)) setFailure({ text: error instanceof Error ? error.message : String(error), entryId: consoleActions.error('新建文档', error) });
     });
     return () => controller.abort();
-  }, []);
+  }, [documentType]);
   const references = (directory ?? []).filter(document => document.kind === type);
   useEffect(() => {
     setReference(references.find(document => document.documentPath === current?.documentPath)?.documentPath ?? references[0]?.documentPath ?? null);
@@ -46,7 +51,10 @@ export function DocumentCreationForm({ onCreated, onCancel }: { onCreated(target
   if (!catalog.availability.available) return <div className={styles.facts}>
     <Empty text={catalog.availability.reason} /><Button variant="ghost" onClick={onCancel}>取消</Button>
   </div>;
-  const selected = catalog.types.find(item => item.type === type)!;
+  const selected = catalog.types.find(item => item.type === type);
+  if (selected === undefined) return <div className={styles.facts}>
+    <Empty text="工作区没有提供该文档的创建合同" /><Button variant="ghost" onClick={onCancel}>取消</Button>
+  </div>;
   const nameMember = selected.roles.displayName;
   const name = nameMember === undefined ? '' : String(configuration[nameMember] ?? '').trim();
   const withEntry = selected.roles.entryGraph !== undefined;
@@ -81,8 +89,8 @@ export function DocumentCreationForm({ onCreated, onCancel }: { onCreated(target
     })();
   }}>
     <strong>新建{selected.displayName}</strong>
-    <Select label="文档类型" value={type} disabled={busy} options={catalog.types.map(item => ({ value: item.type, label: item.displayName }))}
-      onChange={value => { const item = catalog.types.find(item => item.type === value)!; setType(item.type); setConfiguration(item.configuration); }} />
+    {documentType === undefined && <Select label="文档类型" value={type} disabled={busy} options={catalog.types.map(item => ({ value: item.type, label: item.displayName }))}
+      onChange={value => { const item = catalog.types.find(item => item.type === value)!; setType(item.type); setConfiguration(item.configuration); }} />}
     {nameMember !== undefined && <TextInput autoFocus aria-label="名称" placeholder="名称" value={String(configuration[nameMember] ?? '')} disabled={busy}
       onChange={event => setConfiguration({ ...configuration, [nameMember]: event.currentTarget.value })} />}
     {parameters !== undefined && parameterGroups.map(({ label, member }) =>

@@ -1,5 +1,6 @@
 ﻿param(
     [string]$AnimationLibrary,
+    [string]$NodeCatalog,
     [int]$Port = 5367,
     [string]$Workspace = (Join-Path $PSScriptRoot 'Examples')
 )
@@ -47,6 +48,7 @@ try {
     $serviceArguments = @('--urls', "http://127.0.0.1:$Port", '--contentRoot', $PSScriptRoot, '--webroot', $webRoot,
         '--Workspace', [IO.Path]::GetFullPath($Workspace, $invocationDirectory))
     if ($AnimationLibrary) { $serviceArguments += @('--AnimationLibrary', [IO.Path]::GetFullPath($AnimationLibrary, $invocationDirectory)) }
+    if ($NodeCatalog) { $serviceArguments += @('--NodeCatalog', [IO.Path]::GetFullPath($NodeCatalog, $invocationDirectory)) }
     dotnet (Join-Path $application 'BTSMTL.WebWorkbench.StandaloneApp.dll') @serviceArguments
     if ($LASTEXITCODE -ne 0) {
         throw '网页工作台服务退出，原因见上方日志。'

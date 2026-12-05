@@ -311,6 +311,12 @@ export function resetLayout() {
   syncSlice();
 }
 
+export function focusGraphEditing() {
+  const timeline = instances('timeline')[0];
+  if (timeline !== undefined && timeline.group !== instances('graph')[0]?.group)
+    timeline.group.api.setSize({ height: Math.min(160, Math.round(dock().height * 0.25)) });
+}
+
 export function openPanel(type: PanelType, panelId?: string): IDockviewPanel {
   const current = instances(type);
   const existing = panelId === undefined ? current[0] : current.find(panel => panel.id === panelId);

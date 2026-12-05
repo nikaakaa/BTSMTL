@@ -16,6 +16,44 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
     static readonly JsonSerializerOptions s_QuickJson = new(JsonSerializerDefaults.Web);
     static readonly Type[] s_FlowNodes = [typeof(BtsmtlEntryFlowNode), typeof(BtsmtlBranchFlowNode)];
     static readonly Type[] s_TimelineTypes = [typeof(TimelineData), typeof(TreeTrack), typeof(TreeClip), typeof(TimelineMarker)];
+    static readonly IReadOnlyDictionary<string, string> s_BuiltInNames = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [nameof(BtsmtlBranchFlowNode)] = "条件分支",
+        ["AND"] = "并且",
+        ["OR"] = "或者",
+        ["NOT"] = "取反",
+        ["FloatEqual"] = "小数等于",
+        ["FloatNotEqual"] = "小数不等于",
+        ["FloatLessThan"] = "小数小于",
+        ["FloatLessEqualThan"] = "小数小于等于",
+        ["FloatGreaterEqualThan"] = "小数大于等于",
+        ["FloatGreaterThan"] = "小数大于",
+        ["IntegerEqual"] = "整数等于",
+        ["IntegerNotEqual"] = "整数不等于",
+        ["IntegerLessThan"] = "整数小于",
+        ["IntegerLessEqualThan"] = "整数小于等于",
+        ["IntegerGreaterEqualThan"] = "整数大于等于",
+        ["IntegerGreaterThan"] = "整数大于",
+        ["FloatMultiply"] = "小数相乘",
+        ["FloatDivide"] = "小数相除",
+        ["FloatSubtract"] = "小数相减",
+        ["GraphTextEqualNode"] = "文本等于",
+        ["GraphFloatAbsNode"] = "绝对值",
+        ["GraphFloatClampNode"] = "限制数值范围",
+        ["GraphFloatMoveTowardsNode"] = "数值趋近",
+        ["GraphVector3PlanarNode"] = "向量水平分量",
+        ["GraphVector3YNode"] = "向量 Y 分量",
+        ["GraphVector3ScaleNode"] = "三维向量缩放",
+        ["GraphVector2MagnitudeNode"] = "二维向量长度",
+        ["GraphVector2NormalizeNode"] = "二维向量归一化",
+        ["GraphVector2SubtractNode"] = "二维向量相减",
+        ["GraphVector2SignedAngleNode"] = "二维向量有符号夹角",
+        ["GraphVector2DotNode"] = "二维向量点积",
+        ["GraphVector2CrossNode"] = "二维向量叉积",
+        ["GraphQuaternionForwardNode"] = "从旋转取前向",
+        ["GraphQuaternionAngleAxisNode"] = "按轴和角度创建旋转",
+        ["GraphFloatSelectNode"] = "按条件选数值"
+    };
     internal const string TimelineBody = "TimelineBody";
     internal const string TimelineTrigger = "TimelineTrigger";
     const string SharedMacro = "macro";
@@ -32,7 +70,25 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         .Where(type => type.CanCreate).Select(type => (type.Kind.Id, type.Kind, type.Label, type.Type))
         .Append((SharedMacro, AuthoringDocumentKind.Graph, "共享子图", typeof(BtsmtlGraphDocument))).ToArray();
 
-    public StandaloneAuthoring(string workspace) => Documents = new(workspace, this, StandaloneGraphReferences.ValidateSave);
+    readonly StandaloneNodeCatalog m_ProjectNodes;
+    readonly (string Name, string Label, string Kind, string? ClrType, string Category)[] m_NodeTypes;
+
+    public StandaloneAuthoring(string workspace, string? nodeCatalog)
+    {
+        m_ProjectNodes = new(nodeCatalog, type => BtsmtlNativeValueNodeCatalog.TryGet(type, out _) ||
+            s_FlowNodes.Any(node => node.Name == type) || s_TimelineTypes.Any(node => node.Name == type || node.FullName == type) ||
+            BtsmtlGraphDocumentViews.MacroNodeRole(type) != CompileNodeRole.Leaf || StandaloneVariableNodeType.All.ContainsKey(type));
+        m_NodeTypes = BtsmtlNativeValueNodeCatalog.All.Select(node => (Name: node.NodeTypeName, Label: NodeName(node.NodeTypeName),
+                Kind: node.Kind, ClrType: (string?)null, Category: "数值"))
+            .Concat(s_FlowNodes.Where(type => type != typeof(BtsmtlEntryFlowNode))
+                .Select(type => (Name: type.Name, Label: NodeName(type.Name), Kind: "flow", ClrType: type.FullName, Category: "流程")))
+            .Append((StandaloneMacroAuthoring.CallType, AuthoringSharedGraphs.CallLabel, "flow", typeof(BtsmtlMacroCallNode).FullName, "子图"))
+            .Concat(StandaloneVariableNodeType.All.Select(item => (item.Key, item.Value.DisplayName, "flow", item.Value.Type.FullName, "变量")))
+            .Concat(m_ProjectNodes.Nodes.Select(node => (node.Type, node.Name, "project", (string?)null, node.Category)))
+            .ToArray();
+        Documents = new(workspace, this, (before, after, writes) =>
+            StandaloneGraphReferences.ValidateSave(before, after, writes, (graph, shared) => PortReader(graph, after, shared)));
+    }
 
     public AuthoringDocumentService Documents { get; }
 
@@ -176,17 +232,8 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
     public Task<AuthoringQueryResult> Types(string path, string? search, SkillAuthoringPageQuery input)
     {
         AuthoringQueryPage.Require(input.Offset, input.Limit);
-        var nodes = BtsmtlNativeValueNodeCatalog.All.Select(node => (Name: node.NodeTypeName, Label: node.NodeTypeName,
-                Kind: node.Kind, ClrType: (string?)null, Category: "数值"))
-            .Concat(s_FlowNodes.Where(type => type != typeof(BtsmtlEntryFlowNode))
-                .Select(type => (Name: type.Name, Label: type.Name, Kind: "flow",
-                ClrType: type.FullName, Category: "流程")))
-            .Append((Name: StandaloneMacroAuthoring.CallType, Label: AuthoringSharedGraphs.CallLabel, Kind: "flow",
-                ClrType: typeof(BtsmtlMacroCallNode).FullName, Category: "子图"))
-            .Concat(StandaloneVariableNodeType.All.Select(item => (Name: item.Key, Label: item.Value.DisplayName,
-                Kind: "flow", ClrType: item.Value.Type.FullName, Category: "变量")))
-            .Where(node => search is null || node.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                node.Label.Contains(search, StringComparison.OrdinalIgnoreCase))
+        var nodes = m_NodeTypes.Where(node => search is null || node.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                node.Label.Contains(search, StringComparison.OrdinalIgnoreCase) || node.Category.Contains(search, StringComparison.OrdinalIgnoreCase))
             .Select(node => new JObject
             {
                 ["type"] = node.Name, ["displayName"] = node.Label, ["clrType"] = node.ClrType,
@@ -334,10 +381,16 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         var (graph, node, captured) = await ReadNode(path, input);
         string type = (string)node["type"]!;
         IEnumerable<JObject> fields = type == StandaloneMacroAuthoring.CallType
-            ? StandaloneMacroAuthoring.Fields(graph, node, captured)
+            ? MacroFields(graph, node, captured)
             : StandaloneVariableNodeType.All.TryGetValue(type, out var variable)
                 ? variable.Fields(node, ReadVariables(captured, graph.VariableOwnerId)) : [];
         return new(AuthoringQueryPage.Slice(fields, input.Offset, input.Limit));
+    }
+
+    IEnumerable<JObject> MacroFields(BtsmtlGraphDocument graph, JObject node, IReadOnlyList<AuthoringDocumentSnapshot> captured)
+    {
+        var shared = new AuthoringSharedGraphs(captured);
+        return StandaloneMacroAuthoring.Fields(graph, node, shared, PortReader(graph, captured, shared));
     }
 
     public async Task<AuthoringQueryResult> Ports(string path, SkillAuthoringNodeQuery input)
@@ -377,7 +430,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         });
     }
 
-    static AuthoringDocumentSnapshot FindDocument(IEnumerable<AuthoringDocumentSnapshot> documents, string path) =>
+    internal static AuthoringDocumentSnapshot FindDocument(IEnumerable<AuthoringDocumentSnapshot> documents, string path) =>
         documents.FirstOrDefault(document => document.DocumentPath == path)
         ?? throw new FileNotFoundException($"找不到作者文档 {path}。");
 
@@ -388,7 +441,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
     internal static string DocumentName(AuthoringDocumentSnapshot document) =>
         (string)document.Root[document.Kind == AuthoringDocumentKind.Timeline ? "m_Name" : "name"]!;
 
-    static AuthoringGraphProjection ProjectGraph(AuthoringDocumentSnapshot document, string file, JObject? layout,
+    AuthoringGraphProjection ProjectGraph(AuthoringDocumentSnapshot document, string file, JObject? layout,
         BtsmtlGraphVariableKinds variableKinds, AuthoringSharedGraphs sharedGraphs, List<object> relations,
         HashSet<AuthoringDocumentSnapshot> dependencies)
     {
@@ -414,8 +467,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             var callee = type == StandaloneMacroAuthoring.CallType
                 ? sharedGraphs.Owner((string?)node[BtsmtlGraphDocumentNode.CalleeMember]) : null;
             string label = type == StandaloneMacroAuthoring.CallType
-                ? (string?)callee?.Root["name"] ?? AuthoringSharedGraphs.CallLabel
-                : StandaloneVariableNodeType.All.TryGetValue(type, out var variable) ? variable.DisplayName : type;
+                ? (string?)callee?.Root["name"] ?? AuthoringSharedGraphs.CallLabel : NodeName(type);
             var result = new AuthoringGraphNode(id, (string?)node["_name"] ?? label, type, route,
                 position is null ? null : new((double)position["x"]!, (double)position["y"]!), node.Path);
             if (callee is not null)
@@ -431,7 +483,10 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         return projection.Complete();
     }
 
-    static IReadOnlyList<GraphNodePort> NodePorts(string type, JObject source, BtsmtlGraphVariableKinds? variables = null,
+    string NodeName(string type) => m_ProjectNodes.Find(type)?.Name ?? s_BuiltInNames.GetValueOrDefault(type) ??
+        (StandaloneVariableNodeType.All.TryGetValue(type, out var variable) ? variable.DisplayName : type);
+
+    IReadOnlyList<GraphNodePort> NodePorts(string type, JObject source, BtsmtlGraphVariableKinds? variables = null,
         BtsmtlGraphDocument? graph = null, AuthoringSharedGraphs? sharedGraphs = null)
     {
         if (BtsmtlNativeValueNodeCatalog.TryGet(type, out BtsmtlNativeValueNodeDefinition definition))
@@ -441,31 +496,32 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
             return sharedGraphs?.CallPorts((string?)source[BtsmtlGraphDocumentNode.CalleeMember]) ?? [];
         if (role is CompileNodeRole.MacroInput or CompileNodeRole.MacroOutput)
             return BtsmtlGraphDocumentViews.MacroPorts(role, graph);
-        return GraphNodePortShapes.Of(FlowDefinition(type, source), variables: variables);
+        return m_ProjectNodes.Find(type)?.Ports ?? GraphNodePortShapes.Of(FlowDefinition(type, source) ??
+            throw new ArgumentException($"节点目录未声明类型「{type}」。请确认启动时使用了该项目的 NodeCatalog。"), variables: variables);
     }
 
-    internal static Func<BtsmtlGraphDocumentNode, IReadOnlyList<GraphNodePort>> PortReader(BtsmtlGraphDocument graph,
+    Func<BtsmtlGraphDocumentNode, IReadOnlyList<GraphNodePort>> PortReader(BtsmtlGraphDocument graph,
         IReadOnlyList<AuthoringDocumentSnapshot> captured, AuthoringSharedGraphs shared)
     {
         var variables = VariableKinds(captured);
         return node => NodePorts(node.TypeName, node.Json(), variables, graph, shared);
     }
 
-    internal static object FlowDefinition(string type, JObject source)
+    internal static object? FlowDefinition(string type, JObject source)
     {
         if (StandaloneVariableNodeType.All.TryGetValue(type, out var variable))
             return variable.Create(source);
-        Type flow = s_FlowNodes.FirstOrDefault(candidate => candidate.Name == type)
-            ?? throw new ArgumentException($"独立工作区的节点目录未声明类型 {type}。");
-        return Activator.CreateInstance(flow)!;
+        Type? flow = s_FlowNodes.FirstOrDefault(candidate => candidate.Name == type);
+        return flow is null ? null : Activator.CreateInstance(flow);
     }
 
     static string[]? AcceptedObjectKinds(GraphNodePort port) => port is { IsInput: true, ObjectKind: { } target }
         ? OrchestrationObjectKinds.All.Where(kind => kind.IsAssignableTo(target)).Select(kind => kind.Id).ToArray()
         : null;
 
-    internal static JToken PortDefault(GraphNodePort port) => port.HasDefault ? JToken.FromObject(port.DefaultValue) :
-        BtsmtlGraphVariableDeclarationsJson.CreateDefault(CompileValueTypes.FromId(port.ValueTypeId));
+    internal static JToken PortDefault(GraphNodePort port) => port.HasDefault
+        ? port.DefaultValue is JToken json ? json.DeepClone() : JToken.FromObject(port.DefaultValue)
+        : BtsmtlGraphVariableDeclarationsJson.CreateDefault(CompileValueTypes.FromId(port.ValueTypeId));
 
     static string PortType(GraphNodePort port) => port.IsFlow ? "Flow" :
         CompileValueTypes.ClrType(CompileValueTypes.FromId(port.ValueTypeId)).Name;
@@ -482,7 +538,7 @@ sealed class StandaloneAuthoring : IAuthoringDocumentAdapter
         }
     });
 
-    static JObject DescribeType(string type, JsonElement? edited, string revision, int offset, int limit,
+    JObject DescribeType(string type, JsonElement? edited, string revision, int offset, int limit,
         AuthoringSharedGraphs? sharedGraphs = null)
     {
         AuthoringQueryPage.Require(offset, limit);

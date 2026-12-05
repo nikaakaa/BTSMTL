@@ -1,0 +1,28 @@
+{
+  "nodes": [
+    {
+      "type": "example.partner-status",
+      "name": "搭档在场",
+      "category": "双角色协作",
+      "inputs": [
+        { "id": "range", "name": "搜索距离", "type": "float", "default": 10.0 }
+      ],
+      "outputs": [
+        { "id": "present", "name": "在场", "type": "bool" }
+      ]
+    },
+    {
+      "type": "example.choose-formation",
+      "name": "选择夹击",
+      "category": "双角色协作",
+      "inputs": [
+        { "id": "in", "name": "执行", "type": "flow" },
+        { "id": "partnerPresent", "name": "搭档在场", "type": "bool" },
+        { "id": "formation", "name": "阵型", "type": "string", "default": "side-by-side" }
+      ],
+      "outputs": [
+        { "id": "next", "name": "继续", "type": "flow" }
+      ]
+    }
+  ]
+}

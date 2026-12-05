@@ -9,6 +9,19 @@
   min-height: 0;
 }
 
+.newGraph {
+  display: grid;
+  place-content: center;
+  height: 100%;
+}
+
+.addNode {
+  position: absolute;
+  z-index: 6;
+  top: 8px;
+  left: 8px;
+}
+
 /* 画布区：画布与贴在其右上的黑板浮层 */
 .stage {
   position: relative;

@@ -1,6 +1,6 @@
 # BTSMTL 网页工作台
 
-独立工作台在浏览器中读写本机的 BTSMTL 图、共享子图、Timeline 和变量声明。它用内置 Float32 运行时执行普通图入口，也能随时间游标显示 Timeline 片段图和标记图的端口结果。项目宿主可在同一工作台接入项目节点、FSM、资源、发布与 Player。前后端接入方式见[接口说明](API.md)。
+独立工作台在浏览器中编辑 BTSMTL 图、共享子图、Timeline 和变量声明。项目可以提供一份节点定义，让作者用项目自己的名称、流程端口和参数编排，再下载原始数据。内置 Float32 预览支持内置节点与 Timeline 片段。业务节点的行为与调度由项目代码持有。需要接入项目的 FSM、资源、发布和 Player 时，可挂载相应适配。 [接口说明](API.md)
 
 ## 独立源码包
 
@@ -80,6 +80,10 @@ Timeline、检查器字段和图画布按各自引用合同读取对应的资源
 
 ## 从空工作区开始
 
+空白画布点「新建图」，输入名称并创建。用画布左上的「添加节点」按名称搜索，例如搜「大于」选择「小数大于」。点节点后，在右侧「端口默认值」填写参数。从输出端口拖到输入端口即可连线。项目节点来自启动时指定的 `NodeCatalog`，用同一套操作创建与配置。
+
+点「保存」写入作者工作区。点旁边的「下载数据」取回当前保存修订的 ZIP。ZIP 沿用作者目录，包含当前图或 Timeline、布局、引用的共享子图及其传递依赖和图使用的变量声明。业务项目从 `Graphs/<目录>/graph.json` 的 `allNodes` 读取节点，使用 `type` 识别节点，读取 `_inputPortValues` 和 `outConnections`。项目源码中已持有的节点定义和业务实现随项目自己的版本管理。
+
 用 `Start.ps1 -Workspace <空目录>` 打开独立工作区。在 Project 中选「新建」→「作者文档」，选择「图文档」「共享子图」或「Timeline」，填写名称并创建。新建普通图自带 `start` 入口，启用「快速预览」即可运行草稿。给入口连接节点后，预览会按当前草稿重新执行。保存会同时写入图和它的变量声明。在同一工作台会话切回已打开的文档时，工作台核对保存修订并复用未变化的原文。其他窗口修改过的文档会重新读取，本地草稿会保留并提示外部修改。
 
 在 Project 选中文档根项，在检查器用「重命名」和「应用名称」修改显示名。顶栏、Project 与检查器会随草稿显示新名。可撤销改名或用「还原」恢复已保存名称。点「保存」并重开文档后可读回新名，原有的文档路径、身份和引用继续可用。
@@ -148,6 +152,19 @@ Timeline、检查器字段和图画布按各自引用合同读取对应的资源
 | `src/ui/` | 基础控件、组件头、空状态、身份折叠、虚拟列表 |
 | `src/workers/` | 记录查询与格式化的 Worker |
 
+## 使用项目自己的节点
+
+从源码包根目录执行下列命令，可用独立工作台打开一个空作者工作区。`node-catalog.json` 是双角色协作示例项目提供的定义。
+
+```powershell
+$workbench = (Resolve-Path './Tools/BTSMTL.WebWorkbench').Path
+pwsh -File "$workbench/Start.ps1" -Workspace ./example-authoring -NodeCatalog "$workbench/Examples/Host/node-catalog.json"
+```
+
+打开工作台，新建一张图，添加「搭档在场」和「选择夹击」。把 `start` 的执行输出连到「选择夹击」的「执行」，把「搭档在场」的「在场」输出连到「选择夹击」的「搭档在场」输入。填写「搜索距离」和「阵型」，保存，再点「下载数据」。解压即可把 `graph.json` 交给项目读取。若图引用了共享子图，把 ZIP 中原有的目录关系一起交给项目。 [节点定义原文](Examples/Host/node-catalog.json)
+
+每项节点定义用 `type` 持有稳定身份，`name` 和 `category` 用于显示和搜索。`inputs` 和 `outputs` 各声明端口的稳定 `id`、显示 `name` 与 `type`。`flow` 表示执行口，值端口使用既有作者类型，例如 `bool`、`int`、`float`、`string`。值输入可声明 `default`，省略时取对应类型的作者默认值。修改名称会更新界面，已保存的节点类型和连线仍由原 ID 定位。更新目录后重启宿主。带节点目录启动时默认进入编辑。需要试用内置图时，可手动打开「快速预览」。
+
 ## 接入 .NET 宿主
 
 [宿主示例](Examples/Host/Program.cs)在创建服务前注册项目自己的依赖，再用 `MapStandaloneWorkbench(workspace)` 挂载图、共享子图、Timeline、变量与 Float32 快预览。独立启动项目 `StandaloneApp` 也调用这个入口。`Standalone` 类库负责作者和预览服务，`StandaloneApp` 负责启动进程。示例自己的 `/api/example-host` 返回注册的项目名。
@@ -160,14 +177,20 @@ $exampleHost = Join-Path $workbench 'Examples/Host'
 $workspace = Join-Path (Get-Location).Path 'example-authoring'
 New-Item -ItemType Directory -Force -Path $workspace | Out-Null
 & "$workbench/BuildWeb.ps1" -OutputDirectory "$exampleHost/wwwroot"
-dotnet run --project "$exampleHost/WorkbenchExampleHost.csproj" --no-launch-profile --disable-build-servers -- --contentRoot $exampleHost --Workspace $workspace --urls http://127.0.0.1:5370
+dotnet run --project "$exampleHost/WorkbenchExampleHost.csproj" --no-launch-profile --disable-build-servers -- --contentRoot $exampleHost --Workspace $workspace --NodeCatalog "$exampleHost/node-catalog.json" --urls http://127.0.0.1:5370
 ```
 
 `Start.ps1` 和外部宿主使用同一个 `BuildWeb.ps1`。脚本按锁文件还原编译所需的依赖，并将网页写入指定的 `wwwroot`。构建会替换输出目录中的文件，请为宿主使用专有的网页目录。
 
 示例宿主默认按同目录的 `packages.lock.json` 还原 .NET 依赖。将示例移到自己的仓库时，带上该锁文件。需要调整依赖时，先用 `dotnet restore <示例宿主.csproj> --force-evaluate -p:RestoreLockedMode=false` 更新锁文件，再按上面的命令启动。
 
-打开[示例宿主](http://127.0.0.1:5370)，从 Project 新建图或 Timeline。保存后重新打开文档，使用「快速预览」执行所选入口。要使用随包的动画素材，在启动命令末尾添加 `--AnimationLibrary "$workbench/Examples/AnimationLibrary/library.json"`。
+打开[示例宿主](http://127.0.0.1:5370)，按上面的双角色协作示例建图。保存并下载后，在另一个终端读出刚刚保存的节点身份、参数和连线。也可把下面命令的路径指向作者工作区原文件。
+
+```powershell
+dotnet run --project ./Tools/BTSMTL.WebWorkbench/Examples/Host/WorkbenchExampleHost.csproj --no-build -- --read-graph '<解压目录>/Graphs/<图目录>/graph.json'
+```
+
+项目读取示例使用标准库 `System.Text.Json`。项目节点的执行由本项目负责。要试用内置图快速预览，启动时可把 `--Workspace` 指向随包的 `Examples` 目录，打开预置普通图。要使用随包的动画素材，在启动命令末尾添加 `--AnimationLibrary "$workbench/Examples/AnimationLibrary/library.json"`。
 
 将示例移到自己的仓库时，把 `ProjectReference` 改为源码包中的 [BTSMTL.WebWorkbench.Standalone.csproj](Standalone/BTSMTL.WebWorkbench.Standalone.csproj) 路径。需要接入项目的文档、资源、编译发布或 Player 时，按业务需求挂载[对应适配接口](API.md#分层与适配接口)。
 

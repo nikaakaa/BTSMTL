@@ -1,17 +1,19 @@
 import '@xyflow/react/dist/base.css';
 import type { Viewport } from '@xyflow/react';
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { PlayerJobId } from '../../api/playerRecords';
 import type { ExecutionCall } from '../../api/types';
 import { usePanelId, usePanelParams } from '../../shell/panel';
 import { useFrameReport } from '../../shell/readiness';
+import { focusGraphEditing } from '../../shell/layout';
 import { authoringDocument, useAuthoring } from '../../state/authoring';
 import { callKey, graphKey, graphName } from '../../state/graphModel';
 import { projectActions } from '../../state/project';
 import { consoleActions, useWorkbench, type GraphNavigationOrigin } from '../../state/store';
 import { Empty, PanelBar } from '../../ui/blocks';
-import { Select } from '../../ui/controls';
+import { Button, Select } from '../../ui/controls';
+import { DocumentCreationForm } from '../project/DocumentCreationForm';
 import styles from './graph.module.css';
 
 const GraphView = lazy(() => import('./GraphView').then(({ GraphView }) => ({ default: GraphView })));
@@ -36,6 +38,8 @@ const defaults: GraphPanelParams = {
 };
 
 export function GraphPanel() {
+  const canCreateGraph = useAuthoring(state => state.workspaceFeatures?.dataWorkspace != null &&
+    state.workspaceFeatures.documentCreation && state.documentTypes.some(type => type.id === 'graph'));
   const opened = useAuthoring(useShallow(state => ({ target: state.target,
     loading: authoringDocument(state).loading, error: authoringDocument(state).documentError,
     graphs: authoringDocument(state).documentGraphs, programId: authoringDocument(state).programId })));
@@ -50,7 +54,7 @@ export function GraphPanel() {
       pin: null,
       caller: request.caller, origin: request.origin, viewport: null });
   }, [request, panelId, setParams]);
-  if (!opened.target) return <ReportEmpty text="选择要编辑的内容" />;
+  if (!opened.target) return canCreateGraph ? <CreateFirstGraph /> : <ReportEmpty text="选择要编辑的内容" />;
   if (opened.loading && opened.graphs === null) return <Empty text="读取中" />;
   if (opened.graphs === null) return <ReportEmpty text={opened.error ?? '正在读取作者图'} />;
   if (!opened.graphs.length) return <ReportEmpty text={opened.error ?? '此文档没有节点图'} />;
@@ -71,6 +75,15 @@ export function GraphPanel() {
   return <Suspense fallback={<Empty text="正在加载节点图" />}>
     <GraphView graphs={graphs} defaultGraph={selected} params={params} setParams={setParams} />
   </Suspense>;
+}
+
+function CreateFirstGraph() {
+  const [creating, setCreating] = useState(false);
+  useFrameReport('选择或新建图');
+  return <div className={styles.newGraph}>
+    {creating ? <DocumentCreationForm documentType="graph" onCancel={() => setCreating(false)} onCreated={focusGraphEditing} />
+      : <Button onClick={() => setCreating(true)}>新建图</Button>}
+  </div>;
 }
 
 function ReportEmpty({ text }: { text: string }) {

@@ -106,6 +106,7 @@ public sealed record PreviewHostDescription(string DisplayName, string FrameDisp
     PreviewQueryField[] Filters, PreviewNumberInput InputLimit)
 {
     public bool QuickAuthoring { get; init; }
+    public string? DefaultMode { get; init; }
     public PreviewModeAvailability[] Modes { get; init; } = [];
     public PreviewPlayerAvailability Player { get; init; } = new(false, PreviewPlayerAvailability.MissingAdapterReason);
     public bool ArchiveAvailable { get; init; }

@@ -67,6 +67,7 @@ export const readPlayerHost = object({
     displayName: text, frameDisplayName: text, player: object({ available: boolean, reason: nullable(text) }),
     archiveAvailable: boolean,
     quickAuthoring: optional(boolean),
+    defaultMode: optional(nullable(previewMode)),
     filters: array(object({ name: text, displayName: text, inputType: text, placeholder: text })),
     inputLimit: object({ name: text, displayName: text, minimum: text, step: text, initialValue: text }),
     modes: array(object({ id: previewMode, displayName: text, available: boolean, reason: text,

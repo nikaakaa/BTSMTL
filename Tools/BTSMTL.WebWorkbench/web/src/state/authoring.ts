@@ -19,12 +19,12 @@ import {
   JsonFloat, cloneJson, fpRaw, fpSeconds, numberOf, parseSkillJson, setIn, shapeOf, sortedObject, stringifySkillJson, writeSkillJson, type JsonObject, type JsonValue,
 } from './skillJson';
 import {
-  connectionId, connectionSourcePort, connectionTarget, connectionTargetPort, connectionsOf, layoutNodesOf, nodeId, nodeLabel, nodesOf,
+  connectionId, connectionSourcePort, connectionTarget, connectionTargetPort, connectionsOf, layoutNodesOf, nodeId, nodeType, nodesOf,
   storedNodeName, transitionPayload,
 } from './graphDocument';
 import { isWeighted, splitCurve } from './curveSplit';
 import { consoleActions, selectedScene, selectionActions, useWorkbench, type SelectionSlice } from './store';
-import { documentObservationNotice, graphHierarchy, routeObservation, type DocumentObservationBinding } from './graphModel';
+import { documentObservationNotice, graphHierarchy, nodeTypeDisplayNames, routeObservation, type DocumentObservationBinding } from './graphModel';
 import { findTimelineClip as findTimelineClipInViews, findTimelineMarker, findTimelineTrack, type TimelineObservationBinding } from './timelineModel';
 import { playerService } from './player';
 import { session } from './session';
@@ -1998,7 +1998,9 @@ export function applyGraphEdits(graph: AuthoringGraph, edited: Record<string, Js
   for (const node of sourceNodes ?? []) {
     const id = nodeId(node);
     if (known.has(id)) continue;
-    nodes.push({ id, displayName: nodeLabel(node), invocationPath: path, position: positionOf(id, { x: 0, y: 0 }) });
+    const type = nodeType(node);
+    nodes.push({ id, displayName: storedNodeName(node) ?? nodeTypeDisplayNames.get(type) ?? type,
+      invocationPath: path, position: positionOf(id, { x: 0, y: 0 }) });
     for (const port of addedPorts[id] ?? [])
       ports.push({ ...port, nodeId: id, invocationPath: path });
   }

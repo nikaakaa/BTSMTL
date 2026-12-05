@@ -53,7 +53,7 @@
 
 | 方法与路径 | 参数 | 响应及用途 |
 | --- | --- | --- |
-| `GET /api/preview/host` | 无 | `{available,description}`；description 提供 `filters`、`inputLimit`、`player{available,reason}` 和 `modes`，各模式含 `available/reason/createsRun/defaultChannels` |
+| `GET /api/preview/host` | 无 | `{available,description}`；description 提供 `filters`、`inputLimit`、`player{available,reason}`、可选的 `defaultMode` 和 `modes`，各模式含 `available/reason/createsRun/defaultChannels` |
 | `GET /api/preview/sources` | 无 | `Sources`：`scenes[{path,revision}]`、`quickScenes[{publication:{path,revision},scenePath,sceneGuid,sceneRevision}]`、`timelines`、`replays` 及正式目录 |
 | `GET /api/preview/inputs` | `scene,revision` | `InputCatalog`：`revision,tickRate,actorTargets,localPlanRangeBasis,players`；各角色含 `localPlans,keys,values,requests` |
 | `GET /api/preview/images` | 无 | `{available,description}`；图片适配能力 |
@@ -126,9 +126,10 @@ Timeline 作业在 `ready` 后继续持有改时所需的作者快照与编译�
 
 | 方法与路径 | 参数或请求 | 响应 |
 | --- | --- | --- |
-| `GET /api/authoring/documents/types` | 无 | `types` 为文档类型目录。条目的 `deleteThroughPublication` 声明专用删除入口，`features` 声明 `projectTools` 与 `animationLibrary`。语义角色随单份文档返回 |
+| `GET /api/authoring/documents/types` | 无 | `types` 为文档类型目录。条目的 `deleteThroughPublication` 声明专用删除入口，`features` 声明 `projectTools` 与 `animationLibrary`。独立宿主的 `features.dataWorkspace` 给出作者工作区位置和下载入口可用性。语义角色随单份文档返回 |
 | `GET /api/authoring/documents` | `kind?` | 文档目录及适配提供的元数据 |
 | `GET /api/authoring/documents/content` | `documentPath`，可选 `revision` | 文档原文与修订；带上已读 `revision` 且未变化时只回 `{success, changed:false, revision}`，不含正文 |
+| `GET /api/authoring/documents/download` | `documentPath`、已保存的 `revision` | 独立宿主返回 `application/zip`。从同一保存快照取得所选图或 Timeline、共享子图及其传递依赖、对应变量声明的原文。归档保留相对于作者工作区的路径。所选文档修订变化时返回 409 |
 | `POST /api/authoring/documents/changes?wait=20` | `[{documentPath, revision, includeContent?}]`，同一路径可带多个读取方的修订 | 返回 `{success, changes:[{documentPath, revision, document?}]}`。每个路径只查询一次，当前修订与任一约定修订不符时返回一项。请求 `includeContent` 的读取方修订落后时附现存文档原文。空修订表示文档缺失。 |
 | `GET /api/authoring/documents/elements` | `kind?` | 文档种类的正式模板 |
 | `POST /api/authoring/documents/editing-view` | `editingView` | 按编辑视图解析后的文档快照，不写盘 |

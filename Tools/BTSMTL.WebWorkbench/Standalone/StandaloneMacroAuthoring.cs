@@ -12,11 +12,11 @@ static class StandaloneMacroAuthoring
 
     public static string CallType => nameof(BtsmtlMacroCallNode);
 
-    public static IEnumerable<JObject> Fields(BtsmtlGraphDocument graph, JObject node, IReadOnlyList<AuthoringDocumentSnapshot> captured)
+    public static IEnumerable<JObject> Fields(BtsmtlGraphDocument graph, JObject node, AuthoringSharedGraphs shared,
+        Func<BtsmtlGraphDocumentNode, IReadOnlyList<GraphNodePort>> readPorts)
     {
         JObject field = AuthoringFieldDescription.Metadata(s_Callee);
-        var shared = new AuthoringSharedGraphs(captured);
-        shared.DescribeReference(field, graph, node, StandaloneAuthoring.MacroInterfaces, StandaloneAuthoring.PortReader(graph, captured, shared));
+        shared.DescribeReference(field, graph, node, StandaloneAuthoring.MacroInterfaces, readPorts);
         yield return AuthoringFieldDescription.Stored(node, s_Callee, field);
         yield return AuthoringFieldDescription.Stored(node, AuthoringSharedGraphs.InputValuesMember,
             AuthoringSharedGraphs.DescribeInputValues());

@@ -18,7 +18,8 @@ sealed class StandaloneGraphCompiler
             ? value : throw new InvalidDataException($"找不到图引用的变量声明「{id}」。");
         m_Views = new BtsmtlGraphDocumentViews(id => graphs.TryGetValue(id, out var document)
             ? document : throw new InvalidDataException($"找不到独立预览所引用的图文档「{id}」。"),
-            (_, node) => StandaloneAuthoring.FlowDefinition(node.TypeName, node.Json()),
+            (_, node) => StandaloneAuthoring.FlowDefinition(node.TypeName, node.Json()) ?? throw new InvalidDataException(
+                $"快速预览无法执行项目节点「{node.TypeName}」。请在所属项目中运行这张图。"),
             (node, definition) => new GraphNodeFields(
                 new BtsmtlGraphJsonFields(node.Json(), definition.GetType(), (token, type) => token.ToObject(type)), null),
             fields => throw new InvalidDataException($"独立宿主未注册领域节点 {fields.NodeType.Name}。"),

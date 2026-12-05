@@ -1,4 +1,4 @@
-import { ApiError, getJson, postJson, putJson, query } from './http';
+import { ApiError, getBlob, getJson, postJson, putJson, query } from './http';
 import { array, boolean, choice, hosted, nullable, object, optional, text, type Decoder } from './playerRecords';
 import { readExecutionScopeSelection, type ExecutionScopeSelection } from './resourceRegistration';
 import type { SourceFile } from './types';
@@ -15,7 +15,7 @@ const documentFields = {
 const readDocumentType = object({ id: choice(...workspaceDocumentKinds), displayName: text, rootType: nullable(text), directory: text, rootFile: nullable(text) });
 export type DocumentType = ReturnType<typeof readDocumentType>;
 const readWorkspaceFeatures = object({ projectTools: boolean, animationLibrary: boolean, documentCreation: boolean,
-  sharedGraphReferrers: optional(boolean) });
+  sharedGraphReferrers: optional(boolean), dataWorkspace: optional(nullable(text)) });
 export type WorkspaceFeatures = ReturnType<typeof readWorkspaceFeatures>;
 const readDocumentTypes = object({ types: array(readDocumentType), features: readWorkspaceFeatures });
 export const readWorkspaceDocumentInfo = object(documentFields);
@@ -84,6 +84,8 @@ function readDocumentContent(documentPath: string, signal?: AbortSignal, revisio
 }
 
 export const workspaceDocumentsApi = {
+  download: (documentPath: string, revision: string) => getBlob(`/api/authoring/documents/download${query({ documentPath, revision })}`)
+    .then(response => response.blob()),
   types: (signal?: AbortSignal) => getJson<unknown>('/api/authoring/documents/types', signal)
     .then(value => readDocumentTypes(value)),
   list: (kind?: WorkspaceDocumentInfo['kind'], signal?: AbortSignal) =>

@@ -29,7 +29,7 @@ import {
   documentObservationNotice, recordedGraphCalls, routeObservation, type GraphHierarchy, type GraphNavigationTarget, type NodeNavigationTarget, type LaidNode, type RecordedGraphCall,
 } from '../../state/graphModel';
 import { projectActions } from '../../state/project';
-import { consoleActions, getState, isQuickPreviewActive, selectionActions, useWorkbench, type GraphNavigationStep } from '../../state/store';
+import { canUsePlayerView, consoleActions, getState, isQuickPreviewActive, selectionActions, useWorkbench, type GraphNavigationStep } from '../../state/store';
 import { PanelBar } from '../../ui/blocks';
 import { Button, ContextMenu, MenuButton, Select, TextInput, Tip, type MenuEntry } from '../../ui/controls';
 import { CloseIcon, SubgraphIcon, TimelineIcon } from '../../ui/icons';
@@ -115,6 +115,7 @@ export function GraphView({ graphs, defaultGraph, params, setParams }: {
 }) {
   const binding = useDocumentObservationBinding();
   const projectTools = useAuthoring(state => state.workspaceFeatures?.projectTools === true);
+  const playerView = useWorkbench(canUsePlayerView);
   const documentNotice = useAuthoring(state => authoringDocument(state).documentError);
   const panelId = usePanelId();
   const runId = useWorkbench(state => state.runId);
@@ -321,7 +322,7 @@ export function GraphView({ graphs, defaultGraph, params, setParams }: {
           {blackboard && !showInterface && <BlackboardPanel graph={graph} onClose={() => setBlackboard(false)} />}
           <AuthoredCanvas graph={graph} call={observedCall}
             route={currentRoute} hierarchy={hierarchy} enter={enter} trail={trail} params={params} setParams={setParams} />
-          {!quickMode && params.observations && (selectedNode !== undefined || selectedEdge !== undefined) &&
+          {playerView && !quickMode && params.observations && (selectedNode !== undefined || selectedEdge !== undefined) &&
             <div className={styles.observationDock}>
               <PanelBar><span>{selectedNode === undefined ? '分支决策' : nodeName(selectedNode)} · 实际记录</span>
                 <Button variant="ghost" tip="收起实际记录" onClick={() => setParams({ observations: false })}><CloseIcon /></Button>
@@ -495,7 +496,7 @@ function NodeTypePicker({ graph, at, referenceDrop, onCreated, onClose }: {
     ? referenceDrop.templates.map(template => ({ key: `${template.type}/${template.fieldId}`, type: template.type, name: template.type,
       detail: template.fieldId, clrType: null, reference: { template, reference: referenceDrop.reference } }))
     : types?.filter(item => !item.hidden).map(item => ({ key: item.type, type: item.type, name: item.displayName ?? item.type,
-      detail: [item.category, item.displayName === null ? null : item.type, item.kind, item.timelineDomains].filter(Boolean).join(' · '),
+      detail: [item.category, item.timelineDomains].filter(Boolean).join(' · '),
       clrType: item.clrType, reference: null })) ?? null;
   const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const shown = (choices ?? []).filter(item => words.every(word => `${item.name} ${item.type} ${item.detail}`.toLowerCase().includes(word)));
@@ -518,7 +519,7 @@ function NodeTypePicker({ graph, at, referenceDrop, onCreated, onClose }: {
       event.stopPropagation();
     }}>
       <div className={styles.pickerHead}>
-        <TextInput autoFocus placeholder="搜索节点类型" value={search} onChange={event => setSearch(event.currentTarget.value)}
+        <TextInput autoFocus placeholder="搜索节点名称" value={search} onChange={event => setSearch(event.currentTarget.value)}
           aria-label="搜索节点类型" className={styles.pickerSearch} />
         <button className={styles.pickerClose} onClick={onClose} aria-label="关闭"><CloseIcon /></button>
       </div>
@@ -802,6 +803,19 @@ function GraphCanvas({ graph, call, route, hierarchy, enter, trail, params, setP
   // ── 作者编辑（照 NodeCanvas）：右键添加节点、拖端口连线、Delete 删除、Ctrl+C／Ctrl+V 复制粘贴、拖动写布局 ──
   const selectedEdges = useMemo(() => new Set(canvasSelection?.view === view ? canvasSelection.edges : []), [canvasSelection, view]);
   const [picker, setPicker] = useState<CanvasPicker | null>(null);
+  const canvas = useRef<HTMLDivElement>(null);
+  const addNodeFromCanvas = (event: ReactMouseEvent<HTMLButtonElement>) => {
+    const button = event.currentTarget.getBoundingClientRect();
+    const bounds = canvas.current!.getBoundingClientRect();
+    const flow = screenToFlowPosition({ x: bounds.left + bounds.width * 0.54, y: bounds.top + bounds.height * 0.35 });
+    const column = nodes.filter(node => !isGroupNode(node) && node.position.x < flow.x + 180 &&
+      node.position.x + (node.measured?.width ?? 180) > flow.x).sort((a, b) => a.position.y - b.position.y);
+    for (const node of column) {
+      if (flow.y + 100 <= node.position.y) break;
+      flow.y = Math.max(flow.y, node.position.y + (node.measured?.height ?? 86) + 18);
+    }
+    setPicker({ kind: 'node', x: button.left, y: button.bottom + 4, flow });
+  };
   const entryAuthoring = graph.entryAuthoring ?? null;
   const entryCreation = entryAuthoring !== null && entryAuthoring.addContract !== null
     ? { nodeType: entryAuthoring.nodeType, contract: entryAuthoring.addContract } : null;
@@ -1027,7 +1041,7 @@ function GraphCanvas({ graph, call, route, hierarchy, enter, trail, params, setP
   return (
     <ViewContext.Provider value={viewOptions}>
       <ContextMenu entries={menu}>
-      <div className={styles.canvas} tabIndex={-1} onKeyDown={onKeyDown} data-author={editable || undefined} data-far={far || undefined}
+      <div ref={canvas} className={styles.canvas} tabIndex={-1} onKeyDown={onKeyDown} data-author={editable || undefined} data-far={far || undefined}
         data-linking={link !== null || undefined} data-connecting={connecting || undefined}
         onDragOver={event => { if (dropTemplates(event).length > 0) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }}
         onDrop={onReferenceDrop}
@@ -1064,6 +1078,7 @@ function GraphCanvas({ graph, call, route, hierarchy, enter, trail, params, setP
           )}
           {link && <LinkPreview source={link.source} at={link.at} />}
         </ReactFlow>
+        {editable && !machine && <Button className={styles.addNode} onClick={addNodeFromCanvas}>＋ 添加节点</Button>}
         {picker?.kind === 'node' && <NodeTypePicker graph={graph} at={picker} referenceDrop={picker.referenceDrop} onCreated={selectCreated} onClose={() => setPicker(null)} />}
         {picker?.kind === 'entry' && <GraphEntryForm graphId={graph.id} at={picker} onCreated={selectCreated} onClose={() => setPicker(null)} />}
       </div>

@@ -112,7 +112,7 @@ public static partial class AuthoringApi
 
     public static void MapAuthoringApi(this WebApplication app, AuthoringDocumentService documents,
         IAuthoringResourceAdapter? resources = null, bool projectTools = true, bool documentCreation = false,
-        bool sharedGraphReferrers = false)
+        bool sharedGraphReferrers = false, bool downloadData = false)
     {
         string workspace = documents.Workspace;
         AuthoringCommits commits = AuthoringCommits.For(workspace);
@@ -125,7 +125,8 @@ public static partial class AuthoringApi
                 {
                     ["projectTools"] = projectTools, ["animationLibrary"] = animationLibrary,
                     ["documentCreation"] = projectTools || documentCreation,
-                    ["sharedGraphReferrers"] = sharedGraphReferrers
+                    ["sharedGraphReferrers"] = sharedGraphReferrers,
+                    ["dataWorkspace"] = downloadData ? workspace : null
                 };
                 return catalog;
             }));

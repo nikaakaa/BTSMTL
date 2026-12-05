@@ -10,7 +10,7 @@ using System.Text.Json.Nodes;
 
 namespace BTSMTL.WebWorkbench;
 
-sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHost<object, object>, IPreviewQuickAdapter, IPreviewQuickEnvironment
+sealed class StandalonePreview(AuthoringDocumentService documents, bool startsInEditor) : IPreviewHost<object, object>, IPreviewQuickAdapter, IPreviewQuickEnvironment
 {
     internal const int TickRate = 60;
     static readonly TimelineContractCatalog s_TimelineContracts = TimelineContractCatalog.ForAuthoring([TreeTimelineContracts.CreateAuthoringProvider()]);
@@ -19,8 +19,9 @@ sealed class StandalonePreview(AuthoringDocumentService documents) : IPreviewHos
         new PreviewHostDescription("BTSMTL", "预览帧", [], new("rangeEndSeconds", "路线范围（秒）", "0", "1", "10"))
         {
             QuickAuthoring = true,
+            DefaultMode = startsInEditor ? "off" : null,
             Modes = [new("off", "不预览", true, "只编辑作者内容。"),
-                new("quick", "快速预览", true, "运行普通图入口，或查看 Timeline 片段图和标记图的端口输出。")]
+                new("quick", "快速预览", true, "执行内置节点，查看图入口和 Timeline 的端口输出。")]
         });
 
     public object Sources() => new
