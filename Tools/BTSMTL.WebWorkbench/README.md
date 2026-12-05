@@ -23,10 +23,10 @@
 使用可运行包时，安装 ASP.NET Core Runtime 10，解压并在包根目录启动。运行包已包含网页和服务程序集。
 
 ```text
-dotnet BTSMTL.WebWorkbench.StandaloneApp.dll --Workspace ./Authoring --NodeCatalog ./Examples/Host/ticket-node-catalog.json --urls http://127.0.0.1:5367
+dotnet BTSMTL.WebWorkbench.StandaloneApp.dll --Workspace ./Examples/TicketRouting/Authoring --NodeCatalog ./Examples/TicketRouting/node-catalog.json --urls http://127.0.0.1:5367
 ```
 
-打开 [本机工作台](http://127.0.0.1:5367/)。将 `--Workspace` 和 `--NodeCatalog` 指向自己的项目即可使用同一入口。
+打开本机工作台后，双击「售后工单分派」。将 `--Workspace` 和 `--NodeCatalog` 指向自己的项目即可使用同一入口。 [本机工作台](http://127.0.0.1:5367/) · [工单示例](Examples/TicketRouting/README.md)
 
 在仓库根目录运行以下命令。
 
@@ -175,9 +175,9 @@ pwsh -File "$workbench/Start.ps1" -Workspace ./example-authoring -NodeCatalog "$
 
 项目可在同一份目录的 `valueTypes` 声明自有值类型，例如 `support.ticket` 和 `support.queue`，并为每种类型指定 `storageType`。存储类型定义默认值的 JSON 表示。即使两种项目类型都用 `string` 存储，画布也按项目类型身份匹配连线。共享子图的输入和输出可选择这些类型，调用节点沿用子图端口的类型身份。
 
-独立于连线的配置用节点定义的 `parameters` 声明。每项包含稳定的 `id`、`name`、`type` 和 `default`。字符串身份参数可给出 `choices`，每项用 `value` 保存项目里的稳定身份，用 `name` 显示给编辑者。例如工单示例在检查器显示「工程支持」，导出的节点保存 `parameters.queue = "technical-support"`。项目可以从自己的资源目录生成这些候选，并用相同身份解析导出的配置。参数值写在节点的 `parameters`，端口默认值仍写在 `_inputPortValues`。[工单目录示例](Examples/Host/ticket-node-catalog.json)
+独立于连线的配置用节点定义的 `parameters` 声明。每项包含稳定的 `id`、`name`、`type` 和 `default`。字符串身份参数可给出 `choices`，每项用 `value` 保存项目里的稳定身份，用 `name` 显示给编辑者。例如工单示例在检查器显示「工程支持」，导出的节点保存 `parameters.queue = "technical-support"`。项目可以从自己的资源目录生成这些候选，并用相同身份解析导出的配置。参数值写在节点的 `parameters`，端口默认值写在 `_inputPortValues`。 [工单节点目录](Examples/TicketRouting/node-catalog.json)
 
-工单示例可在空图添加「取得工单」和「分派工单」，从前者的「工单」输出拖线到后者的「工单」输入。在「分派工单」检查器选择目标队列，调整处理时限和是否通知，保存并下载。要复用路由规则，可以新建共享子图，将值参数设为 `support.ticket`，再从调用方接入相同类型。项目侧读取节点 `type`、`parameters`、`_inputPortValues` 与 `outConnections` 后自行调度。
+工单示例带一张已接好线的图。编辑「分派工单」的配置后，示例程序读取下载的 ZIP，按节点类型和连线找到分派规则，然后应用到项目传入的工单。要复用路由规则，可以新建共享子图，将值参数设为 `support.ticket`，再从调用方接入相同类型。 [运行工单示例](Examples/TicketRouting/README.md)
 
 ## 接入 .NET 宿主
 

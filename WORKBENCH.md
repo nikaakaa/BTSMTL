@@ -1,20 +1,20 @@
-# BTSMTL 独立网页工作台
+# BTSMTL 图编辑器
 
-这个源码包包含图、共享子图、Timeline 和变量的浏览器编辑器、Float32 预览运行时和可编辑示例。项目可用一份 `node-catalog.json` 声明节点、项目值类型、独立参数与引用候选。编辑器保存正式图 JSON，项目按自己的业务和调度使用它。构建输入来自 `SOURCE_REVISION` 标出的提交。许可见 [LICENSE](LICENSE)。
+在浏览器里把项目自己的节点连成图，填好参数，下载 JSON。项目读取这份数据，用自己的代码执行。
 
-安装 .NET 10 SDK、Node.js 22.12 或更新版本与 PowerShell 7。将 ZIP 解压到新目录，在该目录运行以下命令。
+## 打开工单示例
+
+安装 .NET 10 SDK、Node.js 22.12 或更新版本、PowerShell 7。在仓库或源码包根目录运行。
 
 ```powershell
-$exampleLibrary = './Tools/BTSMTL.WebWorkbench/Examples/AnimationLibrary/library.json'
-pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1 -AnimationLibrary $exampleLibrary
+$example = './Tools/BTSMTL.WebWorkbench/Examples/TicketRouting'
+pwsh -File ./Tools/BTSMTL.WebWorkbench/Start.ps1 -Workspace "$example/Authoring" -NodeCatalog "$example/node-catalog.json"
 ```
 
-启动脚本按随包提供的 npm 和 NuGet 锁文件还原依赖。再次启动时可沿用同一组锁定的网页依赖。脚本构建当前源码后启动服务。
+打开工作台，双击「售后工单分派」。打开「分派工单」节点，把目标队列改成「工程支持」。保存并点「下载数据」，再用示例里的 Python 程序读取 ZIP，就能看到工单分派到 `technical-support`。 [打开工作台](http://127.0.0.1:5367/) · [运行示例程序](Tools/BTSMTL.WebWorkbench/Examples/TicketRouting/README.md)
 
-打开「共享子图调用示例」，在「图入口」切换 `start` 和 `alternate`。快速预览的比较输出分别为 `true` 和 `false`。 [打开图示例](http://127.0.0.1:5367/?document=Graphs%2Fexample-shared-calls&mode=quick&panel=graph)
+## 接自己的项目
 
-打开「片段时间示例」，把游标放在 `1.00` 秒。选中片段，在检查器的「更换节点图」选「片段备用图」。原来的比较结果为 `true`，换图后显示 `false`。点「保存」，重新打开文档并回到 `1.00` 秒核对结果。保存会写入当前作者工作区。 [打开 Timeline 示例](http://127.0.0.1:5367/?document=Timelines%2Fexample-timeline&mode=quick&panel=timeline)
+参考示例写一份 `node-catalog.json`，用 `-NodeCatalog` 打开它。用 `-Workspace` 指定项目存放图的目录。作者保存和下载图后，业务代码读取 `graph.json`，按节点 `type`、`parameters` 和 `outConnections` 使用数据。 [节点定义说明](Tools/BTSMTL.WebWorkbench/README.md#使用项目自己的节点)
 
-打开「示例摆臂」，浏览器会绘制随包的 GLB 动画在 0.5 秒的姿势。可以从检查器播放或定位到其他时刻。 [打开摆臂示例](http://127.0.0.1:5367/?resource=example-arm-swing&time=0.5)
-
-在终端按 `Ctrl+C` 停止服务。要试用项目自己的节点，用示例 `node-catalog.json` 启动空工作区。从「新建图」开始，按名称添加节点、连线和填参数，再用「下载数据」取回图和引用文件。解压后的 `graph.json` 可直接交给示例程序读出节点、参数和连线。 [自有节点示例](Tools/BTSMTL.WebWorkbench/README.md#使用项目自己的节点) · [作者操作](Tools/BTSMTL.WebWorkbench/README.md#从空工作区开始) · [.NET 宿主](Tools/BTSMTL.WebWorkbench/README.md#接入-net-宿主) · [接口说明](Tools/BTSMTL.WebWorkbench/API.md)
+[编辑器和预览参考](Tools/BTSMTL.WebWorkbench/README.md) · [MIT 许可](LICENSE)

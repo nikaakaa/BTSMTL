@@ -1,0 +1,89 @@
+{
+  "AuthoringId": "18aa552baba249108c89dbc09217e6d7",
+  "ContentRevision": "41d198a13aeb48dca2dd5e70649a8de5",
+  "Domains": [],
+  "EntryDeclarations": [
+    {
+      "m_Contract": 1,
+      "m_EntryId": "start",
+      "m_NodeId": "b996a9deebf14fcba10d1d0d5a9a3a19"
+    }
+  ],
+  "VariableOwnerId": "18aa552baba249108c89dbc09217e6d7",
+  "allNodes": [
+    {
+      "UID": "b996a9deebf14fcba10d1d0d5a9a3a19",
+      "_inputPortValues": {},
+      "_name": "start",
+      "outConnections": [
+        {
+          "UID": "78963231-4bb4-4864-bf4b-e52ebf35189c",
+          "sourcePortID": "Output",
+          "targetNode": "fdecfcd85ab14feca2e971377824a556",
+          "targetPortID": "in"
+        }
+      ],
+      "type": "BtsmtlEntryFlowNode"
+    },
+    {
+      "UID": "fdecfcd85ab14feca2e971377824a556",
+      "_inputPortValues": {},
+      "outConnections": [
+        {
+          "UID": "e11b280f-d88b-4c74-b38b-0dad1b688e67",
+          "sourcePortID": "next",
+          "targetNode": "213b0ef9f5d1458d8c335d25d4ef6faa",
+          "targetPortID": "in"
+        },
+        {
+          "UID": "33926951-cdd6-4c08-a314-6b0fcaf7c3a9",
+          "sourcePortID": "ticket",
+          "targetNode": "213b0ef9f5d1458d8c335d25d4ef6faa",
+          "targetPortID": "ticket"
+        }
+      ],
+      "type": "support.find-ticket"
+    },
+    {
+      "UID": "213b0ef9f5d1458d8c335d25d4ef6faa",
+      "_inputPortValues": {
+        "ticket": ""
+      },
+      "outConnections": [],
+      "parameters": {
+        "deadlineMinutes": 30,
+        "notify": true,
+        "queue": "standard-support"
+      },
+      "type": "support.dispatch-ticket"
+    }
+  ],
+  "layout": {
+    "allNodes": {
+      "213b0ef9f5d1458d8c335d25d4ef6faa": {
+        "comments": null,
+        "isBreakpoint": false,
+        "position": {
+          "x": 430.0,
+          "y": 0.0
+        }
+      },
+      "b996a9deebf14fcba10d1d0d5a9a3a19": {
+        "position": {
+          "x": 0.0,
+          "y": 0.0
+        }
+      },
+      "fdecfcd85ab14feca2e971377824a556": {
+        "comments": null,
+        "isBreakpoint": false,
+        "position": {
+          "x": 210.0,
+          "y": 0.0
+        }
+      }
+    }
+  },
+  "m_ContentDomain": "graph",
+  "name": "售后工单分派"
+}
