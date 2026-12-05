@@ -76,7 +76,7 @@ try {
 
     if ($launchers -ne 1) { throw "修订 $commit 应包含一个独立工作台启动项目，实际找到 $launchers 个。" }
 
-    foreach ($name in @('.gitattributes', '.gitignore', 'LICENSE', 'Tools/BTSMTL.WebWorkbench/Start.ps1',
+    foreach ($name in @('.gitattributes', '.gitignore', 'LICENSE', 'README.md', 'Tools/BTSMTL.WebWorkbench/Start.ps1',
         'Tools/BTSMTL.WebWorkbench/BuildWeb.ps1', 'Tools/BTSMTL.WebWorkbench/.gitignore', 'Tools/BTSMTL.WebWorkbench/README.md', 'Tools/BTSMTL.WebWorkbench/API.md')) {
         Add-SourceFile (Join-Path $snapshot $name)
     }
@@ -85,8 +85,6 @@ try {
             Add-SourceFile $file.FullName
         }
     }
-    $files['README.md'] = Join-Path $snapshot 'WORKBENCH.md'
-
     $archive = [IO.Compression.ZipFile]::Open($temporaryOutput, [IO.Compression.ZipArchiveMode]::Create)
     try {
         foreach ($file in $files.GetEnumerator()) {
